@@ -1,4 +1,11 @@
-# GitPurr 🐾
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/logo-horizontal-dark.svg" />
+    <img src="assets/logo-horizontal-light.svg" alt="GitPurr" width="520" />
+  </picture>
+</p>
+
+# GitPurr
 
 A free, open source desktop Git client focused on a **visual, mouse-driven commit graph**. Fast, lightweight and good-looking, for **Windows** and **Linux**.
 
