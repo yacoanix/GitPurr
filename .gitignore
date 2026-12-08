@@ -30,4 +30,6 @@ pnpm-debug.log*
 Thumbs.db
 
 # Claude Code local files
-.claude/settings.local.json
+.claude/
+CLAUDE.md
+CLAUDE.local.md
