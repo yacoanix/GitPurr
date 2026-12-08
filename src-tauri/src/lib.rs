@@ -19,6 +19,9 @@ pub fn run() {
             commands::graph::get_graph_rows,
             commands::graph::find_commit_row,
             commands::graph::unload_graph,
+            commands::diff::get_commit_detail,
+            commands::diff::get_file_diff,
+            commands::diff::search_commits,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

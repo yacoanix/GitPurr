@@ -35,4 +35,22 @@
   --avatar-5: #d0583a;
   --avatar-6: #2b8fb0;
   --avatar-7: #6b7ad6;
+
+  --diff-add-bg: rgba(61, 220, 151, 0.14);
+  --diff-del-bg: rgba(255, 93, 158, 0.14);
+  --diff-add-fg: #3ddc97;
+  --diff-del-fg: #ff5d9e;
+  --status-added: #3ddc97;
+  --status-modified: #ffb454;
+  --status-deleted: #ff5d9e;
+  --status-renamed: #5b8cff;
+
+  --syntax-keyword: #c47dff;
+  --syntax-string: #3ddc97;
+  --syntax-number: #ffb454;
+  --syntax-comment: #8f8ca8;
+  --syntax-function: #00d8ff;
+  --syntax-type: #2fe0c0;
+  --syntax-variable: #ff8fba;
+  --syntax-punctuation: #a8a6b8;
 }

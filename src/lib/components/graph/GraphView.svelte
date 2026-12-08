@@ -2,7 +2,9 @@
   import { onMount, untrack } from "svelte";
   import { i18n, t } from "$lib/i18n";
   import { theme } from "$lib/themes/theme.svelte";
+  import { getDetail } from "$lib/stores/detail.svelte";
   import { ensureGraph, getGraph, loadGraphFor } from "$lib/stores/graph.svelte";
+  import { getSearch } from "$lib/stores/search.svelte";
   import {
     clampWidth,
     loadWidths,
@@ -13,11 +15,14 @@
   import { OVERSCAN, ROW_HEIGHT } from "./constants";
   import { drawGraph, graphWidth, readPalette, type Palette } from "./draw";
   import GraphRow from "./GraphRow.svelte";
+  import SearchBar from "./SearchBar.svelte";
 
   let { path }: { path: string } = $props();
 
   const graph = $derived(getGraph(path));
   const total = $derived(graph.total);
+  const search = $derived(getSearch(path));
+  const detail = $derived(getDetail(path));
   const gWidth = $derived(graphWidth(graph.meta?.maxColumns ?? 1));
 
   let widths = $state<ColumnWidths>(loadWidths(globalThis.localStorage));
@@ -150,7 +155,27 @@
     };
   });
 
+  // Return keyboard focus to the list when the diff view closes.
+  let diffWasOpen = false;
+  $effect(() => {
+    const open = detail.diffOpen;
+    if (diffWasOpen && !open) viewport?.focus({ preventScroll: true });
+    diffWasOpen = open;
+  });
+
+  function onWindowKeydown(event: KeyboardEvent): void {
+    if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === "f") {
+      if (detail.diffOpen || total === 0) return;
+      event.preventDefault();
+      search.show();
+    }
+  }
+
   function onKeydown(event: KeyboardEvent): void {
+    if (event.key === "Escape" && search.open) {
+      search.close();
+      return;
+    }
     if (total === 0) return;
     const page = Math.max(1, Math.floor((viewport?.clientHeight ?? 0) / ROW_HEIGHT) - 1);
     const current = graph.selectedIndex ?? -1;
@@ -208,6 +233,8 @@
   const count = $derived(new Intl.NumberFormat(i18n.locale).format(total));
 </script>
 
+<svelte:window onkeydown={onWindowKeydown} />
+
 <section class="graph" style:--grid-columns={gridColumns}>
   <div class="bar">
     <button
@@ -232,6 +259,25 @@
     {#if graph.meta}
       <span class="count">{t("graph.commits", { count })}</span>
     {/if}
+    <span class="grow"></span>
+    <button
+      class="refresh"
+      class:active={search.open}
+      title={t("graph.search")}
+      aria-label={t("graph.search")}
+      disabled={total === 0}
+      onclick={() => (search.open ? search.close() : search.show())}
+    >
+      <svg viewBox="0 0 16 16" aria-hidden="true">
+        <circle cx="7" cy="7" r="4.5" fill="none" stroke="currentColor" stroke-width="1.6" />
+        <path
+          d="M10.5 10.5L14 14"
+          stroke="currentColor"
+          stroke-width="1.6"
+          stroke-linecap="round"
+        />
+      </svg>
+    </button>
   </div>
 
   <div class="header">
@@ -301,6 +347,7 @@
           row={graph.rowAt(i)}
           index={i}
           selected={graph.selectedIndex === i}
+          match={search.matches.has(i)}
           refWidth={widths.ref}
           {now}
           onselect={select}
@@ -308,10 +355,15 @@
       {/each}
     </div>
   </div>
+
+  {#if search.open}
+    <SearchBar {path} />
+  {/if}
 </section>
 
 <style>
   .graph {
+    position: relative;
     flex: 1;
     min-width: 0;
     display: flex;
@@ -350,6 +402,13 @@
   }
   .refresh.spin svg {
     animation: spin 0.9s linear infinite;
+  }
+  .grow {
+    flex: 1;
+  }
+  .refresh.active {
+    background: var(--surface-3);
+    color: var(--accent);
   }
   .count {
     font-size: 12px;
