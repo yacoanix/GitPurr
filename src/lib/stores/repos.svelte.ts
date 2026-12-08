@@ -5,6 +5,7 @@ import {
   type RefsInfo,
   type RepoInfo,
 } from "$lib/api/repo";
+import { unloadGraph } from "$lib/api/graph";
 import { t } from "$lib/i18n";
 
 export interface RepoTab {
@@ -117,6 +118,7 @@ export function closeTab(id: string): void {
   const index = repos.tabs.findIndex((tab) => tab.id === id);
   if (index === -1) return;
   repos.tabs.splice(index, 1);
+  void unloadGraph(id).catch(() => {});
   if (repos.activeId === id) {
     const next = repos.tabs[Math.min(index, repos.tabs.length - 1)];
     repos.activeId = next?.id ?? null;

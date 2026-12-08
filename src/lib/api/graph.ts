@@ -1,0 +1,71 @@
+import { invoke } from "@tauri-apps/api/core";
+
+/** Segment in the band between a row's node and the next row's node. */
+export interface GraphLine {
+  /** Column at this row. */
+  from: number;
+  /** Column at the next row. */
+  to: number;
+  /** Lane color index 0..7 (`--lane-N`). */
+  color: number;
+  /** Edge from a merge commit to a non-first parent. */
+  isMerge: boolean;
+}
+
+export interface GraphRow {
+  column: number;
+  color: number;
+  /** Lines below the node. The band above row `i` is `rows[i - 1].lines`. */
+  lines: GraphLine[];
+}
+
+export type RefKind = "head" | "local" | "remote" | "tag" | "stash";
+
+export interface RefLabel {
+  name: string;
+  kind: RefKind;
+  /** The checked-out branch, or the detached HEAD label. */
+  isCurrent: boolean;
+}
+
+export interface CommitRow {
+  sha: string;
+  shortSha: string;
+  summary: string;
+  authorName: string;
+  authorEmail: string;
+  /** Unix seconds. */
+  authorTime: number;
+  committerTime: number;
+  parents: string[];
+  isMerge: boolean;
+  isStash: boolean;
+  refs: RefLabel[];
+  graph: GraphRow;
+}
+
+export interface GraphMeta {
+  total: number;
+  maxColumns: number;
+  headSha: string | null;
+}
+
+/** Recomputes and caches the graph of a repository. */
+export function loadGraph(path: string): Promise<GraphMeta> {
+  return invoke<GraphMeta>("load_graph", { path });
+}
+
+/** Rows `offset..offset + limit` of the cached graph (clamped by the backend). */
+export function getGraphRows(path: string, offset: number, limit: number): Promise<CommitRow[]> {
+  return invoke<CommitRow[]>("get_graph_rows", { path, offset, limit });
+}
+
+/** Row index of a commit (prefix match), or `null` when not in the graph. */
+export function findCommitRow(path: string, sha: string): Promise<number | null> {
+  return invoke<number | null>("find_commit_row", { path, sha });
+}
+
+/** Drops the cached graph of a repository. */
+export function unloadGraph(path: string): Promise<void> {
+  return invoke<void>("unload_graph", { path });
+}
