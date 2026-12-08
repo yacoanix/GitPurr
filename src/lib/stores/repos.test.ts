@@ -1,0 +1,136 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { RefsInfo, RepoInfo } from "$lib/api/repo";
+
+vi.mock("$lib/api/repo", () => ({
+  openRepository: vi.fn(),
+  listRefs: vi.fn(),
+  errorMessage: (e: unknown) => (e instanceof Error ? e.message : String(e)),
+}));
+
+import * as api from "$lib/api/repo";
+import {
+  STORAGE_KEY,
+  activate,
+  activeTab,
+  closeTab,
+  openRepo,
+  refreshRefs,
+  repos,
+  resetRepos,
+  restoreTabs,
+  showWelcome,
+} from "./repos.svelte";
+
+const info = (path: string): RepoInfo => ({
+  path,
+  name: path.split("/").pop() ?? path,
+  head: "main",
+  headSha: "abc",
+  isDetached: false,
+});
+const emptyRefs: RefsInfo = { local: [], remotes: [], tags: [], stashes: [] };
+
+const store = new Map<string, string>();
+
+beforeEach(() => {
+  store.clear();
+  vi.stubGlobal("localStorage", {
+    getItem: (k: string) => store.get(k) ?? null,
+    setItem: (k: string, v: string) => void store.set(k, v),
+    removeItem: (k: string) => void store.delete(k),
+  });
+  resetRepos();
+  vi.mocked(api.openRepository).mockReset();
+  vi.mocked(api.listRefs).mockReset().mockResolvedValue(emptyRefs);
+  vi.mocked(api.openRepository).mockImplementation(async (p) => info(p));
+});
+
+describe("repos store", () => {
+  it("opens a repo, activates it and loads refs", async () => {
+    await openRepo("/a");
+    expect(repos.tabs).toHaveLength(1);
+    expect(repos.activeId).toBe("/a");
+    await vi.waitFor(() => expect(activeTab()?.refs).toEqual(emptyRefs));
+  });
+
+  it("activates instead of duplicating an already open repo", async () => {
+    await openRepo("/a");
+    await openRepo("/b");
+    await openRepo("/a");
+    expect(repos.tabs.map((t) => t.id)).toEqual(["/a", "/b"]);
+    expect(repos.activeId).toBe("/a");
+  });
+
+  it("deduplicates when a subdirectory resolves to the same root", async () => {
+    vi.mocked(api.openRepository).mockResolvedValue(info("/a"));
+    await openRepo("/a/sub");
+    await openRepo("/a");
+    expect(repos.tabs).toHaveLength(1);
+  });
+
+  it("reports open errors and leaves tabs untouched", async () => {
+    vi.mocked(api.openRepository).mockRejectedValue(new Error("not a git repository"));
+    expect(await openRepo("/x")).toBeNull();
+    expect(repos.tabs).toHaveLength(0);
+    expect(repos.error).toContain("not a git repository");
+  });
+
+  it("closing the active tab activates a neighbour", async () => {
+    await openRepo("/a");
+    await openRepo("/b");
+    await openRepo("/c");
+    activate("/b");
+    closeTab("/b");
+    expect(repos.activeId).toBe("/c");
+    closeTab("/c");
+    expect(repos.activeId).toBe("/a");
+    closeTab("/a");
+    expect(repos.activeId).toBeNull();
+  });
+
+  it("closing a background tab keeps the active one", async () => {
+    await openRepo("/a");
+    await openRepo("/b");
+    closeTab("/a");
+    expect(repos.activeId).toBe("/b");
+  });
+
+  it("showWelcome is cleared when a tab is activated", async () => {
+    await openRepo("/a");
+    showWelcome();
+    expect(repos.welcomeOpen).toBe(true);
+    activate("/a");
+    expect(repos.welcomeOpen).toBe(false);
+  });
+
+  it("persists tabs and restores them, skipping failures", async () => {
+    await openRepo("/a");
+    await openRepo("/b");
+    await openRepo("/c");
+    activate("/b");
+    expect(JSON.parse(store.get(STORAGE_KEY)!)).toEqual({
+      paths: ["/a", "/b", "/c"],
+      active: "/b",
+    });
+
+    resetRepos();
+    vi.mocked(api.openRepository).mockImplementation(async (p) => {
+      if (p === "/a") throw new Error("gone");
+      return info(p);
+    });
+    await restoreTabs();
+    expect(repos.tabs.map((t) => t.id)).toEqual(["/b", "/c"]);
+    expect(repos.activeId).toBe("/b");
+    expect(repos.error).toBeNull();
+  });
+
+  it("refreshRefs updates refs and head info", async () => {
+    await openRepo("/a");
+    const refs: RefsInfo = { ...emptyRefs, tags: [{ name: "v1", sha: "x" }] };
+    vi.mocked(api.listRefs).mockResolvedValue(refs);
+    vi.mocked(api.openRepository).mockResolvedValue({ ...info("/a"), head: "dev" });
+    await refreshRefs("/a");
+    expect(activeTab()?.refs).toEqual(refs);
+    expect(activeTab()?.info.head).toBe("dev");
+  });
+});

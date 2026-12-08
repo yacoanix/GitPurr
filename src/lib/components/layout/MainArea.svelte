@@ -1,13 +1,20 @@
 <script lang="ts">
   import { t } from "$lib/i18n";
+  import WelcomeScreen from "$lib/components/welcome/WelcomeScreen.svelte";
+  import { activeTab, repos } from "$lib/stores/repos.svelte";
+
+  const tab = $derived(activeTab());
 </script>
 
 <main class="main">
-  <div class="empty">
-    <div class="icon" aria-hidden="true"></div>
-    <h1>{t("main.empty.title")}</h1>
-    <p>{t("main.empty.hint")}</p>
-  </div>
+  {#if repos.tabs.length === 0 || repos.welcomeOpen || !tab}
+    <WelcomeScreen />
+  {:else}
+    <div class="placeholder">
+      <h1>{tab.info.name}</h1>
+      <p>{t("detail.empty")}</p>
+    </div>
+  {/if}
 </main>
 
 <style>
@@ -15,21 +22,11 @@
     flex: 1;
     min-width: 0;
     display: flex;
-    align-items: center;
-    justify-content: center;
     background: var(--bg);
   }
-  .empty {
+  .placeholder {
+    margin: auto;
     text-align: center;
-    max-width: 360px;
-  }
-  .icon {
-    width: 56px;
-    height: 56px;
-    margin: 0 auto 16px;
-    border-radius: 16px;
-    background: linear-gradient(135deg, var(--lane-0), var(--lane-4) 55%, var(--lane-1));
-    opacity: 0.85;
   }
   h1 {
     margin: 0 0 6px;
