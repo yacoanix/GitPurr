@@ -42,3 +42,12 @@ Before pushing, make sure these pass:
 cd src-tauri && cargo fmt --check && cargo clippy -- -D warnings && cargo test
 pnpm lint && pnpm check && pnpm test
 ```
+
+## Releasing (maintainers)
+
+1. `git switch develop && git pull`, then `git switch -c release/X.Y.Z`.
+2. `node scripts/bump-version.mjs X.Y.Z` and `git cliff --tag vX.Y.Z -o CHANGELOG.md`.
+3. Commit `chore(release): vX.Y.Z`, open a PR to `master` and merge it with a merge commit.
+4. Tag `master`: `git tag -a vX.Y.Z -m "GitPurr vX.Y.Z" && git push origin vX.Y.Z`.
+5. The `Release` workflow builds the Windows (`.msi`, `.exe`) and Linux (`.deb`, `.AppImage`, `.rpm`) installers and publishes the GitHub release with notes from git-cliff.
+6. Merge `master` back into `develop`.
