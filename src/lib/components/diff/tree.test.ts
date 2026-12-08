@@ -1,0 +1,47 @@
+import { describe, expect, it } from "vitest";
+import type { FileChange } from "$lib/api/diff";
+import { buildTree, flattenTree, splitPath } from "./tree";
+
+const f = (path: string): FileChange => ({
+  path,
+  oldPath: null,
+  status: "modified",
+  additions: 1,
+  deletions: 0,
+  isBinary: false,
+});
+
+describe("splitPath", () => {
+  it("separates directory and name", () => {
+    expect(splitPath("a/b/c.ts")).toEqual({ dir: "a/b/", name: "c.ts" });
+    expect(splitPath("c.ts")).toEqual({ dir: "", name: "c.ts" });
+  });
+});
+
+describe("buildTree", () => {
+  it("nests files, sorts directories first and compresses chains", () => {
+    const tree = buildTree([
+      f("README.md"),
+      f("src/lib/a.ts"),
+      f("src/lib/b.ts"),
+      f("src/main/deep/only/x.ts"),
+      f("docs/guide.md"),
+    ]);
+    expect(tree.map((n) => n.name)).toEqual(["docs", "src", "README.md"]);
+    const src = tree[1];
+    if (src.type !== "dir") throw new Error("expected dir");
+    expect(src.children.map((n) => n.name)).toEqual(["lib", "main/deep/only"]);
+    expect(src.children[1].path).toBe("src/main/deep/only");
+  });
+
+  it("flattens respecting collapsed directories", () => {
+    const tree = buildTree([f("a/x.ts"), f("a/y.ts"), f("b.ts")]);
+    expect(flattenTree(tree, new Set()).map((r) => [r.node.name, r.depth])).toEqual([
+      ["a", 0],
+      ["x.ts", 1],
+      ["y.ts", 1],
+      ["b.ts", 0],
+    ]);
+    expect(flattenTree(tree, new Set(["a"])).map((r) => r.node.name)).toEqual(["a", "b.ts"]);
+  });
+});

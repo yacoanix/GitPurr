@@ -562,12 +562,12 @@ pub fn build_graph(path: &str) -> AppResult<Graph> {
     })
 }
 
-fn lossy(bytes: &[u8]) -> String {
+pub(crate) fn lossy(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes).into_owned()
 }
 
 /// True when the hex `prefix` (any case) is a prefix of `oid`.
-fn oid_has_prefix(oid: &Oid, prefix: &str) -> bool {
+pub(crate) fn oid_has_prefix(oid: &Oid, prefix: &str) -> bool {
     let bytes = oid.as_bytes();
     prefix.bytes().enumerate().all(|(i, c)| {
         let Some(want) = (c as char).to_digit(16) else {
@@ -583,6 +583,11 @@ impl Graph {
     #[cfg(test)]
     pub fn total(&self) -> usize {
         self.ids.len()
+    }
+
+    /// Commit ids in display order.
+    pub fn ids(&self) -> &[Oid] {
+        &self.ids
     }
 
     pub fn meta(&self) -> GraphMeta {

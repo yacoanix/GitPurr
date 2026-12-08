@@ -9,18 +9,20 @@
     row: CommitRow | undefined;
     index: number;
     selected: boolean;
+    match?: boolean;
     refWidth: number;
     now: number;
     onselect: (index: number) => void;
   }
 
-  let { row, index, selected, refWidth, now, onselect }: Props = $props();
+  let { row, index, selected, match = false, refWidth, now, onselect }: Props = $props();
 </script>
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 <div
   class="row"
   class:selected
+  class:match
   class:placeholder={!row}
   style:top="{index * ROW_HEIGHT}px"
   style:height="{ROW_HEIGHT}px"
@@ -58,6 +60,9 @@
   }
   .row:hover {
     background: var(--hover);
+  }
+  .row.match {
+    background: color-mix(in srgb, var(--accent) 14%, transparent);
   }
   .row.selected {
     background: var(--surface-3);
