@@ -91,12 +91,21 @@ mod tests {
     use super::*;
     use crate::git::test_utils::Fixture;
 
+    /// Compares paths by identity: temp dirs may be reported with 8.3 short
+    /// names on Windows (e.g. `RUNNER~1`) while libgit2 returns long names.
+    fn assert_same_dir(actual: &str, expected: &std::path::Path) {
+        assert_eq!(
+            std::fs::canonicalize(actual).unwrap(),
+            std::fs::canonicalize(expected).unwrap()
+        );
+    }
+
     #[test]
     fn opens_a_normal_repo() {
         let fx = Fixture::new();
         let oid = fx.commit("a.txt", "one", "first");
         let info = open_repo(fx.path_str()).unwrap();
-        assert_eq!(info.path, normalize_path(fx.dir.path()));
+        assert_same_dir(&info.path, fx.dir.path());
         assert!(!info.path.contains('\\'));
         assert_eq!(
             info.name,
@@ -114,7 +123,7 @@ mod tests {
         let sub = fx.dir.path().join("deep/er");
         std::fs::create_dir_all(&sub).unwrap();
         let info = open_repo(&sub.to_string_lossy()).unwrap();
-        assert_eq!(info.path, normalize_path(fx.dir.path()));
+        assert_same_dir(&info.path, fx.dir.path());
     }
 
     #[test]
