@@ -8,16 +8,22 @@
   import Sidebar from "$lib/components/layout/Sidebar.svelte";
   import MainArea from "$lib/components/layout/MainArea.svelte";
   import DetailPanel from "$lib/components/layout/DetailPanel.svelte";
+  import TabBar from "$lib/components/layout/TabBar.svelte";
+  import Toast from "$lib/components/common/Toast.svelte";
+  import DropOverlay from "$lib/components/common/DropOverlay.svelte";
+  import { dismissError, repos, restoreTabs } from "$lib/stores/repos.svelte";
   import StatusBar from "$lib/components/layout/StatusBar.svelte";
 
   onMount(() => {
     initTheme();
     setLocale(i18n.locale);
+    void restoreTabs();
   });
 </script>
 
 <div class="app">
   <Toolbar />
+  <TabBar />
   <div class="body">
     <Sidebar />
     <MainArea />
@@ -25,6 +31,8 @@
   </div>
   <StatusBar />
 </div>
+<Toast message={repos.error} ondismiss={dismissError} />
+<DropOverlay />
 
 <style>
   :global(html, body) {

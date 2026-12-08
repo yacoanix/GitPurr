@@ -1,12 +1,20 @@
 mod commands;
 mod error;
 mod git;
+mod recent;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
-        .invoke_handler(tauri::generate_handler![commands::app::app_info])
+        .plugin(tauri_plugin_dialog::init())
+        .invoke_handler(tauri::generate_handler![
+            commands::app::app_info,
+            commands::repo::open_repository,
+            commands::repo::get_recent_repos,
+            commands::repo::remove_recent_repo,
+            commands::repo::list_refs,
+        ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }

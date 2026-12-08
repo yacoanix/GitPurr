@@ -1,21 +1,124 @@
 <script lang="ts">
-  import { t, type MessageKey } from "$lib/i18n";
+  import { t } from "$lib/i18n";
+  import type { RemoteBranch } from "$lib/api/repo";
+  import { activeTab } from "$lib/stores/repos.svelte";
+  import SidebarSection from "./SidebarSection.svelte";
 
-  const sections: MessageKey[] = [
-    "sidebar.local",
-    "sidebar.remote",
-    "sidebar.tags",
-    "sidebar.stashes",
-  ];
+  const tab = $derived(activeTab());
+  const refs = $derived(tab?.refs ?? null);
+
+  let selected = $state<string | null>(null);
+
+  const remoteGroups = $derived.by(() => {
+    const groups: [string, RemoteBranch[]][] = [];
+    for (const branch of refs?.remotes ?? []) {
+      let group = groups.find(([remote]) => remote === branch.remote);
+      if (!group) {
+        group = [branch.remote, []];
+        groups.push(group);
+      }
+      group[1].push(branch);
+    }
+    return groups;
+  });
+
+  $effect(() => {
+    void tab?.id;
+    selected = null;
+  });
+
+  function select(key: string) {
+    selected = key;
+  }
 </script>
 
+{#snippet empty()}
+  <p class="empty">{t("sidebar.empty")}</p>
+{/snippet}
+
 <aside class="sidebar">
-  {#each sections as section (section)}
-    <section>
-      <h2>{t(section)}</h2>
-      <p>{t("sidebar.empty")}</p>
-    </section>
-  {/each}
+  {#if !tab}
+    <p class="empty norepo">{t("sidebar.noRepo")}</p>
+  {:else}
+    <SidebarSection title={t("sidebar.local")} count={refs?.local.length ?? 0}>
+      {#each refs?.local ?? [] as branch (branch.name)}
+        {@const key = `local:${branch.name}`}
+        <button
+          class="item"
+          class:selected={selected === key}
+          class:head={branch.isHead}
+          title={branch.upstream ? `${branch.name} → ${branch.upstream}` : branch.name}
+          onclick={() => select(key)}
+        >
+          <span class="marker" class:on={branch.isHead} title={t("sidebar.head")}></span>
+          <span class="name">{branch.name}</span>
+          {#if branch.ahead > 0}
+            <span class="badge ahead" title={t("sidebar.ahead", { n: branch.ahead })}>
+              ↑{branch.ahead}
+            </span>
+          {/if}
+          {#if branch.behind > 0}
+            <span class="badge behind" title={t("sidebar.behind", { n: branch.behind })}>
+              ↓{branch.behind}
+            </span>
+          {/if}
+        </button>
+      {:else}
+        {@render empty()}
+      {/each}
+    </SidebarSection>
+
+    <SidebarSection title={t("sidebar.remote")} count={refs?.remotes.length ?? 0}>
+      {#each remoteGroups as [remote, branches] (remote)}
+        <div class="group">{remote}</div>
+        {#each branches as branch (branch.fullName)}
+          {@const key = `remote:${branch.fullName}`}
+          <button
+            class="item nested"
+            class:selected={selected === key}
+            title={branch.fullName}
+            onclick={() => select(key)}
+          >
+            <span class="name">{branch.name}</span>
+          </button>
+        {/each}
+      {:else}
+        {@render empty()}
+      {/each}
+    </SidebarSection>
+
+    <SidebarSection title={t("sidebar.tags")} count={refs?.tags.length ?? 0}>
+      {#each refs?.tags ?? [] as tag (tag.name)}
+        {@const key = `tag:${tag.name}`}
+        <button
+          class="item"
+          class:selected={selected === key}
+          title={tag.name}
+          onclick={() => select(key)}
+        >
+          <span class="name">{tag.name}</span>
+        </button>
+      {:else}
+        {@render empty()}
+      {/each}
+    </SidebarSection>
+
+    <SidebarSection title={t("sidebar.stashes")} count={refs?.stashes.length ?? 0}>
+      {#each refs?.stashes ?? [] as stash (stash.index)}
+        {@const key = `stash:${stash.index}`}
+        <button
+          class="item"
+          class:selected={selected === key}
+          title={stash.message}
+          onclick={() => select(key)}
+        >
+          <span class="name">{stash.message}</span>
+        </button>
+      {:else}
+        {@render empty()}
+      {/each}
+    </SidebarSection>
+  {/if}
 </aside>
 
 <style>
@@ -27,20 +130,84 @@
     background: var(--surface-1);
     border-right: 1px solid var(--border);
   }
-  section {
-    padding: 8px 14px;
-  }
-  h2 {
-    margin: 0 0 4px;
-    font-size: 11px;
-    font-weight: 600;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-    color: var(--text-muted);
-  }
-  p {
+  .empty {
     margin: 0;
+    padding: 4px 14px 4px 28px;
     font-size: 12px;
     color: var(--text-faint);
+  }
+  .norepo {
+    padding: 8px 14px;
+  }
+  .group {
+    padding: 4px 14px 2px 28px;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--accent-2);
+  }
+  .item {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    width: 100%;
+    height: 26px;
+    padding: 0 12px 0 14px;
+    border: none;
+    border-left: 2px solid transparent;
+    background: transparent;
+    color: var(--text);
+    font: inherit;
+    font-size: 13px;
+    text-align: left;
+    cursor: pointer;
+    transition:
+      background 0.15s ease,
+      border-color 0.15s ease;
+  }
+  .item.nested {
+    padding-left: 28px;
+  }
+  .item:hover {
+    background: var(--hover);
+  }
+  .item.selected {
+    background: var(--surface-3);
+    border-left-color: var(--accent);
+  }
+  .item.head .name {
+    font-weight: 600;
+    color: var(--accent);
+  }
+  .name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .marker {
+    flex-shrink: 0;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    border: 1px solid var(--border-strong);
+  }
+  .marker.on {
+    background: var(--accent);
+    border-color: var(--accent);
+  }
+  .badge {
+    flex-shrink: 0;
+    padding: 0 5px;
+    border-radius: 8px;
+    background: var(--surface-3);
+    font-size: 10px;
+    line-height: 16px;
+  }
+  .badge.ahead {
+    color: var(--lane-4);
+  }
+  .badge.behind {
+    color: var(--lane-3);
   }
 </style>

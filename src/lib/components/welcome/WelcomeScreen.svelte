@@ -1,0 +1,216 @@
+<script lang="ts">
+  import { onMount } from "svelte";
+  import { open } from "@tauri-apps/plugin-dialog";
+  import logo from "$lib/assets/logo.svg";
+  import { t } from "$lib/i18n";
+  import { getRecentRepos, removeRecentRepo, type RecentRepo } from "$lib/api/repo";
+  import { openRepo } from "$lib/stores/repos.svelte";
+
+  let recents = $state<RecentRepo[]>([]);
+
+  async function loadRecents() {
+    try {
+      recents = await getRecentRepos();
+    } catch {
+      recents = [];
+    }
+  }
+
+  onMount(loadRecents);
+
+  async function pickFolder() {
+    const selected = await open({ directory: true, multiple: false });
+    if (typeof selected === "string") await openRepo(selected);
+  }
+
+  async function remove(event: Event, path: string) {
+    event.stopPropagation();
+    try {
+      await removeRecentRepo(path);
+    } catch {
+      // Ignore: the list is reloaded below either way.
+    }
+    await loadRecents();
+  }
+</script>
+
+<div class="welcome">
+  <div class="hero">
+    <img src={logo} alt="" width="72" height="72" />
+    <h1>{t("main.empty.title")}</h1>
+    <p>{t("main.empty.hint")}</p>
+    <button class="primary" onclick={pickFolder}>{t("welcome.open")}</button>
+    <span class="drag">{t("welcome.dragHint")}</span>
+  </div>
+
+  <section class="recent">
+    <h2>{t("welcome.recent")}</h2>
+    {#if recents.length === 0}
+      <p class="none">{t("welcome.noRecent")}</p>
+    {:else}
+      <ul>
+        {#each recents as repo (repo.path)}
+          <li>
+            <button class="item" onclick={() => openRepo(repo.path)} title={repo.path}>
+              <span class="name">{repo.name}</span>
+              <span class="path">{repo.path}</span>
+            </button>
+            <button
+              class="remove"
+              onclick={(e) => remove(e, repo.path)}
+              title={t("welcome.remove")}
+              aria-label={t("welcome.remove")}
+            >
+              ×
+            </button>
+          </li>
+        {/each}
+      </ul>
+    {/if}
+  </section>
+</div>
+
+<style>
+  .welcome {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 32px;
+    padding: 48px 24px;
+    background: var(--bg);
+  }
+  .hero {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    max-width: 380px;
+  }
+  .hero img {
+    margin-bottom: 16px;
+  }
+  h1 {
+    margin: 0 0 6px;
+    font-size: 22px;
+    font-weight: 600;
+  }
+  .hero p {
+    margin: 0 0 20px;
+    color: var(--text-muted);
+  }
+  .primary {
+    height: 36px;
+    padding: 0 22px;
+    border: none;
+    border-radius: 8px;
+    background: var(--accent);
+    color: var(--accent-contrast);
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+    transition:
+      background 0.15s ease,
+      transform 0.1s ease;
+  }
+  .primary:hover {
+    background: var(--accent-hover);
+  }
+  .primary:active {
+    transform: translateY(1px);
+  }
+  .drag {
+    margin-top: 10px;
+    font-size: 12px;
+    color: var(--text-faint);
+  }
+  .recent {
+    width: 100%;
+    max-width: 520px;
+  }
+  h2 {
+    margin: 0 0 8px;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+  }
+  .none {
+    margin: 0;
+    font-size: 13px;
+    color: var(--text-faint);
+  }
+  ul {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  li {
+    position: relative;
+  }
+  .item {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    width: 100%;
+    padding: 8px 40px 8px 12px;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    background: var(--surface-1);
+    color: var(--text);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+    transition:
+      background 0.15s ease,
+      border-color 0.15s ease;
+  }
+  .item:hover {
+    background: var(--surface-2);
+    border-color: var(--border-strong);
+  }
+  .name {
+    font-weight: 600;
+    font-size: 13px;
+  }
+  .path {
+    font-size: 11px;
+    color: var(--text-faint);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .remove {
+    position: absolute;
+    top: 50%;
+    right: 8px;
+    width: 24px;
+    height: 24px;
+    transform: translateY(-50%);
+    border: none;
+    border-radius: 4px;
+    background: transparent;
+    color: var(--text-muted);
+    font-size: 16px;
+    line-height: 1;
+    cursor: pointer;
+    opacity: 0;
+    transition:
+      opacity 0.15s ease,
+      background 0.15s ease;
+  }
+  li:hover .remove,
+  .remove:focus-visible {
+    opacity: 1;
+  }
+  .remove:hover {
+    background: var(--hover);
+    color: var(--text);
+  }
+</style>
