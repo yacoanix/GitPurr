@@ -1,0 +1,203 @@
+import {
+  findCommitRow,
+  getGraphRows,
+  loadGraph,
+  type CommitRow,
+  type GraphMeta,
+} from "$lib/api/graph";
+import { errorMessage } from "$lib/api/repo";
+import { refreshRefs } from "$lib/stores/repos.svelte";
+
+export const PAGE_SIZE = 200;
+export const MAX_PAGES = 20;
+
+export interface RevealRequest {
+  index: number;
+  /** Center the row in the viewport instead of scrolling the minimum amount. */
+  center: boolean;
+  nonce: number;
+}
+
+/**
+ * Graph state of one repository. Rows live in a plain (non reactive) LRU page
+ * cache; `version` is bumped whenever pages change so views can re-render.
+ */
+export class RepoGraph {
+  readonly path: string;
+  meta = $state.raw<GraphMeta | null>(null);
+  loading = $state(false);
+  error = $state<string | null>(null);
+  version = $state(0);
+  selectedSha = $state<string | null>(null);
+  selectedIndex = $state<number | null>(null);
+  selectedCommit = $state.raw<CommitRow | null>(null);
+  reveal = $state.raw<RevealRequest | null>(null);
+  /** Last scroll offset, restored when the tab is shown again. */
+  scrollTop = 0;
+
+  // Plain maps on purpose: reads must not be tracked; `version` signals changes.
+  // eslint-disable-next-line svelte/prefer-svelte-reactivity
+  private pages = new Map<number, CommitRow[]>();
+  // eslint-disable-next-line svelte/prefer-svelte-reactivity
+  private inflight = new Map<number, Promise<void>>();
+  private generation = 0;
+  private revealNonce = 0;
+
+  constructor(path: string) {
+    this.path = path;
+  }
+
+  get total(): number {
+    return this.meta?.total ?? 0;
+  }
+
+  /** Number of cached pages (for tests and diagnostics). */
+  get cachedPages(): number[] {
+    return [...this.pages.keys()];
+  }
+
+  /** Row `index` if its page is cached; otherwise starts fetching it. */
+  rowAt(index: number): CommitRow | undefined {
+    void this.version;
+    if (!this.meta || index < 0 || index >= this.meta.total) return undefined;
+    const page = Math.floor(index / PAGE_SIZE);
+    const rows = this.pages.get(page);
+    if (rows) {
+      this.touch(page, rows);
+      return rows[index - page * PAGE_SIZE];
+    }
+    void this.fetchPage(page);
+    return undefined;
+  }
+
+  private touch(page: number, rows: CommitRow[]): void {
+    // Map keeps insertion order: the last key is the most recently used.
+    if (this.pages.size > 1 && [...this.pages.keys()].pop() === page) return;
+    this.pages.delete(page);
+    this.pages.set(page, rows);
+  }
+
+  /** Fetches a page once, deduplicating concurrent requests. */
+  fetchPage(page: number): Promise<void> {
+    if (this.pages.has(page)) return Promise.resolve();
+    const existing = this.inflight.get(page);
+    if (existing) return existing;
+    const generation = this.generation;
+    const promise = getGraphRows(this.path, page * PAGE_SIZE, PAGE_SIZE)
+      .then((rows) => {
+        if (generation !== this.generation) return;
+        this.pages.set(page, rows);
+        while (this.pages.size > MAX_PAGES) {
+          const oldest = this.pages.keys().next().value;
+          if (oldest === undefined) break;
+          this.pages.delete(oldest);
+        }
+        this.version++;
+      })
+      .catch((e: unknown) => {
+        if (generation === this.generation) this.error = errorMessage(e);
+      })
+      .finally(() => {
+        if (this.inflight.get(page) === promise) this.inflight.delete(page);
+      });
+    this.inflight.set(page, promise);
+    return promise;
+  }
+
+  /** (Re)computes the graph in the backend and swaps in the first page. */
+  async load(): Promise<void> {
+    const generation = ++this.generation;
+    this.inflight.clear();
+    this.loading = true;
+    this.error = null;
+    try {
+      const meta = await loadGraph(this.path);
+      const first = meta.total > 0 ? await getGraphRows(this.path, 0, PAGE_SIZE) : [];
+      if (generation !== this.generation) return;
+      this.pages.clear();
+      if (first.length > 0) this.pages.set(0, first);
+      this.meta = meta;
+      this.version++;
+      await this.restoreSelection(generation);
+    } catch (e) {
+      if (generation === this.generation) this.error = errorMessage(e);
+    } finally {
+      if (generation === this.generation) this.loading = false;
+    }
+  }
+
+  private async restoreSelection(generation: number): Promise<void> {
+    if (!this.selectedSha) return;
+    const index = await findCommitRow(this.path, this.selectedSha);
+    if (generation !== this.generation) return;
+    if (index === null) {
+      this.clearSelection();
+      return;
+    }
+    await this.selectIndex(index);
+  }
+
+  clearSelection(): void {
+    this.selectedSha = null;
+    this.selectedIndex = null;
+    this.selectedCommit = null;
+  }
+
+  /** Selects row `index` (clamped), fetching its page if needed. */
+  async selectIndex(index: number, reveal: "none" | "nearest" | "center" = "none"): Promise<void> {
+    if (this.total === 0) return;
+    const clamped = Math.min(Math.max(0, index), this.total - 1);
+    await this.fetchPage(Math.floor(clamped / PAGE_SIZE));
+    const row = this.rowAt(clamped);
+    if (!row) return;
+    this.selectedIndex = clamped;
+    this.selectedSha = row.sha;
+    this.selectedCommit = row;
+    if (reveal !== "none") {
+      this.reveal = { index: clamped, center: reveal === "center", nonce: ++this.revealNonce };
+    }
+  }
+
+  /** Selects and centers the commit with the given sha. Returns false if absent. */
+  async selectSha(sha: string): Promise<boolean> {
+    const index = await findCommitRow(this.path, sha);
+    if (index === null) return false;
+    await this.selectIndex(index, "center");
+    return true;
+  }
+}
+
+// eslint-disable-next-line svelte/prefer-svelte-reactivity
+const graphs = new Map<string, RepoGraph>();
+
+export function getGraph(path: string): RepoGraph {
+  let graph = graphs.get(path);
+  if (!graph) {
+    graph = new RepoGraph(path);
+    graphs.set(path, graph);
+  }
+  return graph;
+}
+
+/** Loads the graph the first time a tab is shown. */
+export function ensureGraph(path: string): void {
+  const graph = getGraph(path);
+  if (!graph.meta && !graph.loading && !graph.error) void graph.load();
+}
+
+/** Recomputes the graph and the sidebar refs. */
+export async function loadGraphFor(path: string): Promise<void> {
+  await Promise.all([getGraph(path).load(), refreshRefs(path)]);
+}
+
+/** Drops state of repositories that are no longer open. */
+export function pruneGraphs(openPaths: string[]): void {
+  for (const path of [...graphs.keys()]) {
+    if (!openPaths.includes(path)) graphs.delete(path);
+  }
+}
+
+/** Test helper. */
+export function resetGraphs(): void {
+  graphs.clear();
+}

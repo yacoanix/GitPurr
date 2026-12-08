@@ -1,19 +1,23 @@
 <script lang="ts">
-  import { t } from "$lib/i18n";
   import WelcomeScreen from "$lib/components/welcome/WelcomeScreen.svelte";
+  import GraphView from "$lib/components/graph/GraphView.svelte";
+  import { pruneGraphs } from "$lib/stores/graph.svelte";
   import { activeTab, repos } from "$lib/stores/repos.svelte";
 
   const tab = $derived(activeTab());
+
+  $effect(() => {
+    pruneGraphs(repos.tabs.map((tb) => tb.id));
+  });
 </script>
 
 <main class="main">
   {#if repos.tabs.length === 0 || repos.welcomeOpen || !tab}
     <WelcomeScreen />
   {:else}
-    <div class="placeholder">
-      <h1>{tab.info.name}</h1>
-      <p>{t("detail.empty")}</p>
-    </div>
+    {#key tab.id}
+      <GraphView path={tab.id} />
+    {/key}
   {/if}
 </main>
 
@@ -23,19 +27,5 @@
     min-width: 0;
     display: flex;
     background: var(--bg);
-  }
-  .placeholder {
-    margin: auto;
-    text-align: center;
-  }
-  h1 {
-    margin: 0 0 6px;
-    font-size: 20px;
-    font-weight: 600;
-  }
-  p {
-    margin: 0;
-    color: var(--text-muted);
-    font-size: 14px;
   }
 </style>

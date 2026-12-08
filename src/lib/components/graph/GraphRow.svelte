@@ -1,0 +1,99 @@
+<script lang="ts">
+  import { i18n, t } from "$lib/i18n";
+  import type { CommitRow } from "$lib/api/graph";
+  import { ROW_HEIGHT } from "./constants";
+  import { formatAbsolute, formatDate } from "./format";
+  import RefPills from "./RefPills.svelte";
+
+  interface Props {
+    row: CommitRow | undefined;
+    index: number;
+    selected: boolean;
+    refWidth: number;
+    now: number;
+    onselect: (index: number) => void;
+  }
+
+  let { row, index, selected, refWidth, now, onselect }: Props = $props();
+</script>
+
+<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+<div
+  class="row"
+  class:selected
+  class:placeholder={!row}
+  style:top="{index * ROW_HEIGHT}px"
+  style:height="{ROW_HEIGHT}px"
+  onclick={() => onselect(index)}
+>
+  {#if row}
+    <div class="cell refs">
+      <RefPills refs={row.refs} color={row.graph.color} width={refWidth} />
+    </div>
+    <div class="cell graph"></div>
+    <div class="cell message" class:dim={row.isMerge || row.isStash} title={row.summary}>
+      {row.summary}
+    </div>
+    <div class="cell author" title="{row.authorName} <{row.authorEmail}>">{row.authorName}</div>
+    <div class="cell date" title={formatAbsolute(row.authorTime, i18n.locale)}>
+      {formatDate(row.authorTime, now, i18n.locale, t)}
+    </div>
+    <div class="cell sha">{row.shortSha}</div>
+  {:else}
+    <div class="cell"></div>
+    <div class="cell"></div>
+    <div class="cell"><span class="bar"></span></div>
+  {/if}
+</div>
+
+<style>
+  .row {
+    position: absolute;
+    left: 0;
+    right: 0;
+    display: grid;
+    grid-template-columns: var(--grid-columns);
+    align-items: center;
+    cursor: default;
+  }
+  .row:hover {
+    background: var(--hover);
+  }
+  .row.selected {
+    background: var(--surface-3);
+    box-shadow: inset 2px 0 0 var(--accent);
+  }
+  .cell {
+    min-width: 0;
+    padding: 0 8px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 13px;
+  }
+  .refs {
+    padding-right: 4px;
+  }
+  .graph {
+    padding: 0;
+  }
+  .message.dim {
+    color: var(--text-muted);
+  }
+  .author,
+  .date {
+    color: var(--text-muted);
+  }
+  .sha {
+    font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+    font-size: 12px;
+    color: var(--text-faint);
+  }
+  .bar {
+    display: block;
+    height: 10px;
+    width: 60%;
+    border-radius: 5px;
+    background: var(--surface-2);
+  }
+</style>

@@ -1,0 +1,226 @@
+import type { CommitRow } from "$lib/api/graph";
+import {
+  LANE_WIDTH,
+  MAX_GRAPH_COLUMNS,
+  MERGE_RADIUS,
+  NODE_RADIUS,
+  PALETTE_SIZE,
+  ROW_HEIGHT,
+} from "./constants";
+
+/** Colors resolved from the active theme's CSS variables. */
+export interface Palette {
+  lanes: string[];
+  avatars: string[];
+  bg: string;
+  accent: string;
+}
+
+export interface Point {
+  x: number;
+  y: number;
+}
+
+/** Reads the theme colors once; call again when the theme changes. */
+export function readPalette(el: Element): Palette {
+  const style = getComputedStyle(el);
+  const read = (name: string, fallback: string) => style.getPropertyValue(name).trim() || fallback;
+  const series = (prefix: string) =>
+    Array.from({ length: PALETTE_SIZE }, (_, i) => read(`--${prefix}-${i}`, "#888888"));
+  return {
+    lanes: series("lane"),
+    avatars: series("avatar"),
+    bg: read("--bg", "#000000"),
+    accent: read("--accent", "#00d8ff"),
+  };
+}
+
+/** Number of lane columns drawn for a graph with `maxColumns` columns. */
+export function visibleColumns(maxColumns: number): number {
+  return Math.max(1, Math.min(maxColumns, MAX_GRAPH_COLUMNS));
+}
+
+/** Width in px of the graph column. */
+export function graphWidth(maxColumns: number): number {
+  return visibleColumns(maxColumns) * LANE_WIDTH;
+}
+
+/** X of the center of a lane inside the graph column. */
+export function columnX(column: number): number {
+  return column * LANE_WIDTH + LANE_WIDTH / 2;
+}
+
+/** Y of the center of row `index` relative to the top of the list. */
+export function rowCenterY(index: number): number {
+  return index * ROW_HEIGHT + ROW_HEIGHT / 2;
+}
+
+/**
+ * Bezier control points of a segment that changes column: an S curve that stays
+ * vertical at both ends. Returns `null` for straight segments.
+ */
+export function curveControls(
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+): [Point, Point] | null {
+  if (x0 === x1) return null;
+  const dy = y1 - y0;
+  return [
+    { x: x0, y: y0 + dy * 0.6 },
+    { x: x1, y: y0 + dy * 0.4 },
+  ];
+}
+
+/** Up to two uppercase initials of a name (first letters of the first two words). */
+export function initials(name: string): string {
+  const words = name
+    .trim()
+    .split(/[\s._-]+/)
+    .filter(Boolean);
+  if (words.length === 0) return "?";
+  const letters = words.slice(0, 2).map((w) => Array.from(w)[0]);
+  return letters.join("").toUpperCase();
+}
+
+/** FNV-1a hash of a string (unsigned 32 bit). */
+export function hashString(value: string): number {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < value.length; i++) {
+    h ^= value.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  return h >>> 0;
+}
+
+/** Stable avatar color index for an author email. */
+export function avatarIndex(email: string, size = PALETTE_SIZE): number {
+  return hashString(email.trim().toLowerCase()) % size;
+}
+
+export interface DrawParams {
+  rowAt: (index: number) => CommitRow | undefined;
+  total: number;
+  scrollTop: number;
+  /** Viewport size in CSS px. */
+  width: number;
+  height: number;
+  dpr: number;
+  palette: Palette;
+  selectedIndex: number | null;
+}
+
+/** Draws the visible part of the graph. Pure with respect to its inputs. */
+export function drawGraph(ctx: CanvasRenderingContext2D, p: DrawParams): void {
+  const { palette, scrollTop } = p;
+  ctx.setTransform(p.dpr, 0, 0, p.dpr, 0, 0);
+  ctx.clearRect(0, 0, p.width, p.height);
+  if (p.total === 0) return;
+
+  const first = Math.max(0, Math.floor(scrollTop / ROW_HEIGHT));
+  const last = Math.min(p.total - 1, Math.ceil((scrollTop + p.height) / ROW_HEIGHT));
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(0, 0, p.width, p.height);
+  ctx.clip();
+  ctx.lineWidth = 2;
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+
+  // Lines: the band below row i comes from rows[i].lines; start one above for the band over `first`.
+  for (let i = Math.max(0, first - 1); i <= last; i++) {
+    const row = p.rowAt(i);
+    if (!row) continue;
+    const y0 = rowCenterY(i) - scrollTop;
+    const y1 = y0 + ROW_HEIGHT;
+    for (const line of row.graph.lines) {
+      const x0 = columnX(line.from);
+      const x1 = columnX(line.to);
+      ctx.strokeStyle = palette.lanes[line.color % palette.lanes.length];
+      ctx.globalAlpha = line.isMerge ? 0.7 : 1;
+      ctx.beginPath();
+      ctx.moveTo(x0, y0);
+      const ctrl = curveControls(x0, y0, x1, y1);
+      if (ctrl) ctx.bezierCurveTo(ctrl[0].x, ctrl[0].y, ctrl[1].x, ctrl[1].y, x1, y1);
+      else ctx.lineTo(x1, y1);
+      ctx.stroke();
+    }
+  }
+  ctx.globalAlpha = 1;
+
+  for (let i = first; i <= last; i++) {
+    const row = p.rowAt(i);
+    if (!row) continue;
+    drawNode(
+      ctx,
+      row,
+      columnX(row.graph.column),
+      rowCenterY(i) - scrollTop,
+      palette,
+      i === p.selectedIndex,
+    );
+  }
+  ctx.restore();
+}
+
+function drawNode(
+  ctx: CanvasRenderingContext2D,
+  row: CommitRow,
+  x: number,
+  y: number,
+  palette: Palette,
+  selected: boolean,
+): void {
+  const lane = palette.lanes[row.graph.color % palette.lanes.length];
+  ctx.lineWidth = 2;
+  if (row.isStash) {
+    const half = 7;
+    ctx.beginPath();
+    ctx.roundRect(x - half, y - half, half * 2, half * 2, 3);
+    ctx.fillStyle = palette.bg;
+    ctx.fill();
+    ctx.setLineDash([3, 2]);
+    ctx.strokeStyle = lane;
+    ctx.stroke();
+    ctx.setLineDash([]);
+    return;
+  }
+  if (row.isMerge) {
+    ctx.beginPath();
+    ctx.arc(x, y, MERGE_RADIUS, 0, Math.PI * 2);
+    ctx.fillStyle = palette.bg;
+    ctx.fill();
+    ctx.strokeStyle = lane;
+    ctx.stroke();
+    if (selected) drawHalo(ctx, x, y, MERGE_RADIUS + 3, palette.accent);
+    return;
+  }
+  ctx.beginPath();
+  ctx.arc(x, y, NODE_RADIUS - 1, 0, Math.PI * 2);
+  ctx.fillStyle = palette.avatars[avatarIndex(row.authorEmail, palette.avatars.length)];
+  ctx.fill();
+  ctx.strokeStyle = lane;
+  ctx.stroke();
+  ctx.fillStyle = "#ffffff";
+  ctx.font = "bold 9px Inter, system-ui, sans-serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(initials(row.authorName), x, y + 0.5);
+  if (selected) drawHalo(ctx, x, y, NODE_RADIUS + 3, palette.accent);
+}
+
+function drawHalo(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  radius: number,
+  color: string,
+): void {
+  ctx.beginPath();
+  ctx.arc(x, y, radius, 0, Math.PI * 2);
+  ctx.lineWidth = 1.5;
+  ctx.strokeStyle = color;
+  ctx.stroke();
+}

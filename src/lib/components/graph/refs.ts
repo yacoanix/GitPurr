@@ -1,0 +1,108 @@
+import type { RefLabel } from "$lib/api/graph";
+
+/** One pill in the ref column; a local branch and its remote share a pill. */
+export interface RefPill {
+  key: string;
+  label: string;
+  local: boolean;
+  /** Remote prefix (e.g. "origin") when a remote branch is part of the pill. */
+  remote: string | null;
+  tag: boolean;
+  stash: boolean;
+  head: boolean;
+  current: boolean;
+  /** Full text for tooltips. */
+  title: string;
+}
+
+/** Merges `main` + `origin/main` into one pill and keeps the rest as is. */
+export function groupRefs(refs: RefLabel[]): RefPill[] {
+  const pills: RefPill[] = [];
+  const locals = new Map<string, RefPill>();
+  for (const ref of refs) {
+    if (ref.kind === "local") {
+      const pill: RefPill = {
+        key: `l:${ref.name}`,
+        label: ref.name,
+        local: true,
+        remote: null,
+        tag: false,
+        stash: false,
+        head: false,
+        current: ref.isCurrent,
+        title: ref.name,
+      };
+      locals.set(ref.name, pill);
+      pills.push(pill);
+    }
+  }
+  for (const ref of refs) {
+    if (ref.kind === "local") continue;
+    if (ref.kind === "remote") {
+      const slash = ref.name.indexOf("/");
+      const remote = slash > 0 ? ref.name.slice(0, slash) : ref.name;
+      const branch = slash > 0 ? ref.name.slice(slash + 1) : ref.name;
+      const local = locals.get(branch);
+      if (local && local.remote === null) {
+        local.remote = remote;
+        local.title = `${local.title} · ${ref.name}`;
+        continue;
+      }
+      pills.push({
+        key: `r:${ref.name}`,
+        label: ref.name,
+        local: false,
+        remote,
+        tag: false,
+        stash: false,
+        head: false,
+        current: false,
+        title: ref.name,
+      });
+      continue;
+    }
+    pills.push({
+      key: `${ref.kind}:${ref.name}`,
+      label: ref.name,
+      local: false,
+      remote: null,
+      tag: ref.kind === "tag",
+      stash: ref.kind === "stash",
+      head: ref.kind === "head",
+      current: ref.isCurrent,
+      title: ref.name,
+    });
+  }
+  // The current branch always comes first.
+  pills.sort((a, b) => Number(b.current) - Number(a.current));
+  return pills;
+}
+
+const CHAR_WIDTH = 6.6;
+const PILL_CHROME = 38;
+const GAP = 4;
+const CHIP_WIDTH = 34;
+
+/** Estimated rendered width of a pill. */
+export function pillWidth(pill: RefPill): number {
+  const icons = pill.local && pill.remote ? 1 : 0;
+  return pill.label.length * CHAR_WIDTH + PILL_CHROME + icons * 16;
+}
+
+/**
+ * Picks how many pills fit in `width` px. When some do not fit, room for a
+ * "+N" chip is reserved. At least one pill is always shown.
+ */
+export function fitPills(pills: RefPill[], width: number): { shown: RefPill[]; hidden: RefPill[] } {
+  const total = pills.reduce((sum, p) => sum + pillWidth(p) + GAP, 0);
+  if (total <= width) return { shown: pills, hidden: [] };
+  const shown: RefPill[] = [];
+  let used = CHIP_WIDTH;
+  for (const pill of pills) {
+    const w = pillWidth(pill) + GAP;
+    if (shown.length > 0 && used + w > width) break;
+    shown.push(pill);
+    used += w;
+  }
+  return { shown, hidden: pills.slice(shown.length) };
+}

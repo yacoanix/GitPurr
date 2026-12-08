@@ -1,0 +1,69 @@
+import { describe, expect, it } from "vitest";
+import { LANE_WIDTH, MAX_GRAPH_COLUMNS, ROW_HEIGHT } from "./constants";
+import {
+  avatarIndex,
+  columnX,
+  curveControls,
+  graphWidth,
+  hashString,
+  initials,
+  rowCenterY,
+  visibleColumns,
+} from "./draw";
+
+describe("geometry", () => {
+  it("maps columns to the lane center", () => {
+    expect(columnX(0)).toBe(LANE_WIDTH / 2);
+    expect(columnX(2)).toBe(2 * LANE_WIDTH + LANE_WIDTH / 2);
+  });
+
+  it("computes row centers", () => {
+    expect(rowCenterY(0)).toBe(ROW_HEIGHT / 2);
+    expect(rowCenterY(3)).toBe(3 * ROW_HEIGHT + ROW_HEIGHT / 2);
+  });
+
+  it("caps the graph width", () => {
+    expect(visibleColumns(0)).toBe(1);
+    expect(graphWidth(3)).toBe(3 * LANE_WIDTH);
+    expect(graphWidth(500)).toBe(MAX_GRAPH_COLUMNS * LANE_WIDTH);
+  });
+
+  it("returns no curve for vertical segments", () => {
+    expect(curveControls(9, 0, 9, 28)).toBeNull();
+  });
+
+  it("builds S curves that leave and enter vertically", () => {
+    const [c1, c2] = curveControls(9, 10, 27, 38)!;
+    expect(c1.x).toBe(9);
+    expect(c2.x).toBe(27);
+    expect(c1.y).toBeGreaterThan(10);
+    expect(c2.y).toBeLessThan(38);
+  });
+});
+
+describe("initials", () => {
+  it("takes up to two initials", () => {
+    expect(initials("Ada Lovelace")).toBe("AL");
+    expect(initials("grace brewster murray hopper")).toBe("GB");
+    expect(initials("linus")).toBe("L");
+    expect(initials("  ")).toBe("?");
+    expect(initials("")).toBe("?");
+  });
+});
+
+describe("avatar color", () => {
+  it("is stable, case-insensitive and in range", () => {
+    expect(hashString("a@x.com")).toBe(hashString("a@x.com"));
+    expect(avatarIndex("A@X.com")).toBe(avatarIndex(" a@x.com "));
+    for (const e of ["a", "b@c", "zz@zz.zz", ""]) {
+      const i = avatarIndex(e);
+      expect(i).toBeGreaterThanOrEqual(0);
+      expect(i).toBeLessThan(8);
+    }
+  });
+
+  it("spreads different emails over several colors", () => {
+    const set = new Set(Array.from({ length: 50 }, (_, i) => avatarIndex(`user${i}@x.com`)));
+    expect(set.size).toBeGreaterThan(3);
+  });
+});
