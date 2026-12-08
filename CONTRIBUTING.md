@@ -1,0 +1,44 @@
+# Contributing to GitPurr
+
+Thanks for your interest! Please read this before opening a pull request.
+
+## Branch model
+
+| Branch                   | Purpose                                                   |
+| ------------------------ | --------------------------------------------------------- |
+| `master`                 | Stable. Only release/hotfix merges, each tagged `vX.Y.Z`. |
+| `develop`                | Integration branch. **Open your PRs against `develop`.**  |
+| `feature/<scope>-<desc>` | New features, branched from `develop`.                    |
+| `fix/<scope>-<desc>`     | Bug fixes, branched from `develop`.                       |
+| `release/X.Y.Z`          | Release preparation (version bump + changelog).           |
+| `hotfix/X.Y.Z`           | Urgent fixes branched from `master`.                      |
+
+Feature and fix PRs are **squash-merged**, so the PR title must follow the commit convention below.
+
+## Commit convention
+
+[Conventional Commits](https://www.conventionalcommits.org/), in English:
+
+```
+type(scope): short imperative summary
+
+Optional body explaining what and why.
+
+Optional footers (BREAKING CHANGE: ..., Closes #123)
+```
+
+- **types**: `feat`, `fix`, `perf`, `refactor`, `docs`, `test`, `build`, `ci`, `chore`, `revert`
+- **scopes**: `graph`, `staging`, `branches`, `remotes`, `stash`, `diff`, `ui`, `core`, `i18n`, `theme`, `release`, `deps`, `ci`
+
+## Versioning
+
+[SemVer](https://semver.org/). Before 1.0.0, `feat` bumps the minor version and `fix`/`perf` the patch version. The changelog is generated from commits with [git-cliff](https://git-cliff.org/).
+
+## Checks
+
+Before pushing, make sure these pass:
+
+```bash
+cd src-tauri && cargo fmt --check && cargo clippy -- -D warnings && cargo test
+pnpm lint && pnpm check && pnpm test
+```

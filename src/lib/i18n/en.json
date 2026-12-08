@@ -1,0 +1,23 @@
+{
+  "app.name": "GitPurr",
+  "toolbar.fetch": "Fetch",
+  "toolbar.pull": "Pull",
+  "toolbar.push": "Push",
+  "toolbar.branch": "Branch",
+  "toolbar.stash": "Stash",
+  "toolbar.theme": "Toggle theme",
+  "toolbar.language": "Switch language",
+  "theme.dark": "Dark",
+  "theme.light": "Light",
+  "sidebar.local": "Local",
+  "sidebar.remote": "Remote",
+  "sidebar.tags": "Tags",
+  "sidebar.stashes": "Stashes",
+  "sidebar.empty": "Nothing here yet",
+  "main.empty.title": "Open a repository",
+  "main.empty.hint": "Open a local repository to explore its commit graph.",
+  "detail.title": "Details",
+  "detail.empty": "Select a commit to see its details.",
+  "status.version": "Version {version}",
+  "status.loading": "Loading…"
+}
