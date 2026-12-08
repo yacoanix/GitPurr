@@ -2,6 +2,7 @@
   import { t } from "$lib/i18n";
   import type { RemoteBranch } from "$lib/api/repo";
   import { activeTab } from "$lib/stores/repos.svelte";
+  import { getGraph } from "$lib/stores/graph.svelte";
   import SidebarSection from "./SidebarSection.svelte";
 
   const tab = $derived(activeTab());
@@ -27,8 +28,9 @@
     selected = null;
   });
 
-  function select(key: string) {
+  function select(key: string, sha: string) {
     selected = key;
+    if (tab) void getGraph(tab.id).selectSha(sha);
   }
 </script>
 
@@ -48,7 +50,7 @@
           class:selected={selected === key}
           class:head={branch.isHead}
           title={branch.upstream ? `${branch.name} → ${branch.upstream}` : branch.name}
-          onclick={() => select(key)}
+          onclick={() => select(key, branch.sha)}
         >
           <span class="marker" class:on={branch.isHead} title={t("sidebar.head")}></span>
           <span class="name">{branch.name}</span>
@@ -77,7 +79,7 @@
             class="item nested"
             class:selected={selected === key}
             title={branch.fullName}
-            onclick={() => select(key)}
+            onclick={() => select(key, branch.sha)}
           >
             <span class="name">{branch.name}</span>
           </button>
@@ -94,7 +96,7 @@
           class="item"
           class:selected={selected === key}
           title={tag.name}
-          onclick={() => select(key)}
+          onclick={() => select(key, tag.sha)}
         >
           <span class="name">{tag.name}</span>
         </button>
@@ -110,7 +112,7 @@
           class="item"
           class:selected={selected === key}
           title={stash.message}
-          onclick={() => select(key)}
+          onclick={() => select(key, stash.sha)}
         >
           <span class="name">{stash.message}</span>
         </button>

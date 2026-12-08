@@ -1,0 +1,59 @@
+import { describe, expect, it } from "vitest";
+import type { RefLabel } from "$lib/api/graph";
+import { fitPills, groupRefs } from "./refs";
+import { DEFAULT_WIDTHS, MAX_WIDTH, clampWidth, loadWidths } from "./columns";
+
+const ref = (name: string, kind: RefLabel["kind"], isCurrent = false): RefLabel => ({
+  name,
+  kind,
+  isCurrent,
+});
+
+describe("groupRefs", () => {
+  it("merges a local branch with its remote", () => {
+    const pills = groupRefs([ref("main", "local"), ref("origin/main", "remote")]);
+    expect(pills).toHaveLength(1);
+    expect(pills[0]).toMatchObject({ label: "main", local: true, remote: "origin" });
+  });
+
+  it("keeps unmatched remotes and tags separate, current first", () => {
+    const pills = groupRefs([
+      ref("v1", "tag"),
+      ref("origin/dev", "remote"),
+      ref("main", "local", true),
+    ]);
+    expect(pills.map((p) => p.label)).toEqual(["main", "v1", "origin/dev"]);
+    expect(pills[1].tag).toBe(true);
+    expect(pills[2]).toMatchObject({ local: false, remote: "origin" });
+  });
+});
+
+describe("fitPills", () => {
+  const pills = groupRefs(["a", "b", "c", "d"].map((n) => ref(`feature-${n}`, "local")));
+
+  it("shows everything when it fits", () => {
+    expect(fitPills(pills, 2000).hidden).toHaveLength(0);
+  });
+
+  it("hides overflow behind a chip but always shows one", () => {
+    const fit = fitPills(pills, 150);
+    expect(fit.shown.length).toBeGreaterThanOrEqual(1);
+    expect(fit.shown.length + fit.hidden.length).toBe(4);
+    expect(fit.hidden.length).toBeGreaterThan(0);
+    expect(fitPills(pills, 10).shown).toHaveLength(1);
+  });
+});
+
+describe("column widths", () => {
+  it("clamps widths", () => {
+    expect(clampWidth("ref", 5)).toBe(80);
+    expect(clampWidth("ref", 99999)).toBe(MAX_WIDTH);
+  });
+
+  it("loads saved widths with fallbacks", () => {
+    const storage = { getItem: () => JSON.stringify({ ref: 300, author: "x", sha: 1 }) };
+    expect(loadWidths(storage)).toEqual({ ...DEFAULT_WIDTHS, ref: 300, sha: 56 });
+    expect(loadWidths({ getItem: () => "{not json" })).toEqual(DEFAULT_WIDTHS);
+    expect(loadWidths(undefined)).toEqual(DEFAULT_WIDTHS);
+  });
+});
