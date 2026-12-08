@@ -1,13 +1,37 @@
 <script lang="ts">
-  import { t } from "$lib/i18n";
+  import WelcomeScreen from "$lib/components/welcome/WelcomeScreen.svelte";
+  import GraphView from "$lib/components/graph/GraphView.svelte";
+  import DiffView from "$lib/components/diff/DiffView.svelte";
+  import { getDetail, pruneDetails } from "$lib/stores/detail.svelte";
+  import { pruneGraphs } from "$lib/stores/graph.svelte";
+  import { pruneSearches } from "$lib/stores/search.svelte";
+  import { activeTab, repos } from "$lib/stores/repos.svelte";
+
+  const tab = $derived(activeTab());
+
+  $effect(() => {
+    const open = repos.tabs.map((tb) => tb.id);
+    pruneGraphs(open);
+    pruneDetails(open);
+    pruneSearches(open);
+  });
 </script>
 
 <main class="main">
-  <div class="empty">
-    <div class="icon" aria-hidden="true"></div>
-    <h1>{t("main.empty.title")}</h1>
-    <p>{t("main.empty.hint")}</p>
-  </div>
+  {#if repos.tabs.length === 0 || repos.welcomeOpen || !tab}
+    <WelcomeScreen />
+  {:else}
+    {#key tab.id}
+      <div class="stack">
+        <div class="layer" class:hidden={getDetail(tab.id).diffOpen}>
+          <GraphView path={tab.id} />
+        </div>
+        {#if getDetail(tab.id).diffOpen}
+          <DiffView path={tab.id} />
+        {/if}
+      </div>
+    {/key}
+  {/if}
 </main>
 
 <style>
@@ -15,30 +39,22 @@
     flex: 1;
     min-width: 0;
     display: flex;
-    align-items: center;
-    justify-content: center;
     background: var(--bg);
   }
-  .empty {
-    text-align: center;
-    max-width: 360px;
+  .stack {
+    position: relative;
+    flex: 1;
+    min-width: 0;
+    display: flex;
   }
-  .icon {
-    width: 56px;
-    height: 56px;
-    margin: 0 auto 16px;
-    border-radius: 16px;
-    background: linear-gradient(135deg, var(--lane-0), var(--lane-4) 55%, var(--lane-1));
-    opacity: 0.85;
+  .layer {
+    position: absolute;
+    inset: 0;
+    display: flex;
   }
-  h1 {
-    margin: 0 0 6px;
-    font-size: 20px;
-    font-weight: 600;
-  }
-  p {
-    margin: 0;
-    color: var(--text-muted);
-    font-size: 14px;
+  /* Hidden but laid out, so the graph keeps its scroll offset and selection. */
+  .layer.hidden {
+    visibility: hidden;
+    pointer-events: none;
   }
 </style>

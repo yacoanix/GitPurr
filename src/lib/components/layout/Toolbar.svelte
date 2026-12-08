@@ -1,6 +1,7 @@
 <script lang="ts">
   import { t, i18n, setLocale } from "$lib/i18n";
   import { theme, toggleTheme } from "$lib/themes/theme.svelte";
+  import logo from "$lib/assets/logo.svg";
 
   const actions = ["fetch", "pull", "push", "branch", "stash"] as const;
 
@@ -10,7 +11,10 @@
 </script>
 
 <header class="toolbar">
-  <div class="brand">{t("app.name")}</div>
+  <div class="brand">
+    <img src={logo} alt="" width="28" height="28" />
+    <span>{t("app.name")}</span>
+  </div>
   <div class="actions">
     {#each actions as action (action)}
       <button class="btn" disabled>{t(`toolbar.${action}`)}</button>
@@ -36,6 +40,9 @@
     border-bottom: 1px solid var(--border);
   }
   .brand {
+    display: flex;
+    align-items: center;
+    gap: 8px;
     font-weight: 700;
     letter-spacing: 0.02em;
     color: var(--accent);

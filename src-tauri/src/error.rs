@@ -2,8 +2,6 @@ use serde::ser::SerializeStruct;
 use serde::{Serialize, Serializer};
 
 /// Single error type for the backend. Serialized to the frontend as `{ kind, message }`.
-// TODO(v0.1): remove once git commands use every variant.
-#[allow(dead_code)]
 #[derive(Debug, thiserror::Error)]
 pub enum AppError {
     #[error("I/O error: {0}")]
@@ -14,7 +12,6 @@ pub enum AppError {
     Other(String),
 }
 
-#[allow(dead_code)] // TODO(v0.1): same as above.
 impl AppError {
     /// Stable machine-readable identifier for the frontend.
     pub fn kind(&self) -> &'static str {
@@ -35,8 +32,12 @@ impl Serialize for AppError {
     }
 }
 
-// TODO(v0.1): remove once commands return AppResult.
-#[allow(dead_code)]
+impl From<git2::Error> for AppError {
+    fn from(err: git2::Error) -> Self {
+        AppError::Git(err.message().to_string())
+    }
+}
+
 pub type AppResult<T> = Result<T, AppError>;
 
 #[cfg(test)]

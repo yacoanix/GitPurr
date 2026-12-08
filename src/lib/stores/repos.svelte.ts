@@ -1,0 +1,156 @@
+import {
+  errorMessage,
+  listRefs,
+  openRepository,
+  type RefsInfo,
+  type RepoInfo,
+} from "$lib/api/repo";
+import { unloadGraph } from "$lib/api/graph";
+import { t } from "$lib/i18n";
+
+export interface RepoTab {
+  /** Same as `info.path`: unique per open repository. */
+  id: string;
+  info: RepoInfo;
+  refs: RefsInfo | null;
+}
+
+interface ReposState {
+  tabs: RepoTab[];
+  activeId: string | null;
+  /** When true the welcome view is shown even though tabs exist. */
+  welcomeOpen: boolean;
+  error: string | null;
+}
+
+export const STORAGE_KEY = "gitpurr.tabs";
+
+export const repos: ReposState = $state({
+  tabs: [],
+  activeId: null,
+  welcomeOpen: false,
+  error: null,
+});
+
+export function activeTab(): RepoTab | null {
+  return repos.tabs.find((tab) => tab.id === repos.activeId) ?? null;
+}
+
+export function showWelcome(): void {
+  repos.welcomeOpen = true;
+}
+
+export function activate(id: string): void {
+  if (repos.tabs.some((tab) => tab.id === id)) {
+    repos.activeId = id;
+    repos.welcomeOpen = false;
+    persist();
+  }
+}
+
+export function dismissError(): void {
+  repos.error = null;
+}
+
+function persist(): void {
+  try {
+    localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({ paths: repos.tabs.map((tab) => tab.id), active: repos.activeId }),
+    );
+  } catch {
+    // Storage unavailable: persistence is best-effort.
+  }
+}
+
+/** Opens `path` (or activates its tab). Throws on failure; no UI feedback. */
+async function open(path: string): Promise<RepoTab> {
+  const info = await openRepository(path);
+  const existing = repos.tabs.find((tab) => tab.id === info.path);
+  if (existing) {
+    existing.info = info;
+    activate(existing.id);
+    return existing;
+  }
+  repos.tabs.push({ id: info.path, info, refs: null });
+  const tab = repos.tabs[repos.tabs.length - 1];
+  activate(tab.id);
+  void loadRefs(tab.id, false);
+  return tab;
+}
+
+/** Opens a repository, reporting failures through `repos.error`. Returns the tab or `null`. */
+export async function openRepo(path: string): Promise<RepoTab | null> {
+  try {
+    const tab = await open(path);
+    repos.error = null;
+    return tab;
+  } catch (e) {
+    repos.error = t("error.open", { message: errorMessage(e) });
+    return null;
+  }
+}
+
+async function loadRefs(id: string, report: boolean): Promise<void> {
+  try {
+    const refs = await listRefs(id);
+    const tab = repos.tabs.find((tb) => tb.id === id);
+    if (tab) tab.refs = refs;
+  } catch (e) {
+    if (report) repos.error = t("error.refs", { message: errorMessage(e) });
+  }
+}
+
+/** Reloads refs (and HEAD info) of a tab. */
+export async function refreshRefs(id: string): Promise<void> {
+  const tab = repos.tabs.find((tb) => tb.id === id);
+  if (!tab) return;
+  try {
+    tab.info = await openRepository(tab.info.path);
+  } catch (e) {
+    repos.error = t("error.refs", { message: errorMessage(e) });
+    return;
+  }
+  await loadRefs(id, true);
+}
+
+export function closeTab(id: string): void {
+  const index = repos.tabs.findIndex((tab) => tab.id === id);
+  if (index === -1) return;
+  repos.tabs.splice(index, 1);
+  void unloadGraph(id).catch(() => {});
+  if (repos.activeId === id) {
+    const next = repos.tabs[Math.min(index, repos.tabs.length - 1)];
+    repos.activeId = next?.id ?? null;
+  }
+  if (repos.tabs.length === 0) repos.welcomeOpen = false;
+  persist();
+}
+
+/** Reopens the tabs saved in localStorage, silently skipping those that fail. */
+export async function restoreTabs(): Promise<void> {
+  let saved: { paths?: unknown; active?: unknown };
+  try {
+    saved = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "{}") ?? {};
+  } catch {
+    return;
+  }
+  if (!Array.isArray(saved.paths)) return;
+  for (const path of saved.paths) {
+    if (typeof path !== "string") continue;
+    try {
+      await open(path);
+    } catch {
+      // Repository moved or deleted since last run.
+    }
+  }
+  if (typeof saved.active === "string") activate(saved.active);
+}
+
+/** Test helper: resets all state. */
+export function resetRepos(): void {
+  repos.tabs = [];
+  repos.activeId = null;
+  repos.welcomeOpen = false;
+  repos.error = null;
+}

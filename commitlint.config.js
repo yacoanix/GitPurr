@@ -21,5 +21,8 @@ export default {
       ],
     ],
     "scope-empty": [0],
+    // Squash-merge bodies list PR bullets that are often long; keep header limits only.
+    "body-max-line-length": [0],
+    "footer-max-line-length": [0],
   },
 };

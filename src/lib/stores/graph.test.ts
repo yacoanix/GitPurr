@@ -1,0 +1,165 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { CommitRow, GraphMeta } from "$lib/api/graph";
+
+vi.mock("$lib/api/graph", () => ({
+  loadGraph: vi.fn(),
+  getGraphRows: vi.fn(),
+  findCommitRow: vi.fn(),
+  unloadGraph: vi.fn(),
+}));
+vi.mock("$lib/api/repo", () => ({
+  errorMessage: (e: unknown) => (e instanceof Error ? e.message : String(e)),
+}));
+vi.mock("$lib/stores/repos.svelte", () => ({ refreshRefs: vi.fn(async () => {}) }));
+
+import * as api from "$lib/api/graph";
+import { refreshRefs } from "$lib/stores/repos.svelte";
+import {
+  MAX_PAGES,
+  PAGE_SIZE,
+  ensureGraph,
+  getGraph,
+  loadGraphFor,
+  pruneGraphs,
+  resetGraphs,
+} from "./graph.svelte";
+
+const row = (i: number): CommitRow => ({
+  sha: `sha${i}`,
+  shortSha: `s${i}`,
+  summary: `commit ${i}`,
+  authorName: "A",
+  authorEmail: "a@x",
+  authorTime: 0,
+  committerTime: 0,
+  parents: [],
+  isMerge: false,
+  isStash: false,
+  refs: [],
+  graph: { column: 0, color: 0, lines: [] },
+});
+
+const TOTAL = PAGE_SIZE * 30;
+const meta: GraphMeta = { total: TOTAL, maxColumns: 2, headSha: "sha0" };
+
+beforeEach(() => {
+  resetGraphs();
+  vi.mocked(api.loadGraph).mockReset().mockResolvedValue(meta);
+  vi.mocked(api.findCommitRow).mockReset();
+  vi.mocked(refreshRefs).mockClear();
+  vi.mocked(api.getGraphRows)
+    .mockReset()
+    .mockImplementation(async (_p, offset, limit) =>
+      Array.from({ length: Math.min(limit, TOTAL - offset) }, (_, i) => row(offset + i)),
+    );
+});
+
+describe("graph store", () => {
+  it("loads meta and the first page", async () => {
+    const g = getGraph("/r");
+    await g.load();
+    expect(g.meta).toEqual(meta);
+    expect(g.loading).toBe(false);
+    expect(g.rowAt(5)?.sha).toBe("sha5");
+    expect(api.getGraphRows).toHaveBeenCalledWith("/r", 0, PAGE_SIZE);
+  });
+
+  it("returns undefined and fetches missing pages once", async () => {
+    const g = getGraph("/r");
+    await g.load();
+    expect(g.rowAt(PAGE_SIZE + 1)).toBeUndefined();
+    expect(g.rowAt(PAGE_SIZE + 2)).toBeUndefined();
+    await g.fetchPage(1);
+    expect(api.getGraphRows).toHaveBeenCalledTimes(2);
+    expect(g.rowAt(PAGE_SIZE + 1)?.sha).toBe(`sha${PAGE_SIZE + 1}`);
+  });
+
+  it("bumps version when a page arrives", async () => {
+    const g = getGraph("/r");
+    await g.load();
+    const before = g.version;
+    await g.fetchPage(3);
+    expect(g.version).toBe(before + 1);
+  });
+
+  it("evicts the least recently used page", async () => {
+    const g = getGraph("/r");
+    await g.load();
+    for (let p = 1; p < MAX_PAGES; p++) await g.fetchPage(p);
+    expect(g.cachedPages).toHaveLength(MAX_PAGES);
+    g.rowAt(0); // page 0 becomes most recently used
+    await g.fetchPage(MAX_PAGES);
+    expect(g.cachedPages).toHaveLength(MAX_PAGES);
+    expect(g.cachedPages).toContain(0);
+    expect(g.cachedPages).not.toContain(1);
+  });
+
+  it("ignores out of range rows", async () => {
+    const g = getGraph("/r");
+    await g.load();
+    expect(g.rowAt(-1)).toBeUndefined();
+    expect(g.rowAt(TOTAL)).toBeUndefined();
+  });
+
+  it("selects by index, clamping and fetching pages", async () => {
+    const g = getGraph("/r");
+    await g.load();
+    await g.selectIndex(PAGE_SIZE * 2 + 3, "nearest");
+    expect(g.selectedSha).toBe(`sha${PAGE_SIZE * 2 + 3}`);
+    expect(g.selectedCommit?.summary).toBe(`commit ${PAGE_SIZE * 2 + 3}`);
+    expect(g.reveal).toMatchObject({ index: PAGE_SIZE * 2 + 3, center: false });
+    await g.selectIndex(-10);
+    expect(g.selectedIndex).toBe(0);
+    await g.selectIndex(TOTAL + 10);
+    expect(g.selectedIndex).toBe(TOTAL - 1);
+  });
+
+  it("selects by sha using findCommitRow", async () => {
+    const g = getGraph("/r");
+    await g.load();
+    vi.mocked(api.findCommitRow).mockResolvedValueOnce(42);
+    expect(await g.selectSha("sha42")).toBe(true);
+    expect(g.selectedIndex).toBe(42);
+    expect(g.reveal?.center).toBe(true);
+    vi.mocked(api.findCommitRow).mockResolvedValueOnce(null);
+    expect(await g.selectSha("nope")).toBe(false);
+    expect(g.selectedSha).toBe("sha42");
+  });
+
+  it("keeps the selection across a reload and drops it when the commit vanished", async () => {
+    const g = getGraph("/r");
+    await g.load();
+    await g.selectIndex(7);
+    vi.mocked(api.findCommitRow).mockResolvedValueOnce(9);
+    await g.load();
+    expect(g.selectedIndex).toBe(9);
+    vi.mocked(api.findCommitRow).mockResolvedValueOnce(null);
+    await g.load();
+    expect(g.selectedSha).toBeNull();
+    expect(g.selectedCommit).toBeNull();
+  });
+
+  it("reports load errors", async () => {
+    vi.mocked(api.loadGraph).mockRejectedValueOnce(new Error("boom"));
+    const g = getGraph("/r");
+    await g.load();
+    expect(g.error).toBe("boom");
+    expect(g.loading).toBe(false);
+  });
+
+  it("ensureGraph loads only once; loadGraphFor also refreshes refs", async () => {
+    ensureGraph("/r");
+    ensureGraph("/r");
+    expect(api.loadGraph).toHaveBeenCalledTimes(1);
+    await loadGraphFor("/r");
+    expect(refreshRefs).toHaveBeenCalledWith("/r");
+  });
+
+  it("prunes closed repositories", () => {
+    const a = getGraph("/a");
+    getGraph("/b");
+    pruneGraphs(["/a"]);
+    expect(getGraph("/a")).toBe(a);
+    expect(getGraph("/b")).not.toBeUndefined();
+  });
+});
