@@ -1,0 +1,62 @@
+<script lang="ts">
+  import "$lib/themes/dark.css";
+  import "$lib/themes/light.css";
+  import { onMount } from "svelte";
+  import { initTheme } from "$lib/themes/theme.svelte";
+  import { i18n, setLocale } from "$lib/i18n";
+  import Toolbar from "$lib/components/layout/Toolbar.svelte";
+  import Sidebar from "$lib/components/layout/Sidebar.svelte";
+  import MainArea from "$lib/components/layout/MainArea.svelte";
+  import DetailPanel from "$lib/components/layout/DetailPanel.svelte";
+  import StatusBar from "$lib/components/layout/StatusBar.svelte";
+
+  onMount(() => {
+    initTheme();
+    setLocale(i18n.locale);
+  });
+</script>
+
+<div class="app">
+  <Toolbar />
+  <div class="body">
+    <Sidebar />
+    <MainArea />
+    <DetailPanel />
+  </div>
+  <StatusBar />
+</div>
+
+<style>
+  :global(html, body) {
+    margin: 0;
+    height: 100%;
+    background: var(--bg);
+    color: var(--text);
+    font-family:
+      Inter,
+      system-ui,
+      -apple-system,
+      "Segoe UI",
+      Roboto,
+      sans-serif;
+    font-size: 14px;
+    -webkit-font-smoothing: antialiased;
+    transition:
+      background 0.2s ease,
+      color 0.2s ease;
+  }
+  :global(*) {
+    box-sizing: border-box;
+  }
+  .app {
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+    overflow: hidden;
+  }
+  .body {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+  }
+</style>
