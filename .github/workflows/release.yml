@@ -64,6 +64,8 @@ jobs:
           releaseBody: ${{ needs.notes.outputs.body }}
           releaseDraft: true
           prerelease: ${{ contains(github.ref_name, '-') }}
+          # MSI only accepts numeric versions, so pre-releases ship the NSIS installer only
+          args: ${{ runner.os == 'Windows' && contains(github.ref_name, '-') && '--bundles nsis' || '' }}
 
   publish:
     needs: build
