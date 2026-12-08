@@ -7,7 +7,12 @@ vi.mock("$lib/api/repo", () => ({
   errorMessage: (e: unknown) => (e instanceof Error ? e.message : String(e)),
 }));
 
+vi.mock("$lib/api/graph", () => ({
+  unloadGraph: vi.fn(),
+}));
+
 import * as api from "$lib/api/repo";
+import * as graphApi from "$lib/api/graph";
 import {
   STORAGE_KEY,
   activate,
@@ -41,6 +46,7 @@ beforeEach(() => {
   });
   resetRepos();
   vi.mocked(api.openRepository).mockReset();
+  vi.mocked(graphApi.unloadGraph).mockReset().mockResolvedValue(undefined);
   vi.mocked(api.listRefs).mockReset().mockResolvedValue(emptyRefs);
   vi.mocked(api.openRepository).mockImplementation(async (p) => info(p));
 });
@@ -132,5 +138,21 @@ describe("repos store", () => {
     await refreshRefs("/a");
     expect(activeTab()?.refs).toEqual(refs);
     expect(activeTab()?.info.head).toBe("dev");
+  });
+});
+
+describe("graph cache", () => {
+  it("unloads the cached graph when a tab closes", async () => {
+    await openRepo("/a");
+    closeTab("/a");
+    expect(graphApi.unloadGraph).toHaveBeenCalledWith("/a");
+  });
+
+  it("ignores unload failures", async () => {
+    vi.mocked(graphApi.unloadGraph).mockRejectedValue(new Error("boom"));
+    await openRepo("/a");
+    expect(() => closeTab("/a")).not.toThrow();
+    await Promise.resolve();
+    expect(repos.tabs).toHaveLength(0);
   });
 });
