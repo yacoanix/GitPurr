@@ -1,0 +1,307 @@
+/* Sets here are immutable snapshots stored in $state.raw, never mutated in place. */
+/* eslint-disable svelte/prefer-svelte-reactivity */
+import type { FileChange, FileDiff } from "$lib/api/diff";
+import { errorMessage } from "$lib/api/repo";
+import {
+  applyPatchSelection,
+  discardFiles,
+  getStatus,
+  getWorkingDiff,
+  stageAll,
+  stageFiles,
+  unstageAll,
+  unstageFiles,
+  type PatchSelection,
+  type RepoChangedEvent,
+  type WorkingStatus,
+} from "$lib/api/status";
+import { getGraph, loadGraphFor } from "$lib/stores/graph.svelte";
+import { repos } from "$lib/stores/repos.svelte";
+
+/** Wait after the last watcher event before re-reading the status. */
+export const REFRESH_DEBOUNCE_MS = 150;
+/** Wait after the last refs/head event before reloading the graph. */
+export const GRAPH_DEBOUNCE_MS = 400;
+
+/** The working file whose diff is displayed. */
+export interface WorkingFileRef {
+  path: string;
+  staged: boolean;
+}
+
+/** Every path a stage/unstage of `files` must touch (renames include the old path). */
+export function pathsOf(files: FileChange[]): string[] {
+  const out = new Set<string>();
+  for (const f of files) {
+    out.add(f.path);
+    if (f.oldPath) out.add(f.oldPath);
+  }
+  return [...out];
+}
+
+/** Number of distinct changed paths shown by the WIP row. */
+export function changedCount(status: WorkingStatus | null): number {
+  if (!status) return 0;
+  const set = new Set<string>();
+  for (const f of status.staged) set.add(f.path);
+  for (const f of status.unstaged) set.add(f.path);
+  for (const p of status.conflicted) set.add(p);
+  return set.size;
+}
+
+/** Working tree status, selected file and its diff for one repository. */
+export class RepoStatus {
+  readonly path: string;
+  status = $state.raw<WorkingStatus | null>(null);
+  loading = $state(false);
+  error = $state<string | null>(null);
+  /** An action (stage, discard, ...) is running. */
+  busy = $state(false);
+
+  /** The file shown in the diff view. */
+  selection = $state.raw<WorkingFileRef | null>(null);
+  diff = $state.raw<FileDiff | null>(null);
+  diffLoading = $state(false);
+  diffError = $state<string | null>(null);
+  diffOpen = $state(false);
+
+  /** Multi-selection per side (paths). */
+  checkedUnstaged = $state.raw<ReadonlySet<string>>(new Set());
+  checkedStaged = $state.raw<ReadonlySet<string>>(new Set());
+
+  private generation = 0;
+  private diffGeneration = 0;
+  private refreshTimer: ReturnType<typeof setTimeout> | undefined;
+  private graphTimer: ReturnType<typeof setTimeout> | undefined;
+
+  constructor(path: string) {
+    this.path = path;
+  }
+
+  get staged(): FileChange[] {
+    return this.status?.staged ?? [];
+  }
+
+  get unstaged(): FileChange[] {
+    return this.status?.unstaged ?? [];
+  }
+
+  get conflicted(): string[] {
+    return this.status?.conflicted ?? [];
+  }
+
+  get count(): number {
+    return changedCount(this.status);
+  }
+
+  get hasChanges(): boolean {
+    return this.count > 0;
+  }
+
+  get selectedChange(): FileChange | null {
+    const sel = this.selection;
+    if (!sel) return null;
+    const list = sel.staged ? this.staged : this.unstaged;
+    return list.find((f) => f.path === sel.path) ?? null;
+  }
+
+  /** Files of the side being viewed (for previous/next navigation). */
+  get sideFiles(): FileChange[] {
+    return this.selection?.staged ? this.staged : this.unstaged;
+  }
+
+  get fileIndex(): number {
+    const sel = this.selection;
+    return sel ? this.sideFiles.findIndex((f) => f.path === sel.path) : -1;
+  }
+
+  /** Re-reads the status; keeps the selected file (following it to the other side) and its diff. */
+  async refresh(): Promise<void> {
+    clearTimeout(this.refreshTimer);
+    const generation = ++this.generation;
+    this.loading = true;
+    try {
+      const status = await getStatus(this.path);
+      if (generation !== this.generation) return;
+      this.status = status;
+      this.error = null;
+      this.pruneChecked();
+      this.reconcileSelection();
+    } catch (e) {
+      if (generation === this.generation) this.error = errorMessage(e);
+    } finally {
+      if (generation === this.generation) this.loading = false;
+    }
+    if (generation === this.generation && this.selection) await this.loadDiff();
+  }
+
+  /** Debounced `refresh()` for bursts of watcher events. */
+  scheduleRefresh(delay = REFRESH_DEBOUNCE_MS): void {
+    clearTimeout(this.refreshTimer);
+    this.refreshTimer = setTimeout(() => void this.refresh(), delay);
+  }
+
+  /** Debounced graph + refs reload (HEAD or refs moved). */
+  scheduleGraphReload(delay = GRAPH_DEBOUNCE_MS): void {
+    clearTimeout(this.graphTimer);
+    this.graphTimer = setTimeout(() => {
+      if (getGraph(this.path).meta) void loadGraphFor(this.path);
+    }, delay);
+  }
+
+  dispose(): void {
+    clearTimeout(this.refreshTimer);
+    clearTimeout(this.graphTimer);
+  }
+
+  private pruneChecked(): void {
+    const keep = (set: ReadonlySet<string>, files: FileChange[]) => {
+      const paths = new Set(files.map((f) => f.path));
+      const next = [...set].filter((p) => paths.has(p));
+      return next.length === set.size ? set : new Set(next);
+    };
+    this.checkedStaged = keep(this.checkedStaged, this.staged);
+    this.checkedUnstaged = keep(this.checkedUnstaged, this.unstaged);
+  }
+
+  private reconcileSelection(): void {
+    const sel = this.selection;
+    if (!sel) return;
+    const inSide = (staged: boolean) =>
+      (staged ? this.staged : this.unstaged).some((f) => f.path === sel.path);
+    if (inSide(sel.staged)) return;
+    if (inSide(!sel.staged)) {
+      this.selection = { path: sel.path, staged: !sel.staged };
+      return;
+    }
+    this.selection = null;
+    this.diff = null;
+    this.diffOpen = false;
+  }
+
+  /** Selects a file and loads its working diff; `open` shows the diff view. */
+  async selectFile(path: string, staged: boolean, open = true): Promise<void> {
+    this.selection = { path, staged };
+    if (open) this.diffOpen = true;
+    await this.loadDiff();
+  }
+
+  private async loadDiff(): Promise<void> {
+    const sel = this.selection;
+    if (!sel) return;
+    const generation = ++this.diffGeneration;
+    this.diffLoading = this.diff === null || this.diff.path !== sel.path;
+    this.diffError = null;
+    try {
+      const diff = await getWorkingDiff(this.path, sel.path, sel.staged);
+      if (generation !== this.diffGeneration) return;
+      this.diff = diff;
+    } catch (e) {
+      if (generation !== this.diffGeneration) return;
+      // The file may have just been staged or reverted; the next status refresh reconciles.
+      this.diff = null;
+      this.diffError = errorMessage(e);
+    } finally {
+      if (generation === this.diffGeneration) this.diffLoading = false;
+    }
+  }
+
+  closeDiff(): void {
+    this.diffOpen = false;
+  }
+
+  /** Selects the previous (-1) or next (1) file of the viewed side. */
+  async stepFile(direction: -1 | 1): Promise<void> {
+    const files = this.sideFiles;
+    const current = this.fileIndex;
+    const next = current < 0 ? 0 : current + direction;
+    if (next < 0 || next >= files.length || !this.selection) return;
+    await this.selectFile(files[next].path, this.selection.staged);
+  }
+
+  private async act(run: () => Promise<void>): Promise<boolean> {
+    this.busy = true;
+    try {
+      await run();
+      return true;
+    } catch (e) {
+      repos.error = errorMessage(e);
+      return false;
+    } finally {
+      this.busy = false;
+      await this.refresh();
+    }
+  }
+
+  stage(files: FileChange[]): Promise<boolean> {
+    return this.act(() => stageFiles(this.path, pathsOf(files)));
+  }
+
+  unstage(files: FileChange[]): Promise<boolean> {
+    return this.act(() => unstageFiles(this.path, pathsOf(files)));
+  }
+
+  stageAllFiles(): Promise<boolean> {
+    return this.act(() => stageAll(this.path));
+  }
+
+  unstageAllFiles(): Promise<boolean> {
+    return this.act(() => unstageAll(this.path));
+  }
+
+  discard(files: FileChange[]): Promise<boolean> {
+    return this.act(() => discardFiles(this.path, pathsOf(files)));
+  }
+
+  /** Stage / unstage / discard a hunk or lines of the file shown in the diff view. */
+  applyPatch(selection: PatchSelection): Promise<boolean> {
+    return this.act(() => applyPatchSelection(this.path, selection));
+  }
+}
+
+const statuses = new Map<string, RepoStatus>();
+
+export function getRepoStatus(path: string): RepoStatus {
+  let status = statuses.get(path);
+  if (!status) {
+    status = new RepoStatus(path);
+    statuses.set(path, status);
+  }
+  return status;
+}
+
+/** Loads the status the first time a tab is shown. */
+export function ensureStatus(path: string): void {
+  const status = getRepoStatus(path);
+  if (!status.status && !status.loading && !status.error) void status.refresh();
+}
+
+/** Reacts to a file watcher notification. */
+export function handleRepoChanged(event: RepoChangedEvent): void {
+  const status = statuses.get(event.path);
+  if (!status) return;
+  status.scheduleRefresh();
+  if (event.kind === "refs" || event.kind === "head") status.scheduleGraphReload();
+}
+
+/** Refreshes the status of one repository right away (tab focus). */
+export function refreshStatus(path: string): void {
+  const status = statuses.get(path);
+  if (status) void status.refresh();
+}
+
+/** Drops state of repositories that are no longer open. */
+export function pruneStatuses(openPaths: string[]): void {
+  for (const path of [...statuses.keys()]) {
+    if (!openPaths.includes(path)) {
+      statuses.get(path)?.dispose();
+      statuses.delete(path);
+    }
+  }
+}
+
+/** Test helper. */
+export function resetStatuses(): void {
+  for (const s of statuses.values()) s.dispose();
+  statuses.clear();
+}

@@ -6,6 +6,7 @@ import {
   type RepoInfo,
 } from "$lib/api/repo";
 import { unloadGraph } from "$lib/api/graph";
+import { unwatchRepo, watchRepo } from "$lib/api/status";
 import { t } from "$lib/i18n";
 
 export interface RepoTab {
@@ -66,6 +67,8 @@ function persist(): void {
 /** Opens `path` (or activates its tab). Throws on failure; no UI feedback. */
 async function open(path: string): Promise<RepoTab> {
   const info = await openRepository(path);
+  // Start (or keep) the file watcher; auto-refresh is best-effort.
+  void watchRepo(info.path).catch(() => {});
   const existing = repos.tabs.find((tab) => tab.id === info.path);
   if (existing) {
     existing.info = info;
@@ -119,6 +122,7 @@ export function closeTab(id: string): void {
   if (index === -1) return;
   repos.tabs.splice(index, 1);
   void unloadGraph(id).catch(() => {});
+  void unwatchRepo(id).catch(() => {});
   if (repos.activeId === id) {
     const next = repos.tabs[Math.min(index, repos.tabs.length - 1)];
     repos.activeId = next?.id ?? null;

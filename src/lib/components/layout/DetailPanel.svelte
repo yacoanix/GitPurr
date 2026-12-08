@@ -2,6 +2,7 @@
   import { i18n, t } from "$lib/i18n";
   import Avatar from "$lib/components/common/Avatar.svelte";
   import FileList from "$lib/components/diff/FileList.svelte";
+  import StagingPanel from "$lib/components/staging/StagingPanel.svelte";
   import { formatAbsolute, formatDate } from "$lib/components/graph/format";
   import { getDetail } from "$lib/stores/detail.svelte";
   import { getGraph } from "$lib/stores/graph.svelte";
@@ -16,6 +17,7 @@
   const store = $derived(tab ? getDetail(tab.id) : null);
   const detail = $derived(store?.detail ?? null);
   const commit = $derived(graph?.selectedCommit ?? null);
+  const wip = $derived(graph?.wipSelected ?? false);
 
   let windowWidth = $state(1280);
   let dragWidth = $state<number | null>(null);
@@ -111,91 +113,95 @@
     onpointerdown={resizeStart}
     onkeydown={resizeKey}
   ></div>
-  <div class="scroll">
-    <h2>{t("detail.title")}</h2>
-    {#if !commit}
-      <p class="hint">{t("detail.empty")}</p>
-    {:else if store?.error}
-      <p class="error">{t("detail.error", { message: store.error })}</p>
-    {:else if !detail}
-      <p class="hint" aria-busy="true">{t("detail.loading")}</p>
-    {:else}
-      <p class="summary">{detail.summary}</p>
-      {#if commit.isMerge}<span class="tag">{t("detail.merge")}</span>{/if}
-      {#if commit.isStash}<span class="tag">{t("detail.stash")}</span>{/if}
-      {#if detail.body}
-        <div class="body" class:clamped={longBody && !bodyExpanded}>{detail.body}</div>
-        {#if longBody}
-          <button class="link" onclick={() => (bodyExpanded = !bodyExpanded)}>
-            {bodyExpanded ? t("detail.showLess") : t("detail.showMore")}
-          </button>
-        {/if}
-      {/if}
-
-      <div class="author">
-        <Avatar name={detail.authorName} email={detail.authorEmail} size={32} />
-        <div class="who">
-          <div class="name">{detail.authorName}</div>
-          <div class="email">{detail.authorEmail}</div>
-        </div>
-      </div>
-      <div class="date" title={absolute}>
-        {relative}{#if relative !== absolute}<span class="faint"> · {absolute}</span>{/if}
-      </div>
-      {#if !sameCommitter}
-        <div class="committer">
-          <span>{t("detail.committer", { name: detail.committerName })}</span>
-          <span class="faint">{formatAbsolute(detail.committerTime, i18n.locale)}</span>
-        </div>
-      {/if}
-
-      <dl>
-        <dt>{t("detail.sha")}</dt>
-        <dd class="sha">
-          <code>{detail.sha}</code>
-          <button class="copy" onclick={copySha}>
-            {copied ? t("detail.copied") : t("detail.copy")}
-          </button>
-        </dd>
-        <dt>{t("detail.parents")}</dt>
-        <dd class="parents">
-          {#each detail.parents as parent (parent)}
-            <button class="parent" onclick={() => void graph?.selectSha(parent)}>
-              {parent.slice(0, 7)}
+  {#if wip && tab}
+    <StagingPanel path={tab.id} />
+  {:else}
+    <div class="scroll">
+      <h2>{t("detail.title")}</h2>
+      {#if !commit}
+        <p class="hint">{t("detail.empty")}</p>
+      {:else if store?.error}
+        <p class="error">{t("detail.error", { message: store.error })}</p>
+      {:else if !detail}
+        <p class="hint" aria-busy="true">{t("detail.loading")}</p>
+      {:else}
+        <p class="summary">{detail.summary}</p>
+        {#if commit.isMerge}<span class="tag">{t("detail.merge")}</span>{/if}
+        {#if commit.isStash}<span class="tag">{t("detail.stash")}</span>{/if}
+        {#if detail.body}
+          <div class="body" class:clamped={longBody && !bodyExpanded}>{detail.body}</div>
+          {#if longBody}
+            <button class="link" onclick={() => (bodyExpanded = !bodyExpanded)}>
+              {bodyExpanded ? t("detail.showLess") : t("detail.showMore")}
             </button>
-          {:else}
-            <span class="faint">{t("detail.noParents")}</span>
-          {/each}
-        </dd>
-      </dl>
+          {/if}
+        {/if}
 
-      <div class="stats">
-        {#if detail.stats.filesChanged === 0}
-          <span>{t("detail.filesNone")}</span>
-        {:else}
-          <span>
-            {detail.stats.filesChanged === 1
-              ? t("detail.files.one")
-              : t("detail.files", { count: detail.stats.filesChanged })},
-            <span class="plus">+{detail.stats.additions}</span>
-            <span class="minus">−{detail.stats.deletions}</span>
-          </span>
-          <div class="ratio" aria-hidden="true">
-            <span class="r-add" style:width="{addRatio}%"></span>
-            <span class="r-del" style:width="{100 - addRatio}%"></span>
+        <div class="author">
+          <Avatar name={detail.authorName} email={detail.authorEmail} size={32} />
+          <div class="who">
+            <div class="name">{detail.authorName}</div>
+            <div class="email">{detail.authorEmail}</div>
+          </div>
+        </div>
+        <div class="date" title={absolute}>
+          {relative}{#if relative !== absolute}<span class="faint"> · {absolute}</span>{/if}
+        </div>
+        {#if !sameCommitter}
+          <div class="committer">
+            <span>{t("detail.committer", { name: detail.committerName })}</span>
+            <span class="faint">{formatAbsolute(detail.committerTime, i18n.locale)}</span>
           </div>
         {/if}
-      </div>
 
-      {#if store && detail.files.length > 0}
-        <FileList
-          files={detail.files}
-          selected={store.selectedFile}
-          onselect={(path) => void store.selectFile(path)}
-        />
+        <dl>
+          <dt>{t("detail.sha")}</dt>
+          <dd class="sha">
+            <code>{detail.sha}</code>
+            <button class="copy" onclick={copySha}>
+              {copied ? t("detail.copied") : t("detail.copy")}
+            </button>
+          </dd>
+          <dt>{t("detail.parents")}</dt>
+          <dd class="parents">
+            {#each detail.parents as parent (parent)}
+              <button class="parent" onclick={() => void graph?.selectSha(parent)}>
+                {parent.slice(0, 7)}
+              </button>
+            {:else}
+              <span class="faint">{t("detail.noParents")}</span>
+            {/each}
+          </dd>
+        </dl>
+
+        <div class="stats">
+          {#if detail.stats.filesChanged === 0}
+            <span>{t("detail.filesNone")}</span>
+          {:else}
+            <span>
+              {detail.stats.filesChanged === 1
+                ? t("detail.files.one")
+                : t("detail.files", { count: detail.stats.filesChanged })},
+              <span class="plus">+{detail.stats.additions}</span>
+              <span class="minus">−{detail.stats.deletions}</span>
+            </span>
+            <div class="ratio" aria-hidden="true">
+              <span class="r-add" style:width="{addRatio}%"></span>
+              <span class="r-del" style:width="{100 - addRatio}%"></span>
+            </div>
+          {/if}
+        </div>
+
+        {#if store && detail.files.length > 0}
+          <FileList
+            files={detail.files}
+            selected={store.selectedFile}
+            onselect={(path) => void store.selectFile(path)}
+          />
+        {/if}
       {/if}
-    {/if}
-  </div>
+    </div>
+  {/if}
 </aside>
 
 <style>

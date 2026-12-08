@@ -15,6 +15,12 @@ impl Fixture {
         let mut opts = git2::RepositoryInitOptions::new();
         opts.initial_head("main");
         let repo = Repository::init_opts(dir.path(), &opts).unwrap();
+        // Identity and a deterministic setup so CLI commits behave the same everywhere.
+        let mut config = repo.config().unwrap();
+        config.set_str("user.name", "Tester").unwrap();
+        config.set_str("user.email", "tester@example.com").unwrap();
+        config.set_bool("commit.gpgsign", false).unwrap();
+        config.set_str("core.autocrlf", "false").unwrap();
         Fixture { dir, repo }
     }
 
