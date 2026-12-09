@@ -3,6 +3,17 @@
 All notable changes to this project are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/) and the project uses [SemVer](https://semver.org/).
 
+## [0.8.0-beta.1] - 2026-12-09
+
+### Features
+
+- **branches**: Tags, stash details, submodules, worktrees and ignore helper (#22)
+- **core**: Clone and init repositories, graph filters and go to commit (#24)
+
+### Documentation
+
+- **core**: Update readme status, install steps and features (#23)
+
 ## [0.7.0-beta.1] - 2026-12-09
 
 ### Features
