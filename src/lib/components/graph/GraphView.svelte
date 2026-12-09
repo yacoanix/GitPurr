@@ -5,6 +5,9 @@
   import { getDetail } from "$lib/stores/detail.svelte";
   import { ensureGraph, getGraph, loadGraphFor } from "$lib/stores/graph.svelte";
   import { getSearch } from "$lib/stores/search.svelte";
+  import { getRepoCommit } from "$lib/stores/commit.svelte";
+  import { ensureStatus, getRepoStatus } from "$lib/stores/status.svelte";
+  import { ensureOps } from "$lib/stores/ops.svelte";
   import {
     clampWidth,
     loadWidths,
@@ -15,6 +18,8 @@
   import { OVERSCAN, ROW_HEIGHT } from "./constants";
   import { drawGraph, graphWidth, readPalette, type Palette } from "./draw";
   import GraphRow from "./GraphRow.svelte";
+  import WipRow from "./WipRow.svelte";
+  import { displayTotal, navigate, toCommitIndex, toDisplayIndex } from "./wip";
   import SearchBar from "./SearchBar.svelte";
 
   let { path }: { path: string } = $props();
@@ -23,6 +28,10 @@
   const total = $derived(graph.total);
   const search = $derived(getSearch(path));
   const detail = $derived(getDetail(path));
+  const wipStatus = $derived(getRepoStatus(path));
+  const hasWip = $derived(wipStatus.hasChanges);
+  const draft = $derived(getRepoCommit(path));
+  const rowsTotal = $derived(displayTotal(total, hasWip));
   const gWidth = $derived(graphWidth(graph.meta?.maxColumns ?? 1));
 
   let widths = $state<ColumnWidths>(loadWidths(globalThis.localStorage));
@@ -48,7 +57,10 @@
     if (!viewport) return;
     const top = viewport.scrollTop;
     const start = Math.max(0, Math.floor(top / ROW_HEIGHT) - OVERSCAN);
-    const end = Math.min(total, Math.ceil((top + viewport.clientHeight) / ROW_HEIGHT) + OVERSCAN);
+    const end = Math.min(
+      rowsTotal,
+      Math.ceil((top + viewport.clientHeight) / ROW_HEIGHT) + OVERSCAN,
+    );
     if (start !== rangeStart) rangeStart = start;
     if (end !== rangeEnd) rangeEnd = end;
   }
@@ -89,6 +101,7 @@
       dpr,
       palette,
       selectedIndex: graph.selectedIndex,
+      wip: hasWip ? { selected: graph.wipSelected, headIndex: graph.headIndex } : null,
     });
   }
 
@@ -96,6 +109,9 @@
   $effect(() => {
     void graph.version;
     void graph.selectedIndex;
+    void graph.wipSelected;
+    void graph.headIndex;
+    void hasWip;
     void gWidth;
     void viewportHeight;
     void total;
@@ -109,18 +125,31 @@
   });
 
   $effect(() => {
-    void total;
+    void rowsTotal;
     void viewportHeight;
     updateRange();
   });
 
   $effect(() => {
     ensureGraph(path);
+    ensureStatus(path);
+    ensureOps(path);
+  });
+
+  // Anchor of the WIP node: the HEAD commit row.
+  $effect(() => {
+    void graph.meta;
+    void graph.refreshHead();
+  });
+
+  // Drop the WIP selection when the working tree becomes clean.
+  $effect(() => {
+    if (graph.wipSelected && wipStatus.status && !hasWip) graph.wipSelected = false;
   });
 
   // Restore the scroll offset once the content has its height.
   $effect(() => {
-    if (viewport && total > 0 && !restored) {
+    if (viewport && rowsTotal > 0 && !restored) {
       restored = true;
       viewport.scrollTop = graph.scrollTop;
     }
@@ -132,7 +161,7 @@
     if (!req || req.nonce === handledReveal || !viewport) return;
     handledReveal = req.nonce;
     const h = viewport.clientHeight;
-    const top = req.index * ROW_HEIGHT;
+    const top = toDisplayIndex(req.index, hasWip) * ROW_HEIGHT;
     if (req.center) {
       viewport.scrollTop = top - (h - ROW_HEIGHT) / 2;
     } else if (top < viewport.scrollTop) {
@@ -165,7 +194,7 @@
 
   function onWindowKeydown(event: KeyboardEvent): void {
     if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === "f") {
-      if (detail.diffOpen || total === 0) return;
+      if (detail.diffOpen || wipStatus.diffOpen || total === 0) return;
       event.preventDefault();
       search.show();
     }
@@ -176,38 +205,28 @@
       search.close();
       return;
     }
-    if (total === 0) return;
+    if (rowsTotal === 0) return;
     const page = Math.max(1, Math.floor((viewport?.clientHeight ?? 0) / ROW_HEIGHT) - 1);
-    const current = graph.selectedIndex ?? -1;
-    let next: number;
-    switch (event.key) {
-      case "ArrowDown":
-        next = current + 1;
-        break;
-      case "ArrowUp":
-        next = current < 0 ? 0 : current - 1;
-        break;
-      case "PageDown":
-        next = current + page;
-        break;
-      case "PageUp":
-        next = current - page;
-        break;
-      case "Home":
-        next = 0;
-        break;
-      case "End":
-        next = total - 1;
-        break;
-      default:
-        return;
-    }
+    const current = graph.wipSelected
+      ? 0
+      : graph.selectedIndex === null
+        ? -1
+        : toDisplayIndex(graph.selectedIndex, hasWip);
+    const next = navigate(event.key, current, rowsTotal, page);
+    if (next === null) return;
     event.preventDefault();
-    void graph.selectIndex(next, "nearest");
+    selectDisplay(Math.min(Math.max(0, next), rowsTotal - 1), "nearest");
   }
 
-  function select(index: number): void {
-    void graph.selectIndex(index);
+  /** Selects the row at a display index (the WIP row or a commit). */
+  function selectDisplay(display: number, reveal: "none" | "nearest" = "none"): void {
+    const commitIndex = toCommitIndex(display, hasWip);
+    if (commitIndex === null) graph.selectWip(reveal !== "none");
+    else void graph.selectIndex(commitIndex, reveal);
+  }
+
+  function select(display: number): void {
+    selectDisplay(display);
     viewport?.focus({ preventScroll: true });
   }
 
@@ -319,13 +338,13 @@
         </div>
       {/each}
     </div>
-  {:else if total === 0}
+  {:else if total === 0 && !hasWip}
     <div class="state"><p>{t("graph.empty")}</p></div>
   {/if}
 
   <div
     class="viewport"
-    class:hidden={!graph.meta || total === 0}
+    class:hidden={!graph.meta || rowsTotal === 0}
     bind:this={viewport}
     tabindex="0"
     role="listbox"
@@ -333,7 +352,7 @@
     onscroll={onScroll}
     onkeydown={onKeydown}
   >
-    <div class="content" style:height="{total * ROW_HEIGHT}px">
+    <div class="content" style:height="{rowsTotal * ROW_HEIGHT}px">
       <div class="sticky">
         <canvas
           bind:this={canvas}
@@ -343,15 +362,26 @@
         ></canvas>
       </div>
       {#each indices as i (i)}
-        <GraphRow
-          row={graph.rowAt(i)}
-          index={i}
-          selected={graph.selectedIndex === i}
-          match={search.matches.has(i)}
-          refWidth={widths.ref}
-          {now}
-          onselect={select}
-        />
+        {@const c = toCommitIndex(i, hasWip)}
+        {#if c === null}
+          <WipRow
+            selected={graph.wipSelected}
+            count={wipStatus.count}
+            draft={draft.summary}
+            onselect={() => select(i)}
+          />
+        {:else}
+          <GraphRow
+            {path}
+            row={graph.rowAt(c)}
+            index={i}
+            selected={!graph.wipSelected && graph.selectedIndex === c}
+            match={search.matches.has(c)}
+            refWidth={widths.ref}
+            {now}
+            onselect={select}
+          />
+        {/if}
       {/each}
     </div>
   </div>

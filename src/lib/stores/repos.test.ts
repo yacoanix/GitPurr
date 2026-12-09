@@ -4,7 +4,13 @@ import type { RefsInfo, RepoInfo } from "$lib/api/repo";
 vi.mock("$lib/api/repo", () => ({
   openRepository: vi.fn(),
   listRefs: vi.fn(),
+  getLaunchPaths: vi.fn(),
   errorMessage: (e: unknown) => (e instanceof Error ? e.message : String(e)),
+}));
+
+vi.mock("$lib/api/status", () => ({
+  watchRepo: vi.fn(async () => {}),
+  unwatchRepo: vi.fn(async () => {}),
 }));
 
 vi.mock("$lib/api/graph", () => ({
@@ -18,6 +24,8 @@ import {
   activate,
   activeTab,
   closeTab,
+  openLaunchPaths,
+  openPaths,
   openRepo,
   refreshRefs,
   repos,
@@ -154,5 +162,43 @@ describe("graph cache", () => {
     expect(() => closeTab("/a")).not.toThrow();
     await Promise.resolve();
     expect(repos.tabs).toHaveLength(0);
+  });
+});
+
+describe("file watcher", () => {
+  it("watches opened repositories and stops when the tab closes", async () => {
+    const status = await import("$lib/api/status");
+    vi.mocked(status.watchRepo).mockClear();
+    vi.mocked(status.unwatchRepo).mockClear();
+    await openRepo("/w");
+    expect(status.watchRepo).toHaveBeenCalledWith("/w");
+    closeTab("/w");
+    expect(status.unwatchRepo).toHaveBeenCalledWith("/w");
+  });
+});
+
+describe("launch paths", () => {
+  it("opens every launch path and activates the last one", async () => {
+    vi.mocked(api.getLaunchPaths).mockResolvedValue(["/a", "/b"]);
+    await openLaunchPaths();
+    expect(repos.tabs.map((tab) => tab.id)).toEqual(["/a", "/b"]);
+    expect(repos.activeId).toBe("/b");
+  });
+
+  it("does nothing without launch paths or when the call fails", async () => {
+    vi.mocked(api.getLaunchPaths).mockResolvedValue([]);
+    await openLaunchPaths();
+    vi.mocked(api.getLaunchPaths).mockRejectedValue(new Error("no tauri"));
+    await expect(openLaunchPaths()).resolves.toBeUndefined();
+    expect(repos.tabs).toHaveLength(0);
+  });
+
+  it("reports a bad path but keeps opening the rest", async () => {
+    vi.mocked(api.openRepository).mockImplementation(async (p) => {
+      if (p === "/bad") throw new Error("not a git repository");
+      return info(p);
+    });
+    await openPaths(["/bad", "/ok"]);
+    expect(repos.tabs.map((tab) => tab.id)).toEqual(["/ok"]);
   });
 });

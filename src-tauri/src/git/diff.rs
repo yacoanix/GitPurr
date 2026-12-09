@@ -99,9 +99,9 @@ pub struct FileDiff {
     pub truncated: bool,
 }
 
-fn status_of(delta: Delta) -> FileStatus {
+pub fn status_of(delta: Delta) -> FileStatus {
     match delta {
-        Delta::Added => FileStatus::Added,
+        Delta::Added | Delta::Untracked => FileStatus::Added,
         Delta::Deleted => FileStatus::Deleted,
         Delta::Renamed => FileStatus::Renamed,
         Delta::Copied => FileStatus::Copied,
@@ -110,7 +110,7 @@ fn status_of(delta: Delta) -> FileStatus {
     }
 }
 
-fn path_of(file: git2::DiffFile<'_>) -> Option<String> {
+pub fn path_of(file: git2::DiffFile<'_>) -> Option<String> {
     file.path_bytes().map(lossy)
 }
 
@@ -218,18 +218,27 @@ pub fn file_diff(
     let commit = find_commit(&repo, sha)?;
     let diff = commit_diff(&repo, &commit, context.unwrap_or(DEFAULT_CONTEXT))?;
 
-    let idx = (0..diff.deltas().len())
-        .find(|&i| {
-            diff.get_delta(i).is_some_and(|d| {
-                path_of(d.new_file()).as_deref() == Some(file_path)
-                    || path_of(d.old_file()).as_deref() == Some(file_path)
-            })
-        })
+    let idx = find_delta(&diff, file_path)
         .ok_or_else(|| AppError::Other(format!("file not in commit: {file_path}")))?;
 
     let Some(patch) = Patch::from_diff(&diff, idx)? else {
         return Err(AppError::Other(format!("no diff for: {file_path}")));
     };
+    build_file_diff(&patch)
+}
+
+/// Index of the delta whose new or old path is `file_path`.
+pub fn find_delta(diff: &Diff<'_>, file_path: &str) -> Option<usize> {
+    (0..diff.deltas().len()).find(|&i| {
+        diff.get_delta(i).is_some_and(|d| {
+            path_of(d.new_file()).as_deref() == Some(file_path)
+                || path_of(d.old_file()).as_deref() == Some(file_path)
+        })
+    })
+}
+
+/// Converts one libgit2 patch into the serializable `FileDiff` (capped at `MAX_DIFF_LINES`).
+pub fn build_file_diff(patch: &Patch<'_>) -> AppResult<FileDiff> {
     let delta = patch.delta();
     let status = status_of(delta.status());
     let is_binary = delta.flags().is_binary();

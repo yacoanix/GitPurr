@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { Snippet } from "svelte";
   import { t } from "$lib/i18n";
   import type { FileChange } from "$lib/api/diff";
   import { prefs, savePrefs } from "$lib/stores/prefs.svelte";
@@ -8,10 +9,24 @@
   interface Props {
     files: FileChange[];
     selected: string | null;
-    onselect: (path: string) => void;
+    onselect: (path: string, event: MouseEvent) => void;
+    /** Extra highlighted paths (multi-selection). */
+    checked?: ReadonlySet<string>;
+    ondblclick?: (path: string) => void;
+    /** Buttons shown on hover at the end of each file row. */
+    actions?: Snippet<[FileChange]>;
+    showToggle?: boolean;
   }
 
-  let { files, selected, onselect }: Props = $props();
+  let {
+    files,
+    selected,
+    onselect,
+    checked,
+    ondblclick,
+    actions,
+    showToggle = true,
+  }: Props = $props();
 
   let collapsed = $state.raw<ReadonlySet<string>>(new Set());
   const rows = $derived(flattenTree(buildTree(files), collapsed));
@@ -38,42 +53,44 @@
 {/snippet}
 
 <div class="files">
-  <div class="toggle" role="group">
-    <button
-      class:active={prefs.fileView === "list"}
-      title={t("detail.filesView.list")}
-      aria-label={t("detail.filesView.list")}
-      aria-pressed={prefs.fileView === "list"}
-      onclick={() => setView("list")}
-    >
-      <svg viewBox="0 0 16 16" aria-hidden="true">
-        <path
-          d="M3 4h10M3 8h10M3 12h10"
-          stroke="currentColor"
-          stroke-width="1.5"
-          stroke-linecap="round"
-          fill="none"
-        />
-      </svg>
-    </button>
-    <button
-      class:active={prefs.fileView === "tree"}
-      title={t("detail.filesView.tree")}
-      aria-label={t("detail.filesView.tree")}
-      aria-pressed={prefs.fileView === "tree"}
-      onclick={() => setView("tree")}
-    >
-      <svg viewBox="0 0 16 16" aria-hidden="true">
-        <path
-          d="M3 3v10M3 5h3M3 11h3M8 5h5M8 11h5"
-          stroke="currentColor"
-          stroke-width="1.5"
-          stroke-linecap="round"
-          fill="none"
-        />
-      </svg>
-    </button>
-  </div>
+  {#if showToggle}
+    <div class="toggle" role="group">
+      <button
+        class:active={prefs.fileView === "list"}
+        title={t("detail.filesView.list")}
+        aria-label={t("detail.filesView.list")}
+        aria-pressed={prefs.fileView === "list"}
+        onclick={() => setView("list")}
+      >
+        <svg viewBox="0 0 16 16" aria-hidden="true">
+          <path
+            d="M3 4h10M3 8h10M3 12h10"
+            stroke="currentColor"
+            stroke-width="1.5"
+            stroke-linecap="round"
+            fill="none"
+          />
+        </svg>
+      </button>
+      <button
+        class:active={prefs.fileView === "tree"}
+        title={t("detail.filesView.tree")}
+        aria-label={t("detail.filesView.tree")}
+        aria-pressed={prefs.fileView === "tree"}
+        onclick={() => setView("tree")}
+      >
+        <svg viewBox="0 0 16 16" aria-hidden="true">
+          <path
+            d="M3 3v10M3 5h3M3 11h3M8 5h5M8 11h5"
+            stroke="currentColor"
+            stroke-width="1.5"
+            stroke-linecap="round"
+            fill="none"
+          />
+        </svg>
+      </button>
+    </div>
+  {/if}
 
   {#if prefs.fileView === "list"}
     <ul>
@@ -83,8 +100,10 @@
           <button
             class="item"
             class:selected={selected === file.path}
+            class:checked={checked?.has(file.path)}
             title={file.oldPath ? `${file.oldPath} → ${file.path}` : file.path}
-            onclick={() => onselect(file.path)}
+            onclick={(e) => onselect(file.path, e)}
+            ondblclick={() => ondblclick?.(file.path)}
           >
             <StatusBadge status={file.status} />
             <span class="path">
@@ -95,6 +114,7 @@
             </span>
             {@render counts(file)}
           </button>
+          {#if actions}<span class="actions">{@render actions(file)}</span>{/if}
         </li>
       {/each}
     </ul>
@@ -125,9 +145,11 @@
             <button
               class="item"
               class:selected={selected === node.path}
+              class:checked={checked?.has(node.path)}
               style:padding-left="{6 + depth * 14}px"
               title={node.file.oldPath ? `${node.file.oldPath} → ${node.file.path}` : node.path}
-              onclick={() => onselect(node.path)}
+              onclick={(e) => onselect(node.path, e)}
+              ondblclick={() => ondblclick?.(node.path)}
             >
               <StatusBadge status={node.file.status} />
               <span class="path">
@@ -138,6 +160,7 @@
               </span>
               {@render counts(node.file)}
             </button>
+            {#if actions}<span class="actions">{@render actions(node.file)}</span>{/if}
           {/if}
         </li>
       {/each}
@@ -201,6 +224,30 @@
   }
   .item:hover {
     background: var(--hover);
+  }
+  .item.checked {
+    background: var(--surface-3);
+  }
+  .item {
+    user-select: none;
+  }
+  li {
+    position: relative;
+  }
+  .actions {
+    position: absolute;
+    top: 50%;
+    right: 4px;
+    display: none;
+    gap: 2px;
+    padding: 1px;
+    border-radius: 5px;
+    background: var(--surface-3);
+    transform: translateY(-50%);
+  }
+  li:hover .actions,
+  li:focus-within .actions {
+    display: flex;
   }
   .item.selected {
     background: var(--surface-3);

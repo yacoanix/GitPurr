@@ -2,8 +2,13 @@
   import WelcomeScreen from "$lib/components/welcome/WelcomeScreen.svelte";
   import GraphView from "$lib/components/graph/GraphView.svelte";
   import DiffView from "$lib/components/diff/DiffView.svelte";
+  import ConflictView from "$lib/components/diff/ConflictView.svelte";
+  import OperationBanner from "./OperationBanner.svelte";
+  import { getRepoOps, pruneOps } from "$lib/stores/ops.svelte";
   import { getDetail, pruneDetails } from "$lib/stores/detail.svelte";
-  import { pruneGraphs } from "$lib/stores/graph.svelte";
+  import { getGraph, pruneGraphs } from "$lib/stores/graph.svelte";
+  import { pruneCommits } from "$lib/stores/commit.svelte";
+  import { getRepoStatus, pruneStatuses } from "$lib/stores/status.svelte";
   import { pruneSearches } from "$lib/stores/search.svelte";
   import { activeTab, repos } from "$lib/stores/repos.svelte";
 
@@ -14,6 +19,23 @@
     pruneGraphs(open);
     pruneDetails(open);
     pruneSearches(open);
+    pruneStatuses(open);
+    pruneCommits(open);
+    pruneOps(open);
+  });
+
+  const diffOpen = $derived(
+    tab ? getDetail(tab.id).diffOpen || getRepoStatus(tab.id).diffOpen : false,
+  );
+
+  const conflictOpen = $derived(tab ? getRepoOps(tab.id).conflictFile !== null : false);
+
+  // The working diff and the conflict view only make sense while the WIP row is selected.
+  $effect(() => {
+    if (tab && !getGraph(tab.id).wipSelected) {
+      getRepoStatus(tab.id).closeDiff();
+      getRepoOps(tab.id).closeConflict();
+    }
   });
 </script>
 
@@ -22,13 +44,18 @@
     <WelcomeScreen />
   {:else}
     {#key tab.id}
-      <div class="stack">
-        <div class="layer" class:hidden={getDetail(tab.id).diffOpen}>
-          <GraphView path={tab.id} />
+      <div class="col">
+        <OperationBanner path={tab.id} />
+        <div class="stack">
+          <div class="layer" class:hidden={diffOpen || conflictOpen}>
+            <GraphView path={tab.id} />
+          </div>
+          {#if conflictOpen}
+            <ConflictView path={tab.id} />
+          {:else if diffOpen}
+            <DiffView path={tab.id} />
+          {/if}
         </div>
-        {#if getDetail(tab.id).diffOpen}
-          <DiffView path={tab.id} />
-        {/if}
       </div>
     {/key}
   {/if}
@@ -41,10 +68,17 @@
     display: flex;
     background: var(--bg);
   }
+  .col {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+  }
   .stack {
     position: relative;
     flex: 1;
     min-width: 0;
+    min-height: 0;
     display: flex;
   }
   .layer {

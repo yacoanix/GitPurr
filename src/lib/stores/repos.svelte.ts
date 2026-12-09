@@ -1,11 +1,14 @@
 import {
   errorMessage,
+  getLaunchPaths,
   listRefs,
   openRepository,
   type RefsInfo,
   type RepoInfo,
 } from "$lib/api/repo";
 import { unloadGraph } from "$lib/api/graph";
+import { listRemotes, type RemoteInfo } from "$lib/api/remote";
+import { unwatchRepo, watchRepo } from "$lib/api/status";
 import { t } from "$lib/i18n";
 
 export interface RepoTab {
@@ -13,6 +16,8 @@ export interface RepoTab {
   id: string;
   info: RepoInfo;
   refs: RefsInfo | null;
+  /** Configured remotes (also those without any branch yet). */
+  remotes: RemoteInfo[];
 }
 
 interface ReposState {
@@ -66,13 +71,15 @@ function persist(): void {
 /** Opens `path` (or activates its tab). Throws on failure; no UI feedback. */
 async function open(path: string): Promise<RepoTab> {
   const info = await openRepository(path);
+  // Start (or keep) the file watcher; auto-refresh is best-effort.
+  void watchRepo(info.path).catch(() => {});
   const existing = repos.tabs.find((tab) => tab.id === info.path);
   if (existing) {
     existing.info = info;
     activate(existing.id);
     return existing;
   }
-  repos.tabs.push({ id: info.path, info, refs: null });
+  repos.tabs.push({ id: info.path, info, refs: null, remotes: [] });
   const tab = repos.tabs[repos.tabs.length - 1];
   activate(tab.id);
   void loadRefs(tab.id, false);
@@ -94,8 +101,17 @@ export async function openRepo(path: string): Promise<RepoTab | null> {
 async function loadRefs(id: string, report: boolean): Promise<void> {
   try {
     const refs = await listRefs(id);
+    let remotes: RemoteInfo[] | null = null;
+    try {
+      remotes = await listRemotes(id);
+    } catch {
+      // The remote list is optional; branches still load.
+    }
     const tab = repos.tabs.find((tb) => tb.id === id);
-    if (tab) tab.refs = refs;
+    if (tab) {
+      tab.refs = refs;
+      if (remotes) tab.remotes = remotes;
+    }
   } catch (e) {
     if (report) repos.error = t("error.refs", { message: errorMessage(e) });
   }
@@ -119,6 +135,7 @@ export function closeTab(id: string): void {
   if (index === -1) return;
   repos.tabs.splice(index, 1);
   void unloadGraph(id).catch(() => {});
+  void unwatchRepo(id).catch(() => {});
   if (repos.activeId === id) {
     const next = repos.tabs[Math.min(index, repos.tabs.length - 1)];
     repos.activeId = next?.id ?? null;
@@ -153,4 +170,18 @@ export function resetRepos(): void {
   repos.activeId = null;
   repos.welcomeOpen = false;
   repos.error = null;
+}
+
+/** Opens repositories in order (the last one ends up active). Failures show the error toast. */
+export async function openPaths(paths: string[]): Promise<void> {
+  for (const path of paths) await openRepo(path);
+}
+
+/** Opens the repositories passed on the command line, if any. Never throws. */
+export async function openLaunchPaths(): Promise<void> {
+  try {
+    await openPaths(await getLaunchPaths());
+  } catch {
+    // Not running inside Tauri or no launch paths available.
+  }
 }

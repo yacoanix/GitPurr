@@ -1,0 +1,59 @@
+<script lang="ts">
+  import { t } from "$lib/i18n";
+  import ChoiceDialog from "./ChoiceDialog.svelte";
+  import ConfirmDialog from "./ConfirmDialog.svelte";
+  import ContextMenuHost from "./ContextMenuHost.svelte";
+  import DragGhost from "./DragGhost.svelte";
+  import ErrorPanel from "./ErrorPanel.svelte";
+  import PromptDialog from "./PromptDialog.svelte";
+  import Toast from "./Toast.svelte";
+  import SettingsDialog from "$lib/components/layout/SettingsDialog.svelte";
+  import { settingsUi } from "$lib/stores/settings.svelte";
+  import { answerChoice, answerConfirm, answerPrompt, dialogs } from "$lib/stores/dialogs.svelte";
+  import { dismissNotice, dismissOpError, dismissWarning, opsUi } from "$lib/stores/ops.svelte";
+</script>
+
+{#if settingsUi.open}
+  <SettingsDialog />
+{/if}
+
+<ContextMenuHost />
+<DragGhost />
+
+{#if dialogs.prompt}
+  {#key dialogs.prompt}
+    <PromptDialog
+      config={dialogs.prompt.config}
+      onsubmit={(result) => answerPrompt(result)}
+      oncancel={() => answerPrompt(null)}
+    />
+  {/key}
+{/if}
+
+{#if dialogs.choice}
+  {#key dialogs.choice}
+    <ChoiceDialog config={dialogs.choice.config} onchoose={(id) => answerChoice(id)} />
+  {/key}
+{/if}
+
+<ConfirmDialog
+  open={dialogs.confirm !== null}
+  title={dialogs.confirm?.config.title ?? ""}
+  message={dialogs.confirm?.config.message ?? ""}
+  confirmLabel={dialogs.confirm?.config.confirmLabel ?? t("dialog.cancel")}
+  danger={dialogs.confirm?.config.danger ?? false}
+  onconfirm={() => answerConfirm(true)}
+  oncancel={() => answerConfirm(false)}
+/>
+
+{#if opsUi.error}
+  <ErrorPanel
+    title={opsUi.error.title}
+    message={opsUi.error.message}
+    kind={opsUi.error.kind}
+    ondismiss={dismissOpError}
+  />
+{/if}
+
+<Toast message={opsUi.warning} ondismiss={dismissWarning} timeout={9000} tone="error" />
+<Toast message={opsUi.notice} ondismiss={dismissNotice} timeout={4000} tone="info" />

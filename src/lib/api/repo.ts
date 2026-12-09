@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
 export interface RepoInfo {
   /** Working directory root, forward slashes, no trailing slash. */
@@ -55,6 +56,11 @@ export function openRepository(path: string): Promise<RepoInfo> {
   return invoke<RepoInfo>("open_repository", { path });
 }
 
+/** Repository paths passed on the command line; returned once, then drained. */
+export function getLaunchPaths(): Promise<string[]> {
+  return invoke<string[]>("get_launch_paths");
+}
+
 export function getRecentRepos(): Promise<RecentRepo[]> {
   return invoke<RecentRepo[]>("get_recent_repos");
 }
@@ -74,4 +80,9 @@ export function errorMessage(error: unknown): string {
     return String((error as { message: unknown }).message);
   }
   return String(error);
+}
+
+/** Subscribes to paths forwarded by a second app launch. */
+export function onOpenPaths(handler: (paths: string[]) => void): Promise<UnlistenFn> {
+  return listen<string[]>("app://open-paths", (event) => handler(event.payload));
 }

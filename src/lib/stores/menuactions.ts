@@ -1,0 +1,472 @@
+import { validateBranchName, validateTagName } from "$lib/api/ops";
+import type { ValueValidator } from "$lib/components/common/validation";
+import { dropMenu, type DragSource } from "$lib/components/graph/dnd";
+import { buildMenu, type MenuContext, type MenuTarget } from "$lib/components/graph/menus";
+import { t } from "$lib/i18n";
+import { askConfirm, askPrompt } from "$lib/stores/dialogs.svelte";
+import { openMenu, openMenuAt } from "$lib/stores/menu.svelte";
+import { fetchAll, pullCurrent, pullRemoteBranch, pushBranch } from "$lib/stores/network.svelte";
+import { getRepoOps, notify } from "$lib/stores/ops.svelte";
+import { repos } from "$lib/stores/repos.svelte";
+
+function tab(path: string) {
+  return repos.tabs.find((tb) => tb.id === path) ?? null;
+}
+
+/** Checked-out branch and lock state of a repository, for building menus. */
+export function menuContext(path: string): MenuContext {
+  return {
+    current: tab(path)?.info.head ?? null,
+    locked: getRepoOps(path).locked,
+  };
+}
+
+/** Validates a branch name with git; `allowed` may already exist (renaming to itself). */
+export function branchNameValidator(path: string, allowed?: string): ValueValidator {
+  return async (value) => {
+    const check = await validateBranchName(path, value);
+    if (!check.valid) return t("prompt.invalidName");
+    if (check.exists && value !== allowed) return t("prompt.branchExists", { name: value });
+    return null;
+  };
+}
+
+export function tagNameValidator(path: string): ValueValidator {
+  return async (value) => {
+    const check = await validateTagName(path, value);
+    if (!check.valid) return t("prompt.invalidName");
+    if (check.exists) return t("prompt.tagExists", { name: value });
+    return null;
+  };
+}
+
+async function copy(text: string): Promise<void> {
+  try {
+    await navigator.clipboard.writeText(text);
+    notify(t("menu.copied"));
+  } catch {
+    // Clipboard unavailable: nothing to do.
+  }
+}
+
+/** Asks for a branch name and creates it at `startPoint` (checking it out). */
+export async function promptCreateBranch(path: string, startPoint: string): Promise<void> {
+  const result = await askPrompt({
+    title: t("prompt.createBranch.title"),
+    label: t("prompt.branchName"),
+    confirmLabel: t("prompt.createBranch.confirm"),
+    placeholder: "feature/my-branch",
+    validate: branchNameValidator(path),
+  });
+  if (result) await getRepoOps(path).createBranch(result.value.trim(), startPoint, true);
+}
+
+function remoteParts(fullName: string): { remote: string; name: string } {
+  const slash = fullName.indexOf("/");
+  return { remote: fullName.slice(0, slash), name: fullName.slice(slash + 1) };
+}
+
+async function confirmDeleteRemote(path: string, fullName: string): Promise<void> {
+  const ok = await askConfirm({
+    title: t("confirm.deleteRemote.title"),
+    message: t("confirm.deleteRemote.message", { name: fullName }),
+    confirmLabel: t("confirm.deleteRemote.confirm"),
+    danger: true,
+  });
+  if (!ok) return;
+  const { remote, name } = remoteParts(fullName);
+  await getRepoOps(path).deleteRemoteBranch(remote, name);
+}
+
+/** Executes the context menu entry `id` chosen for `target`. */
+export async function runMenuAction(path: string, target: MenuTarget, id: string): Promise<void> {
+  const ops = getRepoOps(path);
+  switch (target.type) {
+    case "commit":
+      return commitAction(path, target, id);
+    case "tag":
+      if (id === "copy-name") return copy(target.name);
+      if (id === "delete-tag") {
+        const ok = await askConfirm({
+          title: t("confirm.deleteTag.title"),
+          message: t("confirm.deleteTag.message", { name: target.name }),
+          confirmLabel: t("confirm.deleteTag.confirm"),
+          danger: true,
+        });
+        if (ok) await ops.deleteTag(target.name);
+      }
+      return;
+    case "remote":
+      switch (id) {
+        case "checkout":
+          await ops.checkoutRemote(target.fullName);
+          return;
+        case "merge":
+          await ops.merge(target.fullName);
+          return;
+        case "rebase":
+          await ops.rebase(target.fullName);
+          return;
+        case "pull-merge":
+          await pullRemoteBranch(path, target.remote, target.fullName);
+          return;
+        case "fetch-remote":
+          await fetchAll(path, { remote: target.remote });
+          return;
+        case "create-branch":
+          return promptCreateBranch(path, target.fullName);
+        case "delete-remote":
+          return confirmDeleteRemote(path, target.fullName);
+        case "copy-name":
+          return copy(target.fullName);
+      }
+      return;
+    case "local":
+      return localAction(path, target, id);
+    case "stash":
+      return stashAction(path, target, id);
+    case "remoteRepo":
+      return remoteRepoAction(path, target, id);
+  }
+}
+
+async function stashAction(
+  path: string,
+  target: Extract<MenuTarget, { type: "stash" }>,
+  id: string,
+): Promise<void> {
+  const ops = getRepoOps(path);
+  switch (id) {
+    case "apply":
+      await ops.stashApply(target.index);
+      return;
+    case "pop":
+      await ops.stashPop(target.index);
+      return;
+    case "drop": {
+      const ok = await askConfirm({
+        title: t("confirm.dropStash.title"),
+        message: t("confirm.dropStash.message", { message: target.message }),
+        confirmLabel: t("confirm.dropStash.confirm"),
+        danger: true,
+      });
+      if (ok) await ops.stashDrop(target.index);
+      return;
+    }
+    case "create-branch": {
+      const result = await askPrompt({
+        title: t("prompt.stashBranch.title"),
+        label: t("prompt.branchName"),
+        confirmLabel: t("prompt.stashBranch.confirm"),
+        placeholder: "feature/my-branch",
+        validate: branchNameValidator(path),
+      });
+      if (result) await ops.stashBranch(target.index, result.value.trim());
+      return;
+    }
+    case "copy-message":
+      return copy(target.message);
+  }
+}
+
+async function remoteRepoAction(
+  path: string,
+  target: Extract<MenuTarget, { type: "remoteRepo" }>,
+  id: string,
+): Promise<void> {
+  const ops = getRepoOps(path);
+  switch (id) {
+    case "fetch":
+      await fetchAll(path, { remote: target.name });
+      return;
+    case "edit-url": {
+      const result = await askPrompt({
+        title: t("prompt.remoteUrl.title", { name: target.name }),
+        label: t("prompt.remoteUrl"),
+        confirmLabel: t("prompt.remoteUrl.confirm"),
+        initial: target.url,
+      });
+      const url = result?.value.trim();
+      if (url && url !== target.url) await ops.setRemoteUrl(target.name, url);
+      return;
+    }
+    case "rename": {
+      const result = await askPrompt({
+        title: t("prompt.remoteRename.title", { name: target.name }),
+        label: t("prompt.remoteName"),
+        confirmLabel: t("prompt.rename.confirm"),
+        initial: target.name,
+      });
+      const name = result?.value.trim();
+      if (name && name !== target.name) await ops.renameRemote(target.name, name);
+      return;
+    }
+    case "remove": {
+      const ok = await askConfirm({
+        title: t("confirm.removeRemote.title"),
+        message: t("confirm.removeRemote.message", { name: target.name }),
+        confirmLabel: t("confirm.removeRemote.confirm"),
+        danger: true,
+      });
+      if (ok) await ops.removeRemote(target.name);
+      return;
+    }
+    case "copy-url":
+      return copy(target.url);
+  }
+}
+
+/** Sidebar "+" of the Remotes section: asks for a name and a URL. */
+export async function promptAddRemote(path: string): Promise<void> {
+  const result = await askPrompt({
+    title: t("prompt.addRemote.title"),
+    label: t("prompt.remoteName"),
+    placeholder: "origin",
+    confirmLabel: t("prompt.addRemote.confirm"),
+    secondaryLabel: t("prompt.remoteUrl"),
+    secondarySingleLine: true,
+    secondaryRequired: true,
+  });
+  if (result) await getRepoOps(path).addRemote(result.value.trim(), result.secondary.trim());
+}
+
+/** Asks for an optional message and stashes the working changes. */
+export async function promptStash(
+  path: string,
+  options: { includeUntracked: boolean; keepIndex: boolean },
+): Promise<void> {
+  const result = await askPrompt({
+    title: t("prompt.stash.title"),
+    label: t("prompt.stash.message"),
+    placeholder: t("prompt.stash.placeholder"),
+    confirmLabel: t("prompt.stash.confirm"),
+    allowEmpty: true,
+  });
+  if (!result) return;
+  const message = result.value.trim();
+  await getRepoOps(path).stashSave(message || null, options.includeUntracked, options.keepIndex);
+}
+
+/** Toolbar button or dropdown entry `id` pressed for repository `path`. */
+export async function runToolbarAction(path: string, id: string): Promise<void> {
+  const ops = getRepoOps(path);
+  if (id.startsWith("fetch-remote:")) {
+    await fetchAll(path, { remote: id.slice("fetch-remote:".length) });
+    return;
+  }
+  switch (id) {
+    case "fetch-all":
+      await fetchAll(path);
+      return;
+    case "fetch-prune":
+      await fetchAll(path, { prune: true });
+      return;
+    case "pull":
+      await pullCurrent(path);
+      return;
+    case "pull-ff-only":
+      await pullCurrent(path, "ff-only");
+      return;
+    case "pull-merge":
+      await pullCurrent(path, "merge");
+      return;
+    case "pull-rebase":
+      await pullCurrent(path, "rebase");
+      return;
+    case "push":
+      await pushBranch(path);
+      return;
+    case "push-upstream":
+      await pushBranch(path, { setUpstream: true });
+      return;
+    case "push-force": {
+      const ok = await askConfirm({
+        title: t("net.force.title"),
+        message: t("net.force.message", { branch: tab(path)?.info.head ?? "HEAD" }),
+        confirmLabel: t("net.force.confirm"),
+        danger: true,
+      });
+      if (ok) await pushBranch(path, { force: "withLease" });
+      return;
+    }
+    case "stash":
+      return promptStash(path, { includeUntracked: false, keepIndex: false });
+    case "stash-untracked":
+      return promptStash(path, { includeUntracked: true, keepIndex: false });
+    case "stash-keep-index":
+      return promptStash(path, { includeUntracked: false, keepIndex: true });
+    case "pop":
+      await ops.stashPop(0);
+      return;
+  }
+}
+
+async function commitAction(
+  path: string,
+  target: Extract<MenuTarget, { type: "commit" }>,
+  id: string,
+): Promise<void> {
+  const ops = getRepoOps(path);
+  switch (id) {
+    case "checkout-commit":
+      await ops.checkoutCommit(target.sha);
+      return;
+    case "create-branch":
+      return promptCreateBranch(path, target.sha);
+    case "create-tag": {
+      const result = await askPrompt({
+        title: t("prompt.createTag.title"),
+        label: t("prompt.tagName"),
+        confirmLabel: t("prompt.createTag.confirm"),
+        placeholder: "v1.0.0",
+        secondaryLabel: t("prompt.tagMessage"),
+        validate: tagNameValidator(path),
+      });
+      if (result) {
+        await ops.createTag(result.value.trim(), target.sha, result.secondary.trim() || undefined);
+      }
+      return;
+    }
+    case "cherry-pick":
+      await ops.cherryPick(target.sha);
+      return;
+    case "revert":
+      await ops.revert(target.sha);
+      return;
+    case "reset-soft":
+      await ops.reset(target.sha, "soft");
+      return;
+    case "reset-mixed":
+      await ops.reset(target.sha, "mixed");
+      return;
+    case "reset-hard": {
+      const ok = await askConfirm({
+        title: t("confirm.resetHard.title"),
+        message: t("confirm.resetHard.message", { sha: target.sha.slice(0, 7) }),
+        confirmLabel: t("confirm.resetHard.confirm"),
+        danger: true,
+      });
+      if (ok) await ops.reset(target.sha, "hard");
+      return;
+    }
+    case "copy-sha":
+      return copy(target.sha);
+    case "copy-message":
+      return copy(target.summary);
+  }
+}
+
+async function localAction(
+  path: string,
+  target: Extract<MenuTarget, { type: "local" }>,
+  id: string,
+): Promise<void> {
+  const ops = getRepoOps(path);
+  switch (id) {
+    case "checkout":
+      await ops.checkout(target.name);
+      return;
+    case "merge":
+      await ops.merge(target.name);
+      return;
+    case "rebase":
+      await ops.rebase(target.name);
+      return;
+    case "create-branch":
+      return promptCreateBranch(path, target.name);
+    case "rename": {
+      const result = await askPrompt({
+        title: t("prompt.rename.title"),
+        label: t("prompt.branchName"),
+        confirmLabel: t("prompt.rename.confirm"),
+        initial: target.name,
+        validate: branchNameValidator(path, target.name),
+      });
+      const name = result?.value.trim();
+      if (name && name !== target.name) await ops.renameBranch(target.name, name);
+      return;
+    }
+    case "set-upstream": {
+      const options = (tab(path)?.refs?.remotes ?? []).map((r) => r.fullName);
+      if (options.length === 0) {
+        notify(t("prompt.noRemotes"));
+        return;
+      }
+      const result = await askPrompt({
+        title: t("prompt.upstream.title", { name: target.name }),
+        label: t("prompt.upstream.label"),
+        confirmLabel: t("prompt.upstream.confirm"),
+        initial: target.remoteRef ?? undefined,
+        options,
+      });
+      if (result?.value) await ops.setUpstream(target.name, result.value);
+      return;
+    }
+    case "push":
+      await pushBranch(path, { branch: target.name });
+      return;
+    case "pull":
+      await pullCurrent(path);
+      return;
+    case "delete":
+      await ops.deleteBranch(target.name);
+      return;
+    case "delete-remote":
+      if (target.remoteRef) return confirmDeleteRemote(path, target.remoteRef);
+      return;
+    case "copy-name":
+      return copy(target.name);
+  }
+}
+
+/** Right-click handler: opens the context menu of `target` at the pointer. */
+export function showContextMenu(event: MouseEvent, path: string, raw: MenuTarget): void {
+  const target = resolveTarget(path, raw);
+  openMenuAt(event, buildMenu(target, menuContext(path)), (id) => {
+    void runMenuAction(path, target, id);
+  });
+}
+
+/**
+ * A stash commit in the graph is a plain commit target until its stash index is looked up;
+ * stash targets get their message filled in from the refs.
+ */
+export function resolveTarget(path: string, target: MenuTarget): MenuTarget {
+  const stashes = tab(path)?.refs?.stashes ?? [];
+  if (target.type === "commit" && target.isStash) {
+    const stash = stashes.find((s) => s.sha === target.sha);
+    return stash ? { type: "stash", index: stash.index, message: stash.message } : target;
+  }
+  if (target.type === "stash" && target.message === "") {
+    const stash = stashes.find((s) => s.index === target.index);
+    return stash ? { ...target, message: stash.message } : target;
+  }
+  return target;
+}
+
+/** Shows the merge / rebase popup after `source` was dropped on `target`. */
+export function showDropMenu(
+  path: string,
+  source: DragSource,
+  target: string,
+  x: number,
+  y: number,
+): void {
+  const ctx = menuContext(path);
+  const { items, plans } = dropMenu(source, target, ctx.current);
+  const locked = ctx.locked;
+  openMenu(
+    x,
+    y,
+    items.map((item) => ({ ...item, disabled: locked })),
+    (id) => {
+      const plan = plans[id];
+      if (plan) void getRepoOps(path).execute(plan);
+    },
+  );
+}
+
+/** Branch button of the toolbar: new branch from HEAD. */
+export function createBranchFromHead(path: string): Promise<void> {
+  return promptCreateBranch(path, "HEAD");
+}

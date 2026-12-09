@@ -99,6 +99,13 @@ export function avatarIndex(email: string, size = PALETTE_SIZE): number {
   return hashString(email.trim().toLowerCase()) % size;
 }
 
+/** The synthetic WIP row drawn above the commit rows. */
+export interface WipParams {
+  selected: boolean;
+  /** Row index of the HEAD commit the WIP node hangs from, if known. */
+  headIndex: number | null;
+}
+
 export interface DrawParams {
   rowAt: (index: number) => CommitRow | undefined;
   total: number;
@@ -109,17 +116,21 @@ export interface DrawParams {
   dpr: number;
   palette: Palette;
   selectedIndex: number | null;
+  /** When set, a WIP row is drawn at the top and commit rows shift down by one row. */
+  wip?: WipParams | null;
 }
 
 /** Draws the visible part of the graph. Pure with respect to its inputs. */
 export function drawGraph(ctx: CanvasRenderingContext2D, p: DrawParams): void {
   const { palette, scrollTop } = p;
+  const off = p.wip ? 1 : 0;
   ctx.setTransform(p.dpr, 0, 0, p.dpr, 0, 0);
   ctx.clearRect(0, 0, p.width, p.height);
-  if (p.total === 0) return;
+  if (p.total === 0 && !p.wip) return;
 
-  const first = Math.max(0, Math.floor(scrollTop / ROW_HEIGHT));
-  const last = Math.min(p.total - 1, Math.ceil((scrollTop + p.height) / ROW_HEIGHT));
+  // Visible commit rows (the WIP row occupies display row 0).
+  const first = Math.max(0, Math.floor(scrollTop / ROW_HEIGHT) - off);
+  const last = Math.min(p.total - 1, Math.ceil((scrollTop + p.height) / ROW_HEIGHT) - off);
 
   ctx.save();
   ctx.beginPath();
@@ -133,7 +144,7 @@ export function drawGraph(ctx: CanvasRenderingContext2D, p: DrawParams): void {
   for (let i = Math.max(0, first - 1); i <= last; i++) {
     const row = p.rowAt(i);
     if (!row) continue;
-    const y0 = rowCenterY(i) - scrollTop;
+    const y0 = rowCenterY(i + off) - scrollTop;
     const y1 = y0 + ROW_HEIGHT;
     for (const line of row.graph.lines) {
       const x0 = columnX(line.from);
@@ -150,6 +161,8 @@ export function drawGraph(ctx: CanvasRenderingContext2D, p: DrawParams): void {
   }
   ctx.globalAlpha = 1;
 
+  if (p.wip) drawWip(ctx, p, p.wip);
+
   for (let i = first; i <= last; i++) {
     const row = p.rowAt(i);
     if (!row) continue;
@@ -157,12 +170,36 @@ export function drawGraph(ctx: CanvasRenderingContext2D, p: DrawParams): void {
       ctx,
       row,
       columnX(row.graph.column),
-      rowCenterY(i) - scrollTop,
+      rowCenterY(i + off) - scrollTop,
       palette,
       i === p.selectedIndex,
     );
   }
   ctx.restore();
+}
+
+/** Dashed hollow node at the top, joined by a dashed line to the HEAD commit's lane. */
+function drawWip(ctx: CanvasRenderingContext2D, p: DrawParams, wip: WipParams): void {
+  const head = wip.headIndex === null ? undefined : p.rowAt(wip.headIndex);
+  const x = columnX(head?.graph.column ?? 0);
+  const y = rowCenterY(0) - p.scrollTop;
+  ctx.save();
+  ctx.strokeStyle = p.palette.accent;
+  ctx.lineWidth = 2;
+  ctx.setLineDash([3, 3]);
+  if (wip.headIndex !== null) {
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x, rowCenterY(wip.headIndex + 1) - p.scrollTop);
+    ctx.stroke();
+  }
+  ctx.beginPath();
+  ctx.arc(x, y, NODE_RADIUS - 2, 0, Math.PI * 2);
+  ctx.fillStyle = p.palette.bg;
+  ctx.fill();
+  ctx.stroke();
+  ctx.restore();
+  if (wip.selected) drawHalo(ctx, x, y, NODE_RADIUS + 3, p.palette.accent);
 }
 
 function drawNode(

@@ -10,6 +10,30 @@ pub enum AppError {
     Git(String),
     #[error("{0}")]
     Other(String),
+    /// Uncommitted changes block the operation.
+    #[error("{0}")]
+    DirtyWorktree(String),
+    /// A branch cannot be deleted because it has unmerged commits.
+    #[error("{0}")]
+    NotFullyMerged(String),
+    /// Push of a branch that tracks nothing: the UI offers to set an upstream.
+    #[error("{0}")]
+    NoUpstream(String),
+    /// The remote refused a non-fast-forward push.
+    #[error("{0}")]
+    PushRejected(String),
+    /// Pull could not fast-forward and no pull strategy is configured.
+    #[error("{0}")]
+    PullNeedsStrategy(String),
+    /// The remote refused our credentials (or none were available).
+    #[error("{0}")]
+    Auth(String),
+    /// A network command ran into its time limit and was killed.
+    #[error("{0}")]
+    Timeout(String),
+    /// `git stash` found nothing to save.
+    #[error("{0}")]
+    NothingToStash(String),
 }
 
 impl AppError {
@@ -19,6 +43,14 @@ impl AppError {
             AppError::Io(_) => "io",
             AppError::Git(_) => "git",
             AppError::Other(_) => "other",
+            AppError::DirtyWorktree(_) => "dirtyWorktree",
+            AppError::NotFullyMerged(_) => "notFullyMerged",
+            AppError::NoUpstream(_) => "noUpstream",
+            AppError::PushRejected(_) => "pushRejected",
+            AppError::PullNeedsStrategy(_) => "pullNeedsStrategy",
+            AppError::Auth(_) => "auth",
+            AppError::Timeout(_) => "timeout",
+            AppError::NothingToStash(_) => "nothingToStash",
         }
     }
 }

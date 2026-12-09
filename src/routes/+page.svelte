@@ -4,20 +4,46 @@
   import { onMount } from "svelte";
   import { initTheme } from "$lib/themes/theme.svelte";
   import { i18n, setLocale } from "$lib/i18n";
+  import { prefs } from "$lib/stores/prefs.svelte";
   import Toolbar from "$lib/components/layout/Toolbar.svelte";
   import Sidebar from "$lib/components/layout/Sidebar.svelte";
   import MainArea from "$lib/components/layout/MainArea.svelte";
   import DetailPanel from "$lib/components/layout/DetailPanel.svelte";
   import TabBar from "$lib/components/layout/TabBar.svelte";
   import Toast from "$lib/components/common/Toast.svelte";
+  import DialogHost from "$lib/components/common/DialogHost.svelte";
   import DropOverlay from "$lib/components/common/DropOverlay.svelte";
-  import { dismissError, repos, restoreTabs } from "$lib/stores/repos.svelte";
+  import {
+    dismissError,
+    openLaunchPaths,
+    openPaths,
+    repos,
+    restoreTabs,
+  } from "$lib/stores/repos.svelte";
+  import { onOpenPaths } from "$lib/api/repo";
+  import { initRepoEvents } from "$lib/stores/watch";
   import StatusBar from "$lib/components/layout/StatusBar.svelte";
 
   onMount(() => {
     initTheme();
-    setLocale(i18n.locale);
-    void restoreTabs();
+    setLocale(prefs.locale ?? i18n.locale);
+    void restoreTabs().then(openLaunchPaths);
+    const stopEvents = initRepoEvents();
+    let unlistenPaths: (() => void) | undefined;
+    let disposed = false;
+    onOpenPaths((paths) => void openPaths(paths))
+      .then((fn) => {
+        if (disposed) fn();
+        else unlistenPaths = fn;
+      })
+      .catch(() => {
+        // Not running inside Tauri: no second-instance events.
+      });
+    return () => {
+      disposed = true;
+      unlistenPaths?.();
+      stopEvents();
+    };
   });
 </script>
 
@@ -33,6 +59,7 @@
 </div>
 <Toast message={repos.error} ondismiss={dismissError} />
 <DropOverlay />
+<DialogHost />
 
 <style>
   :global(html, body) {
