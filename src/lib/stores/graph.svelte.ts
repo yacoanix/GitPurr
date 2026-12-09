@@ -181,11 +181,11 @@ export class RepoGraph {
     }
   }
 
-  /** Selects and centers the commit with the given sha. Returns false if absent. */
-  async selectSha(sha: string): Promise<boolean> {
+  /** Selects the commit with the given sha (centered by default). Returns false if absent. */
+  async selectSha(sha: string, reveal: "none" | "nearest" | "center" = "center"): Promise<boolean> {
     const index = await findCommitRow(this.path, sha);
     if (index === null) return false;
-    await this.selectIndex(index, "center");
+    await this.selectIndex(index, reveal);
     return true;
   }
 }

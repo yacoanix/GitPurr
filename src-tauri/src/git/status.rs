@@ -7,8 +7,7 @@ use serde::Serialize;
 
 use crate::error::{AppError, AppResult};
 use crate::git::diff::{
-    DEFAULT_CONTEXT, FileChange, FileDiff, FileStatus, build_file_diff, find_delta, path_of,
-    status_of,
+    DiffSettings, FileChange, FileDiff, FileStatus, build_file_diff, find_delta, path_of, status_of,
 };
 use crate::git::graph::lossy;
 
@@ -30,9 +29,15 @@ fn head_tree(repo: &Repository) -> Option<git2::Tree<'_>> {
 
 /// HEAD (or the empty tree when unborn) against the index, with renames detected.
 pub fn staged_diff(repo: &Repository, context: u32) -> AppResult<Diff<'_>> {
+    staged_diff_with(repo, DiffSettings::new(Some(context), None))
+}
+
+/// `staged_diff` with explicit diff settings.
+pub fn staged_diff_with(repo: &Repository, settings: DiffSettings) -> AppResult<Diff<'_>> {
     let tree = head_tree(repo);
     let mut opts = DiffOptions::new();
-    opts.context_lines(context).include_typechange(true);
+    settings.apply(&mut opts);
+    opts.include_typechange(true);
     let mut diff = repo.diff_tree_to_index(tree.as_ref(), None, Some(&mut opts))?;
     let mut find = DiffFindOptions::new();
     find.renames(true);
@@ -47,9 +52,18 @@ pub fn unstaged_diff<'r>(
     context: u32,
     pathspec: Option<&str>,
 ) -> AppResult<Diff<'r>> {
+    unstaged_diff_with(repo, DiffSettings::new(Some(context), None), pathspec)
+}
+
+/// `unstaged_diff` with explicit diff settings.
+pub fn unstaged_diff_with<'r>(
+    repo: &'r Repository,
+    settings: DiffSettings,
+    pathspec: Option<&str>,
+) -> AppResult<Diff<'r>> {
     let mut opts = DiffOptions::new();
-    opts.context_lines(context)
-        .include_untracked(true)
+    settings.apply(&mut opts);
+    opts.include_untracked(true)
         .recurse_untracked_dirs(true)
         .show_untracked_content(true)
         .include_typechange(true);
@@ -145,18 +159,28 @@ pub fn get_status(path: &str) -> AppResult<WorkingStatus> {
 
 /// Line diff of one file of the working tree: `staged` compares HEAD with the index,
 /// otherwise the index with the working tree.
+#[cfg(test)]
 pub fn get_working_diff(
     path: &str,
     file_path: &str,
     staged: bool,
     context: Option<u32>,
 ) -> AppResult<FileDiff> {
+    get_working_diff_with(path, file_path, staged, DiffSettings::new(context, None))
+}
+
+/// `get_working_diff` with explicit diff settings (e.g. ignoring whitespace).
+pub fn get_working_diff_with(
+    path: &str,
+    file_path: &str,
+    staged: bool,
+    settings: DiffSettings,
+) -> AppResult<FileDiff> {
     let repo = Repository::open(path)?;
-    let context = context.unwrap_or(DEFAULT_CONTEXT);
     let diff = if staged {
-        staged_diff(&repo, context)?
+        staged_diff_with(&repo, settings)?
     } else {
-        unstaged_diff(&repo, context, Some(file_path))?
+        unstaged_diff_with(&repo, settings, Some(file_path))?
     };
     let idx = find_delta(&diff, file_path)
         .ok_or_else(|| AppError::Other(format!("no changes for: {file_path}")))?;
@@ -348,5 +372,22 @@ mod tests {
         git(&fx, &["add", "a.txt"]);
         let d = get_working_diff(fx.path_str(), "a.txt", true, None).unwrap();
         assert_eq!(d.status, FileStatus::Added);
+    }
+
+    #[test]
+    fn working_diff_ignores_whitespace_on_request() {
+        let fx = Fixture::new();
+        fx.commit("a.txt", "a\n  b\nc\n", "first");
+        write(&fx, "a.txt", "a\n\t b  \nc\n");
+        let plain = get_working_diff(fx.path_str(), "a.txt", false, None).unwrap();
+        assert!(!plain.hunks.is_empty());
+        let ignored = get_working_diff_with(
+            fx.path_str(),
+            "a.txt",
+            false,
+            DiffSettings::new(None, Some(true)),
+        )
+        .unwrap();
+        assert!(ignored.hunks.is_empty());
     }
 }

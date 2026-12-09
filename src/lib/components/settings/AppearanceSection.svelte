@@ -3,15 +3,19 @@
   import { ROW_HEIGHT_OPTIONS } from "$lib/components/graph/constants";
   import {
     DATE_FORMATS,
+    DIFF_MODES,
     THEME_CHOICES,
     prefs,
     type DateFormat,
+    type DiffMode,
     type ThemeChoice,
   } from "$lib/stores/prefs.svelte";
   import {
     openSettings,
     setDateFormat,
     setDiffFont,
+    setDiffIgnoreWhitespace,
+    setDiffMode,
     setGraphRowHeight,
     setShowAvatars,
     setShowSha,
@@ -102,6 +106,25 @@
 <p class="preview" style:font-family={diffFontStack(prefs.diffFont)}>
   const answer = 42; // {t("settings.diffFont.preview")}
 </p>
+
+<SettingsRow label={t("settings.diffMode")} hint={t("settings.diffMode.hint")}>
+  <select value={prefs.diffMode} onchange={(e) => setDiffMode(e.currentTarget.value as DiffMode)}>
+    {#each DIFF_MODES as option (option)}
+      <option value={option}>{t(`diff.${option}`)}</option>
+    {/each}
+  </select>
+</SettingsRow>
+
+<SettingsRow
+  label={t("settings.diffIgnoreWhitespace")}
+  hint={t("settings.diffIgnoreWhitespace.hint")}
+>
+  <input
+    type="checkbox"
+    checked={prefs.diffIgnoreWhitespace}
+    onchange={(e) => setDiffIgnoreWhitespace(e.currentTarget.checked)}
+  />
+</SettingsRow>
 
 <style>
   .value {

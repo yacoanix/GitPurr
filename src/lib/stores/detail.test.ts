@@ -4,6 +4,8 @@ import type { CommitDetail, FileDiff } from "$lib/api/diff";
 vi.mock("$lib/api/diff", () => ({
   getCommitDetail: vi.fn(),
   getFileDiff: vi.fn(),
+  getCompareDetail: vi.fn(),
+  getCompareFileDiff: vi.fn(),
   searchCommits: vi.fn(),
 }));
 vi.mock("$lib/api/repo", () => ({
@@ -12,6 +14,7 @@ vi.mock("$lib/api/repo", () => ({
 
 import * as api from "$lib/api/diff";
 import { DEBOUNCE_MS, DETAIL_CACHE_SIZE, RepoDetail } from "./detail.svelte";
+import { prefs } from "./prefs.svelte";
 
 const detail = (sha: string, files = ["a.ts", "b.ts"]): CommitDetail => ({
   sha,
@@ -35,6 +38,14 @@ const detail = (sha: string, files = ["a.ts", "b.ts"]): CommitDetail => ({
   stats: { filesChanged: files.length, additions: files.length, deletions: 0 },
 });
 
+const brief = (sha: string) => ({
+  sha,
+  shortSha: sha.slice(0, 7),
+  summary: sha,
+  authorName: "A",
+  authorTime: 0,
+});
+
 const diff = (path: string): FileDiff => ({
   path,
   oldPath: null,
@@ -52,6 +63,18 @@ beforeEach(() => {
   vi.mocked(api.getFileDiff)
     .mockReset()
     .mockImplementation(async (_p, _s, file) => diff(file));
+  vi.mocked(api.getCompareDetail)
+    .mockReset()
+    .mockImplementation(async (_p, from, to) => ({
+      from: brief(from),
+      to: brief(to),
+      files: detail(to, ["c.ts"]).files,
+      stats: { filesChanged: 1, additions: 1, deletions: 0 },
+    }));
+  vi.mocked(api.getCompareFileDiff)
+    .mockReset()
+    .mockImplementation(async (_p, _f, _t, file) => diff(file));
+  prefs.diffIgnoreWhitespace = false;
 });
 afterEach(() => vi.useRealTimers());
 
@@ -145,5 +168,62 @@ describe("RepoDetail", () => {
     expect(d.diffOpen).toBe(false);
     expect(d.selectedFile).toBeNull();
     expect(d.diff).toBeNull();
+  });
+
+  it("requests whitespace-insensitive diffs and caches both variants apart", async () => {
+    const d = new RepoDetail("/r");
+    d.request("a");
+    await vi.advanceTimersByTimeAsync(DEBOUNCE_MS);
+    await d.selectFile("a.ts");
+    expect(api.getFileDiff).toHaveBeenLastCalledWith("/r", "a", "a.ts", false);
+    prefs.diffIgnoreWhitespace = true;
+    await d.reloadDiff();
+    expect(api.getFileDiff).toHaveBeenLastCalledWith("/r", "a", "a.ts", true);
+    prefs.diffIgnoreWhitespace = false;
+    await d.reloadDiff();
+    expect(api.getFileDiff).toHaveBeenCalledTimes(2);
+    expect(d.diffOpen).toBe(true);
+  });
+
+  it("compares two commits and swaps the file list", async () => {
+    const d = new RepoDetail("/r");
+    d.request("a");
+    await vi.advanceTimersByTimeAsync(DEBOUNCE_MS);
+    await d.startCompare("a", "z");
+    expect(d.comparing).toBe(true);
+    expect(d.compare?.from.sha).toBe("a");
+    expect(d.compare?.to.sha).toBe("z");
+    expect(d.files.map((f) => f.path)).toEqual(["c.ts"]);
+    await d.selectFile("c.ts");
+    expect(api.getCompareFileDiff).toHaveBeenCalledWith("/r", "a", "z", "c.ts", false);
+    expect(api.getFileDiff).not.toHaveBeenCalled();
+    expect(d.diffOpen).toBe(true);
+
+    d.exitCompare();
+    expect(d.comparing).toBe(false);
+    expect(d.compare).toBeNull();
+    expect(d.diffOpen).toBe(false);
+    expect(d.files.map((f) => f.path)).toEqual(["a.ts", "b.ts"]);
+  });
+
+  it("leaves compare mode when another commit is selected and ignores self-compare", async () => {
+    const d = new RepoDetail("/r");
+    d.request("a");
+    await vi.advanceTimersByTimeAsync(DEBOUNCE_MS);
+    await d.startCompare("a", "a");
+    expect(d.comparing).toBe(false);
+    await d.startCompare("a", "z");
+    d.request("b");
+    expect(d.comparing).toBe(false);
+  });
+
+  it("reports compare errors", async () => {
+    vi.mocked(api.getCompareDetail).mockRejectedValue(new Error("bad"));
+    const d = new RepoDetail("/r");
+    d.request("a");
+    await vi.advanceTimersByTimeAsync(DEBOUNCE_MS);
+    await d.startCompare("a", "z");
+    expect(d.compareError).toBe("bad");
+    expect(d.compareLoading).toBe(false);
   });
 });

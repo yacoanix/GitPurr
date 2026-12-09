@@ -160,3 +160,41 @@ describe("stash and remote repository menus", () => {
     expect(find(remote, "remove")?.danger).toBe(true);
   });
 });
+
+describe("compare entry", () => {
+  it("is offered when another commit was selected before", () => {
+    const withBase: MenuTarget = { ...commit, compareBase: "def5678abc" } as MenuTarget;
+    expect(ids(withBase)).toContain("compare");
+    expect(find(withBase, "compare")?.label).toContain("def5678");
+  });
+
+  it("is hidden without a base, for the same commit and on stashes", () => {
+    expect(ids(commit)).not.toContain("compare");
+    expect(ids({ ...commit, compareBase: "abc1234" } as MenuTarget)).not.toContain("compare");
+    expect(ids({ ...commit, compareBase: null } as MenuTarget)).not.toContain("compare");
+    expect(ids({ ...commit, isStash: true, compareBase: "def" } as MenuTarget)).not.toContain(
+      "compare",
+    );
+  });
+});
+
+describe("file menu", () => {
+  const file = (status: "modified" | "added" | "deleted", sha: string | null): MenuTarget => ({
+    type: "file",
+    filePath: "src/a.ts",
+    status,
+    sha,
+  });
+
+  it("offers history, blame and copy path", () => {
+    expect(ids(file("modified", "abc"))).toEqual(["history", "blame", "copy-path"]);
+    expect(find(file("modified", "abc"), "blame")?.disabled).toBeFalsy();
+  });
+
+  it("cannot blame deleted files or untracked working files", () => {
+    expect(find(file("deleted", "abc"), "blame")?.disabled).toBe(true);
+    expect(find(file("added", null), "blame")?.disabled).toBe(true);
+    expect(find(file("added", "abc"), "blame")?.disabled).toBeFalsy();
+    expect(find(file("deleted", "abc"), "history")?.disabled).toBeFalsy();
+  });
+});

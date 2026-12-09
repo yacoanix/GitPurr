@@ -1,0 +1,224 @@
+import type { FileChange, FileDiff } from "$lib/api/diff";
+import { getFileDiff } from "$lib/api/diff";
+import {
+  getBlame,
+  getFileHistory,
+  type BlameResult,
+  type HistoryCursor,
+  type HistoryEntry,
+} from "$lib/api/history";
+import { errorMessage } from "$lib/api/repo";
+import type { DiffSource } from "$lib/components/diff/source";
+import { prefs } from "$lib/stores/prefs.svelte";
+
+export const HISTORY_PAGE_SIZE = 50;
+
+export type HistoryMode = "history" | "blame";
+
+/** Counts the added and deleted lines of a diff. */
+export function diffCounts(diff: FileDiff): { additions: number; deletions: number } {
+  let additions = 0;
+  let deletions = 0;
+  for (const hunk of diff.hunks) {
+    for (const line of hunk.lines) {
+      if (line.kind === "add") additions++;
+      else if (line.kind === "del") deletions++;
+    }
+  }
+  return { additions, deletions };
+}
+
+/**
+ * File history and blame views of one repository tab. Also acts as the diff source of
+ * the history view, showing the diff of the selected entry for the tracked file.
+ */
+export class RepoHistory implements DiffSource {
+  readonly path: string;
+  /** Which overlay is open; `null` when none. */
+  mode = $state<HistoryMode | null>(null);
+  filePath = $state("");
+  /** Commit the walk (or the blame) starts from; `null` is HEAD. */
+  startSha = $state<string | null>(null);
+
+  entries = $state.raw<HistoryEntry[]>([]);
+  hasMore = $state(false);
+  listLoading = $state(false);
+  listError = $state<string | null>(null);
+  selectedSha = $state<string | null>(null);
+
+  diff = $state.raw<FileDiff | null>(null);
+  loading = $state(false);
+  error = $state<string | null>(null);
+
+  blame = $state.raw<BlameResult | null>(null);
+  blameLoading = $state(false);
+  blameError = $state<string | null>(null);
+
+  private cursor: HistoryCursor | null = null;
+  private generation = 0;
+  private diffGeneration = 0;
+  // eslint-disable-next-line svelte/prefer-svelte-reactivity
+  private diffs = new Map<string, FileDiff>();
+
+  constructor(path: string) {
+    this.path = path;
+  }
+
+  get selectedEntry(): HistoryEntry | null {
+    return this.entries.find((e) => e.sha === this.selectedSha) ?? null;
+  }
+
+  /** `DiffSource`: a synthetic file change describing the selected entry. */
+  get change(): FileChange | null {
+    const entry = this.selectedEntry;
+    const diff = this.diff;
+    if (!entry || !diff) return null;
+    const { additions, deletions } = diffCounts(diff);
+    return {
+      path: diff.path,
+      oldPath: diff.oldPath,
+      status: entry.status,
+      additions,
+      deletions,
+      isBinary: diff.isBinary,
+    };
+  }
+
+  get key(): string {
+    return `${this.selectedSha ?? ""}\0${this.selectedEntry?.path ?? ""}`;
+  }
+
+  /** Opens the history of `filePath` as of commit `sha` (HEAD when `null`). */
+  async openHistory(filePath: string, sha: string | null): Promise<void> {
+    const generation = ++this.generation;
+    this.diffGeneration++;
+    this.mode = "history";
+    this.filePath = filePath;
+    this.startSha = sha;
+    this.entries = [];
+    this.hasMore = false;
+    this.cursor = null;
+    this.selectedSha = null;
+    this.diff = null;
+    this.error = null;
+    this.loading = false;
+    this.listError = null;
+    this.diffs.clear();
+    await this.fetchPage(generation, true);
+  }
+
+  /** Loads the next page of the open history. */
+  async loadMore(): Promise<void> {
+    if (this.mode !== "history" || !this.hasMore || this.listLoading) return;
+    await this.fetchPage(this.generation, false);
+  }
+
+  private async fetchPage(generation: number, selectFirst: boolean): Promise<void> {
+    this.listLoading = true;
+    try {
+      const page = await getFileHistory(
+        this.path,
+        this.filePath,
+        this.startSha,
+        this.cursor,
+        HISTORY_PAGE_SIZE,
+      );
+      if (generation !== this.generation) return;
+      this.entries = [...this.entries, ...page.entries];
+      this.hasMore = page.hasMore;
+      this.cursor = { scanned: page.scanned, trackedPath: page.nextPath };
+      if (selectFirst && page.entries.length > 0) await this.selectEntry(page.entries[0].sha);
+    } catch (e) {
+      if (generation === this.generation) this.listError = errorMessage(e);
+    } finally {
+      if (generation === this.generation) this.listLoading = false;
+    }
+  }
+
+  /** Selects an entry and loads the diff of the file in that commit. */
+  async selectEntry(sha: string): Promise<void> {
+    const entry = this.entries.find((e) => e.sha === sha);
+    if (!entry) return;
+    this.selectedSha = sha;
+    const ws = prefs.diffIgnoreWhitespace;
+    const key = `${sha}\0${entry.path}\0${ws}`;
+    const generation = ++this.diffGeneration;
+    this.error = null;
+    const cached = this.diffs.get(key);
+    if (cached) {
+      this.diff = cached;
+      this.loading = false;
+      return;
+    }
+    this.diff = null;
+    this.loading = true;
+    try {
+      const diff = await getFileDiff(this.path, sha, entry.path, ws);
+      this.diffs.set(key, diff);
+      if (generation !== this.diffGeneration) return;
+      this.diff = diff;
+    } catch (e) {
+      if (generation === this.diffGeneration) this.error = errorMessage(e);
+    } finally {
+      if (generation === this.diffGeneration) this.loading = false;
+    }
+  }
+
+  /** `DiffSource`: reloads the selected entry (the whitespace option changed). */
+  reload(): void {
+    if (this.selectedSha) void this.selectEntry(this.selectedSha);
+  }
+
+  /** Opens the blame of `filePath` as of commit `sha` (HEAD when `null`). */
+  async openBlame(filePath: string, sha: string | null): Promise<void> {
+    const generation = ++this.generation;
+    this.mode = "blame";
+    this.filePath = filePath;
+    this.startSha = sha;
+    this.blame = null;
+    this.blameError = null;
+    this.blameLoading = true;
+    try {
+      const blame = await getBlame(this.path, filePath, sha);
+      if (generation === this.generation) this.blame = blame;
+    } catch (e) {
+      if (generation === this.generation) this.blameError = errorMessage(e);
+    } finally {
+      if (generation === this.generation) this.blameLoading = false;
+    }
+  }
+
+  close(): void {
+    this.generation++;
+    this.diffGeneration++;
+    this.mode = null;
+    this.entries = [];
+    this.diff = null;
+    this.blame = null;
+    this.diffs.clear();
+  }
+}
+
+// eslint-disable-next-line svelte/prefer-svelte-reactivity
+const histories = new Map<string, RepoHistory>();
+
+export function getHistory(path: string): RepoHistory {
+  let history = histories.get(path);
+  if (!history) {
+    history = new RepoHistory(path);
+    histories.set(path, history);
+  }
+  return history;
+}
+
+/** Drops state of repositories that are no longer open. */
+export function pruneHistories(openPaths: string[]): void {
+  for (const path of [...histories.keys()]) {
+    if (!openPaths.includes(path)) histories.delete(path);
+  }
+}
+
+/** Test helper. */
+export function resetHistories(): void {
+  histories.clear();
+}

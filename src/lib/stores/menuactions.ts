@@ -12,6 +12,8 @@ import { openMenu, openMenuAt } from "$lib/stores/menu.svelte";
 import { fetchAll, pullCurrent, pullRemoteBranch, pushBranch } from "$lib/stores/network.svelte";
 import { getRepoOps, notify, warn } from "$lib/stores/ops.svelte";
 import { repos } from "$lib/stores/repos.svelte";
+import { compareWithSelected } from "$lib/stores/compare";
+import { getHistory } from "$lib/stores/history.svelte";
 
 function tab(path: string) {
   return repos.tabs.find((tb) => tb.id === path) ?? null;
@@ -110,6 +112,8 @@ export async function runMenuAction(path: string, target: MenuTarget, id: string
   switch (target.type) {
     case "commit":
       return commitAction(path, target, id);
+    case "file":
+      return fileAction(path, target, id);
     case "tag":
       if (id === "copy-name") return copy(target.name);
       if (id === "delete-tag") {
@@ -392,8 +396,26 @@ async function commitAction(
       }
       return;
     }
+    case "compare":
+      if (target.compareBase) await compareWithSelected(path, target.compareBase, target.sha);
+      return;
     case "copy-message":
       return copy(target.summary);
+  }
+}
+
+function fileAction(
+  path: string,
+  target: Extract<MenuTarget, { type: "file" }>,
+  id: string,
+): Promise<void> | void {
+  switch (id) {
+    case "history":
+      return void getHistory(path).openHistory(target.filePath, target.sha);
+    case "blame":
+      return void getHistory(path).openBlame(target.filePath, target.sha);
+    case "copy-path":
+      return copy(target.filePath);
   }
 }
 
