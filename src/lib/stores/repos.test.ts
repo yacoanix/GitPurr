@@ -7,6 +7,11 @@ vi.mock("$lib/api/repo", () => ({
   errorMessage: (e: unknown) => (e instanceof Error ? e.message : String(e)),
 }));
 
+vi.mock("$lib/api/status", () => ({
+  watchRepo: vi.fn(async () => {}),
+  unwatchRepo: vi.fn(async () => {}),
+}));
+
 vi.mock("$lib/api/graph", () => ({
   unloadGraph: vi.fn(),
 }));
@@ -154,5 +159,17 @@ describe("graph cache", () => {
     expect(() => closeTab("/a")).not.toThrow();
     await Promise.resolve();
     expect(repos.tabs).toHaveLength(0);
+  });
+});
+
+describe("file watcher", () => {
+  it("watches opened repositories and stops when the tab closes", async () => {
+    const status = await import("$lib/api/status");
+    vi.mocked(status.watchRepo).mockClear();
+    vi.mocked(status.unwatchRepo).mockClear();
+    await openRepo("/w");
+    expect(status.watchRepo).toHaveBeenCalledWith("/w");
+    closeTab("/w");
+    expect(status.unwatchRepo).toHaveBeenCalledWith("/w");
   });
 });

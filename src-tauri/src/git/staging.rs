@@ -1,0 +1,737 @@
+//! Staging, unstaging and discarding changes. Everything that writes goes through the git CLI.
+
+use std::path::{Component, Path, PathBuf};
+
+use git2::{Delta, Patch, Repository};
+use serde::Deserialize;
+
+use crate::error::{AppError, AppResult};
+use crate::git::cli::{run_git, run_git_paths};
+use crate::git::diff::{DEFAULT_CONTEXT, MAX_DIFF_LINES, find_delta};
+use crate::git::graph::lossy;
+use crate::git::patch::{self, Direction, FileKind, LineOrigin, RawFile, RawHunk, RawLine};
+use crate::git::status::{staged_diff, unstaged_diff};
+
+/// What to do with the selected hunk or lines.
+#[derive(Debug, Clone, Copy, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum PatchAction {
+    Stage,
+    Unstage,
+    Discard,
+}
+
+/// Rejects empty, absolute and parent-escaping relative paths.
+fn validate_rel_path(path: &str) -> AppResult<()> {
+    let p = Path::new(path);
+    let bad = path.is_empty()
+        || p.is_absolute()
+        || p.components().any(|c| {
+            matches!(
+                c,
+                Component::ParentDir | Component::RootDir | Component::Prefix(_)
+            )
+        })
+        || p.components()
+            .next()
+            .is_some_and(|c| c.as_os_str() == ".git");
+    if bad {
+        Err(AppError::Other(format!("invalid path: {path}")))
+    } else {
+        Ok(())
+    }
+}
+
+fn validate_all(paths: &[String]) -> AppResult<()> {
+    paths.iter().try_for_each(|p| validate_rel_path(p))
+}
+
+fn is_unborn(repo_path: &str) -> AppResult<bool> {
+    let repo = Repository::open(repo_path)?;
+    Ok(matches!(repo.head(), Err(e) if e.code() == git2::ErrorCode::UnbornBranch))
+}
+
+pub fn stage_files(path: &str, paths: &[String]) -> AppResult<()> {
+    validate_all(paths)?;
+    if paths.is_empty() {
+        return Ok(());
+    }
+    run_git_paths(path, &["add"], paths).map(drop)
+}
+
+pub fn unstage_files(path: &str, paths: &[String]) -> AppResult<()> {
+    validate_all(paths)?;
+    if paths.is_empty() {
+        return Ok(());
+    }
+    if is_unborn(path)? {
+        run_git_paths(
+            path,
+            &["rm", "--cached", "-r", "-q", "--ignore-unmatch"],
+            paths,
+        )
+        .map(drop)
+    } else {
+        run_git_paths(path, &["restore", "--staged"], paths).map(drop)
+    }
+}
+
+pub fn stage_all(path: &str) -> AppResult<()> {
+    run_git(path, &["add", "-A"], None).map(drop)
+}
+
+pub fn unstage_all(path: &str) -> AppResult<()> {
+    unstage_files(path, &[".".to_string()])
+}
+
+/// Whether the index tracks `rel` as a file or as a directory with tracked files.
+fn is_tracked(index: &git2::Index, workdir: &Path, rel: &str) -> bool {
+    if index.get_path(Path::new(rel), 0).is_some() {
+        return true;
+    }
+    if workdir.join(rel).is_dir() {
+        let prefix = format!("{}/", rel.trim_end_matches('/'));
+        return index.iter().any(|e| lossy(&e.path).starts_with(&prefix));
+    }
+    false
+}
+
+/// Deletes an untracked file or directory, refusing anything outside the working tree.
+fn delete_untracked(workdir: &Path, rel: &str) -> AppResult<()> {
+    let root = workdir.canonicalize()?;
+    let target: PathBuf = workdir.join(rel);
+    let meta = match std::fs::symlink_metadata(&target) {
+        Ok(m) => m,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(e.into()),
+    };
+    // Resolve the parent so symlinked directories cannot lead outside the repository.
+    let parent = target
+        .parent()
+        .ok_or_else(|| AppError::Other(format!("invalid path: {rel}")))?
+        .canonicalize()?;
+    if !parent.starts_with(&root) {
+        return Err(AppError::Other(format!(
+            "path outside the repository: {rel}"
+        )));
+    }
+    if meta.is_dir() && !meta.file_type().is_symlink() {
+        std::fs::remove_dir_all(&target)?;
+    } else {
+        std::fs::remove_file(&target)?;
+    }
+    Ok(())
+}
+
+/// Reverts tracked files to the index and deletes untracked ones.
+pub fn discard_files(path: &str, paths: &[String]) -> AppResult<()> {
+    validate_all(paths)?;
+    if paths.is_empty() {
+        return Ok(());
+    }
+    let repo = Repository::open(path)?;
+    let workdir = repo
+        .workdir()
+        .ok_or_else(|| AppError::Git("repository has no working directory".into()))?
+        .to_path_buf();
+    let index = repo.index()?;
+    let (tracked, untracked): (Vec<&String>, Vec<&String>) =
+        paths.iter().partition(|p| is_tracked(&index, &workdir, p));
+    if !tracked.is_empty() {
+        let list: Vec<String> = tracked.into_iter().cloned().collect();
+        run_git_paths(path, &["restore", "--worktree"], &list)?;
+    }
+    for rel in untracked {
+        delete_untracked(&workdir, rel)?;
+    }
+    Ok(())
+}
+
+fn raw_origin(origin: char) -> Option<LineOrigin> {
+    match origin {
+        ' ' => Some(LineOrigin::Context),
+        '+' => Some(LineOrigin::Add),
+        '-' => Some(LineOrigin::Del),
+        '=' | '>' | '<' => Some(LineOrigin::NoEol),
+        _ => None,
+    }
+}
+
+/// Reads the current diff of `file_path` as a raw file plus the displayed hunk headers.
+fn raw_file(repo: &Repository, file_path: &str, staged: bool) -> AppResult<(RawFile, Vec<String>)> {
+    let diff = if staged {
+        staged_diff(repo, DEFAULT_CONTEXT)?
+    } else {
+        unstaged_diff(repo, DEFAULT_CONTEXT, Some(file_path))?
+    };
+    let idx = find_delta(&diff, file_path)
+        .ok_or_else(|| AppError::Other(format!("no changes for: {file_path}")))?;
+    let Some(p) = Patch::from_diff(&diff, idx)? else {
+        return Err(AppError::Other(format!("no diff for: {file_path}")));
+    };
+    let delta = p.delta();
+    if delta.flags().is_binary() {
+        return Err(AppError::Other(
+            "binary files cannot be partially staged".into(),
+        ));
+    }
+    let (kind, mode_file) = match delta.status() {
+        Delta::Added | Delta::Untracked => (FileKind::Added, delta.new_file()),
+        Delta::Deleted => (FileKind::Deleted, delta.old_file()),
+        Delta::Modified => (FileKind::Modified, delta.new_file()),
+        _ => {
+            return Err(AppError::Other(
+                "only added, modified and deleted files can be partially staged".into(),
+            ));
+        }
+    };
+    let mode = format!("{:o}", i32::from(mode_file.mode()));
+
+    let mut hunks = Vec::with_capacity(p.num_hunks());
+    let mut headers = Vec::with_capacity(p.num_hunks());
+    let mut total = 0usize;
+    for h in 0..p.num_hunks() {
+        let (hunk, count) = p.hunk(h)?;
+        let mut lines = Vec::with_capacity(count);
+        for l in 0..count {
+            let line = p.line_in_hunk(h, l)?;
+            let Some(origin) = raw_origin(line.origin()) else {
+                continue;
+            };
+            lines.push(RawLine {
+                origin,
+                content: line.content().to_vec(),
+            });
+        }
+        total += lines.len();
+        if total > MAX_DIFF_LINES {
+            return Err(AppError::Other(
+                "the diff is too large to select lines".into(),
+            ));
+        }
+        headers.push(lossy(hunk.header()).trim_end().to_string());
+        hunks.push(RawHunk {
+            old_start: hunk.old_start(),
+            old_lines: hunk.old_lines(),
+            new_start: hunk.new_start(),
+            new_lines: hunk.new_lines(),
+            lines,
+        });
+    }
+    let path = lossy(
+        if kind == FileKind::Deleted {
+            delta.old_file().path_bytes()
+        } else {
+            delta.new_file().path_bytes()
+        }
+        .unwrap_or_default(),
+    );
+    Ok((
+        RawFile {
+            path,
+            kind,
+            mode,
+            hunks,
+        },
+        headers,
+    ))
+}
+
+/// Stages, unstages or discards one hunk, or only the selected lines of it.
+///
+/// `staged` tells which side of the working diff the hunk comes from (`unstage` needs the
+/// staged side, `stage` and `discard` the unstaged one). `expected_header` guards against a
+/// stale diff: the call fails when the hunk at `hunk_index` no longer has that header.
+pub fn apply_patch_selection(
+    path: &str,
+    file_path: &str,
+    staged: bool,
+    hunk_index: usize,
+    expected_header: Option<&str>,
+    line_indices: Option<&[u32]>,
+    action: PatchAction,
+) -> AppResult<()> {
+    validate_rel_path(file_path)?;
+    let (want_staged, direction, args): (bool, Direction, &[&str]) = match action {
+        PatchAction::Stage => (false, Direction::Forward, &["apply", "--cached"]),
+        PatchAction::Unstage => (
+            true,
+            Direction::Reverse,
+            &["apply", "--cached", "--reverse"],
+        ),
+        PatchAction::Discard => (false, Direction::Reverse, &["apply", "--reverse"]),
+    };
+    if staged != want_staged {
+        return Err(AppError::Other(format!(
+            "cannot {action:?} a hunk of the {} side",
+            if staged { "staged" } else { "unstaged" }
+        )));
+    }
+    let repo = Repository::open(path)?;
+    let (file, headers) = raw_file(&repo, file_path, staged)?;
+    drop(repo);
+    if let Some(expected) = expected_header
+        && headers.get(hunk_index).map(String::as_str) != Some(expected)
+    {
+        return Err(AppError::Other(
+            "the file changed since the diff was loaded; refresh and try again".into(),
+        ));
+    }
+    let patch = patch::build_patch(&file, hunk_index, line_indices, direction)?;
+    let mut full: Vec<&str> = args.to_vec();
+    full.extend(["--whitespace=nowarn", "-"]);
+    run_git(path, &full, Some(&patch)).map(drop)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::git::diff::FileStatus;
+    use crate::git::status::{get_status, get_working_diff};
+    use crate::git::test_utils::Fixture;
+
+    fn write(fx: &Fixture, file: &str, content: &str) {
+        let p = fx.dir.path().join(file);
+        if let Some(parent) = p.parent() {
+            std::fs::create_dir_all(parent).unwrap();
+        }
+        std::fs::write(p, content).unwrap();
+    }
+
+    fn read(fx: &Fixture, file: &str) -> String {
+        std::fs::read_to_string(fx.dir.path().join(file)).unwrap()
+    }
+
+    fn git_out(fx: &Fixture, args: &[&str]) -> String {
+        run_git(fx.path_str(), args, None).unwrap()
+    }
+
+    fn paths(list: &[&str]) -> Vec<String> {
+        list.iter().map(|s| s.to_string()).collect()
+    }
+
+    fn numbered(n: usize) -> String {
+        (1..=n).map(|i| format!("l{i}\n")).collect()
+    }
+
+    #[test]
+    fn stage_and_unstage_files() {
+        let fx = Fixture::new();
+        fx.commit("a.txt", "1\n", "first");
+        write(&fx, "a.txt", "2\n");
+        write(&fx, "new.txt", "n\n");
+        stage_files(fx.path_str(), &paths(&["a.txt", "new.txt"])).unwrap();
+        let s = get_status(fx.path_str()).unwrap();
+        assert_eq!(s.staged.len(), 2);
+        assert!(s.unstaged.is_empty());
+        unstage_files(fx.path_str(), &paths(&["a.txt", "new.txt"])).unwrap();
+        let s = get_status(fx.path_str()).unwrap();
+        assert!(s.staged.is_empty());
+        assert_eq!(s.unstaged.len(), 2);
+    }
+
+    #[test]
+    fn stages_deletions() {
+        let fx = Fixture::new();
+        fx.commit("a.txt", "1\n", "first");
+        std::fs::remove_file(fx.dir.path().join("a.txt")).unwrap();
+        stage_files(fx.path_str(), &paths(&["a.txt"])).unwrap();
+        let s = get_status(fx.path_str()).unwrap();
+        assert_eq!(s.staged[0].status, FileStatus::Deleted);
+    }
+
+    #[test]
+    fn stage_all_and_unstage_all() {
+        let fx = Fixture::new();
+        fx.commit("a.txt", "1\n", "first");
+        write(&fx, "a.txt", "2\n");
+        write(&fx, "d/new.txt", "n\n");
+        stage_all(fx.path_str()).unwrap();
+        let s = get_status(fx.path_str()).unwrap();
+        assert_eq!(s.staged.len(), 2);
+        unstage_all(fx.path_str()).unwrap();
+        let s = get_status(fx.path_str()).unwrap();
+        assert!(s.staged.is_empty());
+        assert_eq!(s.unstaged.len(), 2);
+    }
+
+    #[test]
+    fn unstage_with_unborn_head() {
+        let fx = Fixture::new();
+        write(&fx, "a.txt", "x\n");
+        write(&fx, "b.txt", "y\n");
+        stage_files(fx.path_str(), &paths(&["a.txt", "b.txt"])).unwrap();
+        unstage_files(fx.path_str(), &paths(&["a.txt"])).unwrap();
+        let s = get_status(fx.path_str()).unwrap();
+        assert_eq!(s.staged.len(), 1);
+        assert_eq!(s.staged[0].path, "b.txt");
+        unstage_all(fx.path_str()).unwrap();
+        assert!(get_status(fx.path_str()).unwrap().staged.is_empty());
+        // The files are still on disk.
+        assert_eq!(read(&fx, "a.txt"), "x\n");
+    }
+
+    #[test]
+    fn discards_tracked_and_untracked() {
+        let fx = Fixture::new();
+        fx.commit("a.txt", "orig\n", "first");
+        write(&fx, "a.txt", "changed\n");
+        write(&fx, "junk.txt", "j\n");
+        write(&fx, "dir/inner/x.txt", "x\n");
+        discard_files(fx.path_str(), &paths(&["a.txt", "junk.txt", "dir"])).unwrap();
+        assert_eq!(read(&fx, "a.txt"), "orig\n");
+        assert!(!fx.dir.path().join("junk.txt").exists());
+        assert!(!fx.dir.path().join("dir").exists());
+        assert!(get_status(fx.path_str()).unwrap().unstaged.is_empty());
+    }
+
+    #[test]
+    fn discard_restores_deleted_file_and_keeps_staged_content() {
+        let fx = Fixture::new();
+        fx.commit("a.txt", "orig\n", "first");
+        write(&fx, "a.txt", "staged\n");
+        stage_files(fx.path_str(), &paths(&["a.txt"])).unwrap();
+        write(&fx, "a.txt", "worktree\n");
+        discard_files(fx.path_str(), &paths(&["a.txt"])).unwrap();
+        assert_eq!(read(&fx, "a.txt"), "staged\n");
+    }
+
+    #[test]
+    fn rejects_paths_escaping_the_repo() {
+        let fx = Fixture::new();
+        fx.commit("a.txt", "1\n", "first");
+        let outside = tempfile::tempdir().unwrap();
+        let victim = outside.path().join("victim.txt");
+        std::fs::write(&victim, "keep").unwrap();
+        for bad in ["../victim.txt", "a/../../victim.txt", "", ".git/config"] {
+            assert!(
+                discard_files(fx.path_str(), &paths(&[bad])).is_err(),
+                "{bad}"
+            );
+            assert!(stage_files(fx.path_str(), &paths(&[bad])).is_err(), "{bad}");
+            assert!(
+                unstage_files(fx.path_str(), &paths(&[bad])).is_err(),
+                "{bad}"
+            );
+        }
+        let abs = victim.to_string_lossy().into_owned();
+        assert!(discard_files(fx.path_str(), &[abs]).is_err());
+        assert!(victim.exists());
+    }
+
+    fn two_hunk_file(fx: &Fixture) {
+        fx.commit("a.txt", &numbered(30), "first");
+        let changed = numbered(30)
+            .replace("l3\n", "THREE\n")
+            .replace("l28\n", "TWENTYEIGHT\n");
+        write(fx, "a.txt", &changed);
+    }
+
+    #[test]
+    fn stage_one_hunk_then_unstage_it() {
+        let fx = Fixture::new();
+        two_hunk_file(&fx);
+        let d = get_working_diff(fx.path_str(), "a.txt", false, None).unwrap();
+        assert_eq!(d.hunks.len(), 2);
+        let header = d.hunks[1].header.clone();
+        apply_patch_selection(
+            fx.path_str(),
+            "a.txt",
+            false,
+            1,
+            Some(&header),
+            None,
+            PatchAction::Stage,
+        )
+        .unwrap();
+        let staged = git_out(&fx, &["diff", "--cached"]);
+        assert!(staged.contains("+TWENTYEIGHT") && !staged.contains("+THREE"));
+        let unstaged = get_working_diff(fx.path_str(), "a.txt", false, None).unwrap();
+        assert_eq!(unstaged.hunks.len(), 1);
+
+        let sd = get_working_diff(fx.path_str(), "a.txt", true, None).unwrap();
+        apply_patch_selection(
+            fx.path_str(),
+            "a.txt",
+            true,
+            0,
+            Some(&sd.hunks[0].header),
+            None,
+            PatchAction::Unstage,
+        )
+        .unwrap();
+        assert!(git_out(&fx, &["diff", "--cached"]).is_empty());
+        assert_eq!(
+            get_working_diff(fx.path_str(), "a.txt", false, None)
+                .unwrap()
+                .hunks
+                .len(),
+            2
+        );
+    }
+
+    #[test]
+    fn discard_one_hunk() {
+        let fx = Fixture::new();
+        two_hunk_file(&fx);
+        apply_patch_selection(
+            fx.path_str(),
+            "a.txt",
+            false,
+            0,
+            None,
+            None,
+            PatchAction::Discard,
+        )
+        .unwrap();
+        let content = read(&fx, "a.txt");
+        assert!(content.contains("l3\n") && content.contains("TWENTYEIGHT"));
+    }
+
+    #[test]
+    fn stale_header_is_rejected() {
+        let fx = Fixture::new();
+        two_hunk_file(&fx);
+        let err = apply_patch_selection(
+            fx.path_str(),
+            "a.txt",
+            false,
+            0,
+            Some("@@ -1,1 +1,1 @@"),
+            None,
+            PatchAction::Stage,
+        );
+        assert!(err.is_err());
+        assert!(git_out(&fx, &["diff", "--cached"]).is_empty());
+    }
+
+    #[test]
+    fn wrong_side_is_rejected() {
+        let fx = Fixture::new();
+        two_hunk_file(&fx);
+        assert!(
+            apply_patch_selection(
+                fx.path_str(),
+                "a.txt",
+                true,
+                0,
+                None,
+                None,
+                PatchAction::Stage
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn stage_only_selected_lines() {
+        let fx = Fixture::new();
+        fx.commit("a.txt", "a\nb\nc\nd\n", "first");
+        // Replace b with B1,B2 and delete c.
+        write(&fx, "a.txt", "a\nB1\nB2\nd\n");
+        let d = get_working_diff(fx.path_str(), "a.txt", false, None).unwrap();
+        let lines = &d.hunks[0].lines;
+        // a, -b, -c, +B1, +B2, d
+        assert_eq!(lines.len(), 6);
+        // Stage -b and +B1 only (git orders kept context before additions).
+        apply_patch_selection(
+            fx.path_str(),
+            "a.txt",
+            false,
+            0,
+            None,
+            Some(&[1, 3]),
+            PatchAction::Stage,
+        )
+        .unwrap();
+        let cached = git_out(&fx, &["show", ":a.txt"]);
+        assert_eq!(cached, "a\nc\nB1\nd\n");
+        // The remaining change is still unstaged.
+        let rest = get_working_diff(fx.path_str(), "a.txt", false, None).unwrap();
+        let kinds: Vec<_> = rest.hunks[0]
+            .lines
+            .iter()
+            .map(|l| (l.kind, l.content.as_str()))
+            .collect();
+        use crate::git::diff::LineKind::{Add, Del};
+        assert!(kinds.contains(&(Del, "c")) && kinds.contains(&(Add, "B2")));
+
+        // Unstage only +B1.
+        let sd = get_working_diff(fx.path_str(), "a.txt", true, None).unwrap();
+        let idx = sd.hunks[0]
+            .lines
+            .iter()
+            .position(|l| l.kind == Add && l.content == "B1")
+            .unwrap() as u32;
+        apply_patch_selection(
+            fx.path_str(),
+            "a.txt",
+            true,
+            0,
+            None,
+            Some(&[idx]),
+            PatchAction::Unstage,
+        )
+        .unwrap();
+        assert_eq!(git_out(&fx, &["show", ":a.txt"]), "a\nc\nd\n");
+    }
+
+    #[test]
+    fn discard_only_selected_lines() {
+        let fx = Fixture::new();
+        fx.commit("a.txt", "a\nb\nc\n", "first");
+        write(&fx, "a.txt", "a\nX\nY\nc\n");
+        let d = get_working_diff(fx.path_str(), "a.txt", false, None).unwrap();
+        // a, -b, +X, +Y, c ; discard +Y and -b.
+        assert_eq!(d.hunks[0].lines.len(), 5);
+        apply_patch_selection(
+            fx.path_str(),
+            "a.txt",
+            false,
+            0,
+            None,
+            Some(&[1, 3]),
+            PatchAction::Discard,
+        )
+        .unwrap();
+        assert_eq!(read(&fx, "a.txt"), "a\nb\nX\nc\n");
+    }
+
+    #[test]
+    fn stage_lines_of_new_untracked_file() {
+        let fx = Fixture::new();
+        fx.commit("a.txt", "x\n", "first");
+        write(&fx, "n.txt", "one\ntwo\nthree\n");
+        apply_patch_selection(
+            fx.path_str(),
+            "n.txt",
+            false,
+            0,
+            None,
+            Some(&[0, 2]),
+            PatchAction::Stage,
+        )
+        .unwrap();
+        assert_eq!(git_out(&fx, &["show", ":n.txt"]), "one\nthree\n");
+        let s = get_status(fx.path_str()).unwrap();
+        assert_eq!(s.staged[0].path, "n.txt");
+        assert_eq!(s.unstaged[0].path, "n.txt");
+        // Whole-hunk stage of the remaining part completes the file.
+        apply_patch_selection(
+            fx.path_str(),
+            "n.txt",
+            false,
+            0,
+            None,
+            None,
+            PatchAction::Stage,
+        )
+        .unwrap();
+        assert_eq!(git_out(&fx, &["show", ":n.txt"]), "one\ntwo\nthree\n");
+    }
+
+    #[test]
+    fn stage_and_unstage_deleted_file_hunk() {
+        let fx = Fixture::new();
+        fx.commit("a.txt", "one\ntwo\n", "first");
+        std::fs::remove_file(fx.dir.path().join("a.txt")).unwrap();
+        apply_patch_selection(
+            fx.path_str(),
+            "a.txt",
+            false,
+            0,
+            None,
+            None,
+            PatchAction::Stage,
+        )
+        .unwrap();
+        assert_eq!(
+            get_status(fx.path_str()).unwrap().staged[0].status,
+            FileStatus::Deleted
+        );
+        apply_patch_selection(
+            fx.path_str(),
+            "a.txt",
+            true,
+            0,
+            None,
+            None,
+            PatchAction::Unstage,
+        )
+        .unwrap();
+        assert!(get_status(fx.path_str()).unwrap().staged.is_empty());
+    }
+
+    #[test]
+    fn discard_hunk_of_untracked_file_deletes_it() {
+        let fx = Fixture::new();
+        fx.commit("a.txt", "x\n", "first");
+        write(&fx, "n.txt", "one\n");
+        apply_patch_selection(
+            fx.path_str(),
+            "n.txt",
+            false,
+            0,
+            None,
+            None,
+            PatchAction::Discard,
+        )
+        .unwrap();
+        assert!(!fx.dir.path().join("n.txt").exists());
+    }
+
+    #[test]
+    fn handles_missing_newline_at_eof() {
+        let fx = Fixture::new();
+        fx.commit("a.txt", "one\ntwo", "first");
+        write(&fx, "a.txt", "one\ntwo\nthree");
+        apply_patch_selection(
+            fx.path_str(),
+            "a.txt",
+            false,
+            0,
+            None,
+            None,
+            PatchAction::Stage,
+        )
+        .unwrap();
+        assert_eq!(git_out(&fx, &["show", ":a.txt"]), "one\ntwo\nthree");
+        assert!(get_status(fx.path_str()).unwrap().unstaged.is_empty());
+    }
+
+    #[test]
+    fn preserves_crlf() {
+        let fx = Fixture::new();
+        fx.commit("a.txt", "a\r\nb\r\nc\r\n", "first");
+        write(&fx, "a.txt", "a\r\nB\r\nc\r\n");
+        apply_patch_selection(
+            fx.path_str(),
+            "a.txt",
+            false,
+            0,
+            None,
+            None,
+            PatchAction::Stage,
+        )
+        .unwrap();
+        assert_eq!(git_out(&fx, &["show", ":a.txt"]), "a\r\nB\r\nc\r\n");
+    }
+
+    #[test]
+    fn partial_selection_of_file_with_spaces_in_name() {
+        let fx = Fixture::new();
+        fx.commit("my file.txt", "a\nb\nc\n", "first");
+        write(&fx, "my file.txt", "a\nB\nC\n");
+        apply_patch_selection(
+            fx.path_str(),
+            "my file.txt",
+            false,
+            0,
+            None,
+            Some(&[1, 3]),
+            PatchAction::Stage,
+        )
+        .unwrap();
+        assert_eq!(git_out(&fx, &["show", ":my file.txt"]), "a\nc\nB\n");
+    }
+}

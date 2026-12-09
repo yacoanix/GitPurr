@@ -1,0 +1,380 @@
+<script lang="ts">
+  import { t } from "$lib/i18n";
+  import type { FileChange } from "$lib/api/diff";
+  import ConfirmDialog from "$lib/components/common/ConfirmDialog.svelte";
+  import FileList from "$lib/components/diff/FileList.svelte";
+  import { actionTargets, applyClick, orderedPaths } from "$lib/components/diff/multiselect";
+  import { prefs } from "$lib/stores/prefs.svelte";
+  import { getRepoStatus } from "$lib/stores/status.svelte";
+  import CommitBox from "./CommitBox.svelte";
+
+  let { path }: { path: string } = $props();
+
+  const status = $derived(getRepoStatus(path));
+  const unstaged = $derived(status.unstaged);
+  const staged = $derived(status.staged);
+  const sel = $derived(status.selection);
+
+  let anchorUnstaged = $state<string | null>(null);
+  let anchorStaged = $state<string | null>(null);
+  let pendingDiscard = $state.raw<FileChange[] | null>(null);
+
+  function onClick(side: "staged" | "unstaged", file: string, event: MouseEvent): void {
+    const isStaged = side === "staged";
+    const files = isStaged ? staged : unstaged;
+    const mods = { ctrl: event.ctrlKey || event.metaKey, shift: event.shiftKey };
+    const next = applyClick(
+      orderedPaths(files, prefs.fileView),
+      {
+        checked: isStaged ? status.checkedStaged : status.checkedUnstaged,
+        anchor: isStaged ? anchorStaged : anchorUnstaged,
+      },
+      file,
+      mods,
+    );
+    if (isStaged) {
+      status.checkedStaged = next.checked;
+      anchorStaged = next.anchor;
+    } else {
+      status.checkedUnstaged = next.checked;
+      anchorUnstaged = next.anchor;
+    }
+    if (!mods.ctrl && !mods.shift) void status.selectFile(file, isStaged);
+  }
+
+  function targets(side: "staged" | "unstaged", file: string): FileChange[] {
+    return side === "staged"
+      ? actionTargets(staged, status.checkedStaged, file)
+      : actionTargets(unstaged, status.checkedUnstaged, file);
+  }
+
+  function stage(file: string): void {
+    void status.stage(targets("unstaged", file));
+  }
+
+  function unstage(file: string): void {
+    void status.unstage(targets("staged", file));
+  }
+
+  function askDiscard(files: FileChange[]): void {
+    pendingDiscard = files;
+  }
+
+  function confirmDiscard(): void {
+    const files = pendingDiscard;
+    pendingDiscard = null;
+    if (files) void status.discard(files);
+  }
+
+  const discardMessage = $derived.by(() => {
+    const files = pendingDiscard ?? [];
+    return files.length === 1
+      ? t("discard.message.one", { name: files[0].path })
+      : t("discard.message", { count: files.length });
+  });
+</script>
+
+{#snippet unstagedActions(file: FileChange)}
+  <button
+    class="mini"
+    title={t("staging.stage")}
+    aria-label={t("staging.stage")}
+    onclick={(e) => {
+      e.stopPropagation();
+      stage(file.path);
+    }}
+  >
+    <svg viewBox="0 0 16 16" aria-hidden="true">
+      <path d="M8 3v10M3 8h10" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" />
+    </svg>
+  </button>
+  <button
+    class="mini danger"
+    title={t("staging.discard")}
+    aria-label={t("staging.discard")}
+    onclick={(e) => {
+      e.stopPropagation();
+      askDiscard(targets("unstaged", file.path));
+    }}
+  >
+    <svg viewBox="0 0 16 16" aria-hidden="true">
+      <path
+        d="M3.5 4.5h9M6.5 4.5V3h3v1.5M5 4.5l.5 8h5l.5-8"
+        stroke="currentColor"
+        stroke-width="1.4"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        fill="none"
+      />
+    </svg>
+  </button>
+{/snippet}
+
+{#snippet stagedActions(file: FileChange)}
+  <button
+    class="mini"
+    title={t("staging.unstage")}
+    aria-label={t("staging.unstage")}
+    onclick={(e) => {
+      e.stopPropagation();
+      unstage(file.path);
+    }}
+  >
+    <svg viewBox="0 0 16 16" aria-hidden="true">
+      <path d="M3 8h10" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" />
+    </svg>
+  </button>
+{/snippet}
+
+<div class="staging">
+  <div class="lists">
+    <h2>{t("staging.title")}</h2>
+
+    {#if status.conflicted.length > 0}
+      <section class="conflicts">
+        <div class="head">
+          <h3>{t("staging.conflicted", { count: status.conflicted.length })}</h3>
+        </div>
+        <p class="note">{t("staging.conflictedNote")}</p>
+        <ul>
+          {#each status.conflicted as file (file)}
+            <li title={file}>
+              <span class="cbadge">!</span>
+              <span class="cpath">{file}</span>
+            </li>
+          {/each}
+        </ul>
+      </section>
+    {/if}
+
+    <section>
+      <div class="head">
+        <h3>{t("staging.unstaged", { count: unstaged.length })}</h3>
+        <button
+          class="all"
+          disabled={unstaged.length === 0 || status.busy}
+          onclick={() => void status.stageAllFiles()}
+        >
+          {t("staging.stageAll")}
+        </button>
+      </div>
+      {#if status.checkedUnstaged.size > 1}
+        <div class="bulk">
+          <button
+            onclick={() =>
+              void status.stage(unstaged.filter((f) => status.checkedUnstaged.has(f.path)))}
+          >
+            {t("staging.stageSelected", { count: status.checkedUnstaged.size })}
+          </button>
+          <button
+            class="danger"
+            onclick={() => askDiscard(unstaged.filter((f) => status.checkedUnstaged.has(f.path)))}
+          >
+            {t("staging.discardSelected", { count: status.checkedUnstaged.size })}
+          </button>
+        </div>
+      {/if}
+      {#if unstaged.length === 0}
+        <p class="hint">{t("staging.noUnstaged")}</p>
+      {:else}
+        <FileList
+          files={unstaged}
+          selected={sel && !sel.staged ? sel.path : null}
+          checked={status.checkedUnstaged}
+          onselect={(file, e) => onClick("unstaged", file, e)}
+          ondblclick={stage}
+          actions={unstagedActions}
+        />
+      {/if}
+    </section>
+
+    <section>
+      <div class="head">
+        <h3>{t("staging.staged", { count: staged.length })}</h3>
+        <button
+          class="all"
+          disabled={staged.length === 0 || status.busy}
+          onclick={() => void status.unstageAllFiles()}
+        >
+          {t("staging.unstageAll")}
+        </button>
+      </div>
+      {#if status.checkedStaged.size > 1}
+        <div class="bulk">
+          <button
+            onclick={() =>
+              void status.unstage(staged.filter((f) => status.checkedStaged.has(f.path)))}
+          >
+            {t("staging.unstageSelected", { count: status.checkedStaged.size })}
+          </button>
+        </div>
+      {/if}
+      {#if staged.length === 0}
+        <p class="hint">{t("staging.noStaged")}</p>
+      {:else}
+        <FileList
+          files={staged}
+          selected={sel?.staged ? sel.path : null}
+          checked={status.checkedStaged}
+          showToggle={false}
+          onselect={(file, e) => onClick("staged", file, e)}
+          ondblclick={unstage}
+          actions={stagedActions}
+        />
+      {/if}
+    </section>
+  </div>
+
+  <CommitBox {path} />
+</div>
+
+<ConfirmDialog
+  open={pendingDiscard !== null}
+  title={t("discard.title")}
+  message={discardMessage}
+  confirmLabel={t("staging.discard")}
+  danger
+  onconfirm={confirmDiscard}
+  oncancel={() => (pendingDiscard = null)}
+/>
+
+<style>
+  .staging {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .lists {
+    flex: 1;
+    min-height: 0;
+    padding: 14px 14px 8px;
+    overflow-y: auto;
+  }
+  h2 {
+    margin: 0 0 10px;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+  }
+  section {
+    margin-bottom: 14px;
+  }
+  .head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 4px;
+  }
+  h3 {
+    margin: 0;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text);
+  }
+  .all {
+    padding: 2px 10px;
+    border: 1px solid var(--border-strong);
+    border-radius: 6px;
+    background: transparent;
+    color: var(--accent);
+    font: inherit;
+    font-size: 12px;
+    cursor: pointer;
+  }
+  .all:hover:not(:disabled) {
+    background: var(--hover);
+  }
+  .all:disabled {
+    opacity: 0.4;
+    cursor: default;
+  }
+  .hint {
+    margin: 0;
+    font-size: 12px;
+    color: var(--text-faint);
+  }
+  .bulk {
+    display: flex;
+    gap: 6px;
+    margin-bottom: 4px;
+  }
+  .bulk button {
+    padding: 2px 8px;
+    border: 1px solid var(--border-strong);
+    border-radius: 6px;
+    background: transparent;
+    color: var(--accent);
+    font: inherit;
+    font-size: 11.5px;
+    cursor: pointer;
+  }
+  .bulk button.danger {
+    color: var(--diff-del-fg);
+  }
+  .bulk button:hover {
+    background: var(--hover);
+  }
+  .mini {
+    display: grid;
+    place-items: center;
+    width: 22px;
+    height: 22px;
+    padding: 0;
+    border: none;
+    border-radius: 4px;
+    background: transparent;
+    color: var(--text-muted);
+    cursor: pointer;
+  }
+  .mini:hover {
+    background: var(--hover);
+    color: var(--accent);
+  }
+  .mini.danger:hover {
+    color: var(--diff-del-fg);
+  }
+  .mini svg {
+    width: 14px;
+    height: 14px;
+  }
+  .conflicts .note {
+    margin: 0 0 4px;
+    font-size: 12px;
+    color: var(--status-modified);
+  }
+  .conflicts ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .conflicts li {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    min-height: 24px;
+    padding: 2px 6px;
+    font-size: 12.5px;
+  }
+  .cbadge {
+    flex-shrink: 0;
+    display: inline-grid;
+    place-items: center;
+    width: 18px;
+    height: 18px;
+    border-radius: 4px;
+    background: var(--status-deleted);
+    color: var(--bg);
+    font-size: 11px;
+    font-weight: 700;
+  }
+  .cpath {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+</style>

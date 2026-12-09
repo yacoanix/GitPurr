@@ -32,6 +32,10 @@ export class RepoGraph {
   selectedIndex = $state<number | null>(null);
   selectedCommit = $state.raw<CommitRow | null>(null);
   reveal = $state.raw<RevealRequest | null>(null);
+  /** The synthetic WIP row (working tree changes) is selected instead of a commit. */
+  wipSelected = $state(false);
+  /** Row index of the HEAD commit, `null` when unknown or unborn. */
+  headIndex = $state<number | null>(null);
   /** Last scroll offset, restored when the tab is shown again. */
   scrollTop = 0;
 
@@ -137,6 +141,24 @@ export class RepoGraph {
     await this.selectIndex(index);
   }
 
+  /** Selects the WIP row (commit index -1); the commit selection is cleared. */
+  selectWip(reveal = false): void {
+    this.clearSelection();
+    this.wipSelected = true;
+    if (reveal) this.reveal = { index: -1, center: false, nonce: ++this.revealNonce };
+  }
+
+  /** Looks up the row of the HEAD commit (anchor of the WIP node). */
+  async refreshHead(): Promise<void> {
+    const sha = this.meta?.headSha ?? null;
+    if (!sha) {
+      this.headIndex = null;
+      return;
+    }
+    const index = await findCommitRow(this.path, sha);
+    if (this.meta?.headSha === sha) this.headIndex = index ?? null;
+  }
+
   clearSelection(): void {
     this.selectedSha = null;
     this.selectedIndex = null;
@@ -150,6 +172,7 @@ export class RepoGraph {
     await this.fetchPage(Math.floor(clamped / PAGE_SIZE));
     const row = this.rowAt(clamped);
     if (!row) return;
+    this.wipSelected = false;
     this.selectedIndex = clamped;
     this.selectedSha = row.sha;
     this.selectedCommit = row;

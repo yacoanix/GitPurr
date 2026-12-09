@@ -1,10 +1,23 @@
 <script lang="ts">
   import { i18n, t } from "$lib/i18n";
   import type { DiffLine } from "$lib/api/diff";
+  import type { PatchAction } from "$lib/api/status";
+  import ConfirmDialog from "$lib/components/common/ConfirmDialog.svelte";
   import { getDetail } from "$lib/stores/detail.svelte";
   import { prefs, savePrefs, type DiffMode } from "$lib/stores/prefs.svelte";
+  import { getRepoStatus } from "$lib/stores/status.svelte";
   import { highlightLine, languageFor, MAX_HIGHLIGHT_LINES } from "./highlight";
   import { splitRows, unifiedRows } from "./rows";
+  import {
+    EMPTY_SELECTION,
+    buildLineIndex,
+    clickLine,
+    isLineSelected,
+    isSelectable,
+    reconcile,
+    selectedIndices,
+    type LineSelection,
+  } from "./selection";
   import StatusBadge from "./StatusBadge.svelte";
   import { splitPath } from "./tree";
 
@@ -17,9 +30,36 @@
   let { path }: { path: string } = $props();
 
   const store = $derived(getDetail(path));
-  const diff = $derived(store.diff);
-  const change = $derived(store.selectedFileChange);
+  const wstatus = $derived(getRepoStatus(path));
+  /** Showing the diff of a working tree file (stage / unstage / discard available). */
+  const working = $derived(wstatus.diffOpen);
+  const staged = $derived(wstatus.selection?.staged ?? false);
+  const diff = $derived(working ? wstatus.diff : store.diff);
+  const change = $derived(working ? wstatus.selectedChange : store.selectedFileChange);
+  const loading = $derived(working ? wstatus.diffLoading : store.diffLoading);
+  const errorText = $derived(working ? wstatus.diffError : store.diffError);
+  const fileKey = $derived(
+    working
+      ? `w\0${wstatus.selection?.staged}\0${wstatus.selection?.path}`
+      : `c\0${store.selectedFile}`,
+  );
+  const fileIndex = $derived(working ? wstatus.fileIndex : store.fileIndex);
+  const fileTotal = $derived(working ? wstatus.sideFiles.length : store.files.length);
   const mode = $derived(prefs.diffMode);
+
+  /** Hunks can be edited for plain added, modified and deleted text files. */
+  const editable = $derived(
+    working &&
+      !!diff &&
+      !diff.isBinary &&
+      !diff.truncated &&
+      (diff.status === "added" || diff.status === "modified" || diff.status === "deleted"),
+  );
+  const lineIndex = $derived(editable && diff ? buildLineIndex(diff.hunks) : new Map());
+  const hunkByHeader = $derived(new Map((diff?.hunks ?? []).map((h, i) => [h.header, i] as const)));
+
+  let lineSel = $state.raw<LineSelection>(EMPTY_SELECTION);
+  let pendingDiscard = $state.raw<{ hunk: number; lines?: number[] } | null>(null);
 
   const uRows = $derived(diff && mode === "unified" ? unifiedRows(diff.hunks) : []);
   const sRows = $derived(diff && mode === "split" ? splitRows(diff.hunks) : []);
@@ -57,12 +97,19 @@
     return out;
   }
 
+  // Back to the top (and no line selection) only when another file is shown, not on refreshes.
   $effect(() => {
-    void diff;
+    void fileKey;
+    lineSel = EMPTY_SELECTION;
     if (viewport) {
       viewport.scrollTop = 0;
       scrollTop = 0;
     }
+  });
+
+  $effect(() => {
+    const hunks = diff?.hunks ?? [];
+    lineSel = reconcile(lineSel, hunks);
   });
 
   function setMode(next: DiffMode): void {
@@ -70,22 +117,70 @@
     savePrefs();
   }
 
+  function close(): void {
+    if (working) wstatus.closeDiff();
+    else store.closeDiff();
+  }
+
+  function step(direction: -1 | 1): void {
+    void (working ? wstatus.stepFile(direction) : store.stepFile(direction));
+  }
+
   function onKeydown(event: KeyboardEvent): void {
+    if (pendingDiscard || event.defaultPrevented) return;
     if (event.key === "Escape") {
       event.preventDefault();
-      store.closeDiff();
+      close();
     } else if (event.altKey && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
       event.preventDefault();
-      void store.stepFile(event.key === "ArrowUp" ? -1 : 1);
+      step(event.key === "ArrowUp" ? -1 : 1);
     }
   }
 
-  const fileDiffPath = $derived(splitPath(diff?.path ?? store.selectedFile ?? ""));
-  const position = $derived(
-    t("diff.fileOf", { index: store.fileIndex + 1, total: store.files.length }),
+  function onGutter(line: DiffLine, event: MouseEvent): void {
+    if (!editable || !diff || !isSelectable(line)) return;
+    const ref = lineIndex.get(line);
+    if (!ref) return;
+    event.preventDefault();
+    lineSel = clickLine(lineSel, diff.hunks, ref.hunk, ref.line, event.shiftKey);
+  }
+
+  function lineSelected(line: DiffLine): boolean {
+    const ref = lineIndex.get(line);
+    return !!ref && isLineSelected(lineSel, ref.hunk, ref.line);
+  }
+
+  async function patch(hunk: number, action: PatchAction, lines?: number[]): Promise<void> {
+    if (!diff || !wstatus.selection) return;
+    const ok = await wstatus.applyPatch({
+      filePath: diff.path,
+      staged: wstatus.selection.staged,
+      hunkIndex: hunk,
+      hunkHeader: diff.hunks[hunk]?.header,
+      lineIndices: lines,
+      action,
+    });
+    if (ok) lineSel = EMPTY_SELECTION;
+  }
+
+  function discard(hunk: number, lines?: number[]): void {
+    pendingDiscard = { hunk, lines };
+  }
+
+  function confirmDiscard(): void {
+    const p = pendingDiscard;
+    pendingDiscard = null;
+    if (p) void patch(p.hunk, "discard", p.lines);
+  }
+
+  const selectedLines = $derived(selectedIndices(lineSel));
+
+  const fileDiffPath = $derived(
+    splitPath(diff?.path ?? (working ? wstatus.selection?.path : store.selectedFile) ?? ""),
   );
-  const canPrev = $derived(store.fileIndex > 0);
-  const canNext = $derived(store.fileIndex >= 0 && store.fileIndex < store.files.length - 1);
+  const position = $derived(t("diff.fileOf", { index: fileIndex + 1, total: fileTotal }));
+  const canPrev = $derived(fileIndex > 0);
+  const canNext = $derived(fileIndex >= 0 && fileIndex < fileTotal - 1);
   const numberFormat = $derived(new Intl.NumberFormat(i18n.locale));
 </script>
 
@@ -97,15 +192,35 @@
 {#snippet code(content: string)}{@html html(content)}{/snippet}
 <!-- eslint-enable svelte/no-at-html-tags -->
 
-{#snippet gutter(no: number | null)}
-  <span class="g">{no ?? ""}</span>
+{#snippet gutter(no: number | null, line: DiffLine)}
+  <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+  <span class="g" class:pick={editable && isSelectable(line)} onclick={(e) => onGutter(line, e)}>
+    {no ?? ""}
+  </span>
+{/snippet}
+
+{#snippet hunkRow(header: string)}
+  {@const hi = hunkByHeader.get(header) ?? -1}
+  <div class="row hunk">
+    <span class="htext">{header}</span>
+    {#if editable && hi >= 0}
+      <span class="hbtns">
+        {#if staged}
+          <button onclick={() => void patch(hi, "unstage")}>{t("diff.unstageHunk")}</button>
+        {:else}
+          <button onclick={() => void patch(hi, "stage")}>{t("diff.stageHunk")}</button>
+          <button class="danger" onclick={() => discard(hi)}>{t("diff.discardHunk")}</button>
+        {/if}
+      </span>
+    {/if}
+  </div>
 {/snippet}
 
 {#snippet cell(line: DiffLine | null, side: "old" | "new")}
   {#if line}
-    {@render gutter(side === "old" ? line.oldNo : line.newNo)}
+    {@render gutter(side === "old" ? line.oldNo : line.newNo, line)}
     <!-- prettier-ignore -->
-    <span class="c {line.kind}" class:fill={line.kind !== "context"}>{@render code(line.content)}</span>
+    <span class="c {line.kind}" class:fill={line.kind !== "context"} class:sel={lineSelected(line)}>{@render code(line.content)}</span>
   {:else}
     <span class="g"></span>
     <span class="c empty"></span>
@@ -114,12 +229,7 @@
 
 <section class="diff" aria-label={t("diff.title")}>
   <header>
-    <button
-      class="icon"
-      title={t("diff.close")}
-      aria-label={t("diff.close")}
-      onclick={() => store.closeDiff()}
-    >
+    <button class="icon" title={t("diff.close")} aria-label={t("diff.close")} onclick={close}>
       <svg viewBox="0 0 16 16" aria-hidden="true">
         <path
           d="M10 3L5 8l5 5"
@@ -149,7 +259,7 @@
       title={t("diff.prevFile")}
       aria-label={t("diff.prevFile")}
       disabled={!canPrev}
-      onclick={() => void store.stepFile(-1)}
+      onclick={() => step(-1)}
     >
       <svg viewBox="0 0 16 16" aria-hidden="true">
         <path
@@ -167,7 +277,7 @@
       title={t("diff.nextFile")}
       aria-label={t("diff.nextFile")}
       disabled={!canNext}
-      onclick={() => void store.stepFile(1)}
+      onclick={() => step(1)}
     >
       <svg viewBox="0 0 16 16" aria-hidden="true">
         <path
@@ -198,9 +308,9 @@
     </div>
   </header>
 
-  {#if store.diffError}
-    <div class="state error">{t("diff.error", { message: store.diffError })}</div>
-  {:else if store.diffLoading || !diff}
+  {#if errorText}
+    <div class="state error">{t("diff.error", { message: errorText })}</div>
+  {:else if loading || !diff}
     <div class="state" aria-busy="true">{t("diff.loading")}</div>
   {:else if diff.isBinary}
     <div class="state">{t("diff.binary")}</div>
@@ -218,11 +328,11 @@
         {#if mode === "unified"}
           {#each uSlice as row, i (start + i)}
             {#if row.kind === "hunk"}
-              <div class="row hunk">{row.header}</div>
+              {@render hunkRow(row.header)}
             {:else}
-              <div class="row u {row.line.kind}">
-                <span class="g">{row.line.oldNo ?? ""}</span>
-                <span class="g">{row.line.newNo ?? ""}</span>
+              <div class="row u {row.line.kind}" class:sel={lineSelected(row.line)}>
+                {@render gutter(row.line.oldNo, row.line)}
+                {@render gutter(row.line.newNo, row.line)}
                 <!-- prettier-ignore -->
                 <span class="m">{row.line.kind === "add" ? "+" : row.line.kind === "del" ? "-" : ""}</span>
                 <!-- prettier-ignore -->
@@ -233,7 +343,7 @@
         {:else}
           {#each sSlice as row, i (start + i)}
             {#if row.kind === "hunk"}
-              <div class="row hunk">{row.header}</div>
+              {@render hunkRow(row.header)}
             {:else if row.kind === "meta"}
               <div class="row meta"><span class="c">{row.line.content}</span></div>
             {:else}
@@ -253,7 +363,38 @@
       </div>
     {/if}
   {/if}
+
+  {#if editable && lineSel.hunk !== null && selectedLines.length > 0}
+    <div class="floating" role="toolbar" aria-label={t("diff.lineActions")}>
+      <span class="fcount">{t("diff.linesSelected", { count: selectedLines.length })}</span>
+      {#if staged}
+        <button onclick={() => void patch(lineSel.hunk ?? 0, "unstage", selectedLines)}>
+          {t("diff.unstageLines")}
+        </button>
+      {:else}
+        <button onclick={() => void patch(lineSel.hunk ?? 0, "stage", selectedLines)}>
+          {t("diff.stageLines")}
+        </button>
+        <button class="danger" onclick={() => discard(lineSel.hunk ?? 0, selectedLines)}>
+          {t("diff.discardLines")}
+        </button>
+      {/if}
+      <button class="ghost" onclick={() => (lineSel = EMPTY_SELECTION)}>
+        {t("diff.clearLines")}
+      </button>
+    </div>
+  {/if}
 </section>
+
+<ConfirmDialog
+  open={pendingDiscard !== null}
+  title={t("discard.title")}
+  message={pendingDiscard?.lines ? t("diff.discardLines.message") : t("diff.discardHunk.message")}
+  confirmLabel={t("staging.discard")}
+  danger
+  onconfirm={confirmDiscard}
+  oncancel={() => (pendingDiscard = null)}
+/>
 
 <style>
   .diff {
@@ -404,7 +545,9 @@
     font-style: italic;
   }
   .row.hunk {
-    display: block;
+    display: flex;
+    align-items: center;
+    gap: 12px;
     padding: 0 12px;
     background: var(--surface-2);
     color: var(--text-faint);
@@ -427,6 +570,73 @@
   }
   .half.right {
     border-left: 1px solid var(--border);
+  }
+  .g.pick {
+    cursor: pointer;
+  }
+  .g.pick:hover {
+    background: var(--hover);
+    color: var(--accent);
+  }
+  .row.sel,
+  .c.sel {
+    box-shadow: inset 3px 0 0 var(--accent);
+    background-image: linear-gradient(
+      color-mix(in srgb, var(--accent) 22%, transparent),
+      color-mix(in srgb, var(--accent) 22%, transparent)
+    );
+  }
+  .hbtns {
+    display: inline-flex;
+    gap: 6px;
+  }
+  .hbtns button,
+  .floating button {
+    padding: 0 8px;
+    border: 1px solid var(--border-strong);
+    border-radius: 4px;
+    background: var(--surface-3);
+    color: var(--accent);
+    font: inherit;
+    font-family: Inter, system-ui, sans-serif;
+    font-size: 11px;
+    line-height: 16px;
+    cursor: pointer;
+  }
+  .hbtns button:hover,
+  .floating button:hover {
+    background: var(--hover);
+  }
+  .hbtns button.danger,
+  .floating button.danger {
+    color: var(--diff-del-fg);
+  }
+  .floating {
+    position: absolute;
+    left: 50%;
+    bottom: 18px;
+    transform: translateX(-50%);
+    z-index: 6;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 10px;
+    border: 1px solid var(--border-strong);
+    border-radius: 8px;
+    background: var(--surface-2);
+    box-shadow: var(--shadow);
+    font-size: 12px;
+  }
+  .floating button {
+    padding: 3px 10px;
+    line-height: 1.2;
+    font-size: 12px;
+  }
+  .floating button.ghost {
+    color: var(--text-muted);
+  }
+  .fcount {
+    color: var(--text-muted);
   }
   .g {
     padding-right: 8px;

@@ -3,7 +3,9 @@
   import GraphView from "$lib/components/graph/GraphView.svelte";
   import DiffView from "$lib/components/diff/DiffView.svelte";
   import { getDetail, pruneDetails } from "$lib/stores/detail.svelte";
-  import { pruneGraphs } from "$lib/stores/graph.svelte";
+  import { getGraph, pruneGraphs } from "$lib/stores/graph.svelte";
+  import { pruneCommits } from "$lib/stores/commit.svelte";
+  import { getRepoStatus, pruneStatuses } from "$lib/stores/status.svelte";
   import { pruneSearches } from "$lib/stores/search.svelte";
   import { activeTab, repos } from "$lib/stores/repos.svelte";
 
@@ -14,6 +16,17 @@
     pruneGraphs(open);
     pruneDetails(open);
     pruneSearches(open);
+    pruneStatuses(open);
+    pruneCommits(open);
+  });
+
+  const diffOpen = $derived(
+    tab ? getDetail(tab.id).diffOpen || getRepoStatus(tab.id).diffOpen : false,
+  );
+
+  // The working diff only makes sense while the WIP row is selected.
+  $effect(() => {
+    if (tab && !getGraph(tab.id).wipSelected) getRepoStatus(tab.id).closeDiff();
   });
 </script>
 
@@ -23,10 +36,10 @@
   {:else}
     {#key tab.id}
       <div class="stack">
-        <div class="layer" class:hidden={getDetail(tab.id).diffOpen}>
+        <div class="layer" class:hidden={diffOpen}>
           <GraphView path={tab.id} />
         </div>
-        {#if getDetail(tab.id).diffOpen}
+        {#if diffOpen}
           <DiffView path={tab.id} />
         {/if}
       </div>

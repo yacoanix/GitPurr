@@ -12,12 +12,14 @@
   import Toast from "$lib/components/common/Toast.svelte";
   import DropOverlay from "$lib/components/common/DropOverlay.svelte";
   import { dismissError, repos, restoreTabs } from "$lib/stores/repos.svelte";
+  import { initRepoEvents } from "$lib/stores/watch";
   import StatusBar from "$lib/components/layout/StatusBar.svelte";
 
   onMount(() => {
     initTheme();
     setLocale(i18n.locale);
     void restoreTabs();
+    return initRepoEvents();
   });
 </script>
 
