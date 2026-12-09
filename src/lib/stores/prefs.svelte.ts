@@ -50,6 +50,8 @@ export interface Prefs {
   diffFont: string;
   openLastTabs: boolean;
   confirmDestructive: boolean;
+  /** Look for a new version shortly after startup. */
+  autoCheckUpdates: boolean;
   sidebarWidth: number;
   sidebarCollapsed: boolean;
   detailCollapsed: boolean;
@@ -87,6 +89,7 @@ export function parsePrefs(raw: string | null | undefined, legacyTheme?: string 
     diffFont: "default",
     openLastTabs: true,
     confirmDestructive: true,
+    autoCheckUpdates: true,
     sidebarWidth: SIDEBAR_DEFAULT_WIDTH,
     sidebarCollapsed: false,
     detailCollapsed: false,
@@ -119,6 +122,7 @@ export function parsePrefs(raw: string | null | undefined, legacyTheme?: string 
       if (typeof s.confirmDestructive === "boolean") {
         prefs.confirmDestructive = s.confirmDestructive;
       }
+      if (typeof s.autoCheckUpdates === "boolean") prefs.autoCheckUpdates = s.autoCheckUpdates;
       if (typeof s.sidebarWidth === "number" && Number.isFinite(s.sidebarWidth)) {
         prefs.sidebarWidth = clampSidebarWidth(s.sidebarWidth);
       }

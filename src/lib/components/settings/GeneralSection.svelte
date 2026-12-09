@@ -8,6 +8,7 @@
     type PullPref,
   } from "$lib/stores/prefs.svelte";
   import {
+    setAutoCheckUpdates,
     setAutoFetch,
     setConfirmDestructive,
     setLanguage,
@@ -63,5 +64,13 @@
     type="checkbox"
     checked={prefs.confirmDestructive}
     onchange={(e) => setConfirmDestructive(e.currentTarget.checked)}
+  />
+</SettingsRow>
+
+<SettingsRow label={t("settings.autoCheckUpdates")} hint={t("settings.autoCheckUpdates.hint")}>
+  <input
+    type="checkbox"
+    checked={prefs.autoCheckUpdates}
+    onchange={(e) => setAutoCheckUpdates(e.currentTarget.checked)}
   />
 </SettingsRow>

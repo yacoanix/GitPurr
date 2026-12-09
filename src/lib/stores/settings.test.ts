@@ -13,6 +13,7 @@ import {
   closeSettings,
   openSettings,
   setAutoFetch,
+  setAutoCheckUpdates,
   setConfirmDestructive,
   setDateFormat,
   setDiffFont,
@@ -89,8 +90,10 @@ describe("settings", () => {
   it("persists the general toggles", () => {
     setOpenLastTabs(false);
     setConfirmDestructive(false);
+    setAutoCheckUpdates(false);
     expect(stored().openLastTabs).toBe(false);
     expect(stored().confirmDestructive).toBe(false);
+    expect(stored().autoCheckUpdates).toBe(false);
   });
 
   it("clamps and applies the UI font size", () => {
