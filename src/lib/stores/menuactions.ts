@@ -1,3 +1,7 @@
+import { openExternal, openInTerminal, revealInExplorer } from "$lib/api/system";
+import { commitWebLink, preferredRemoteUrl, repoWebLink } from "$lib/components/graph/remoteurl";
+import { prefs } from "$lib/stores/prefs.svelte";
+import { errorMessage } from "$lib/api/repo";
 import { validateBranchName, validateTagName } from "$lib/api/ops";
 import type { ValueValidator } from "$lib/components/common/validation";
 import { dropMenu, type DragSource } from "$lib/components/graph/dnd";
@@ -6,7 +10,7 @@ import { t } from "$lib/i18n";
 import { askConfirm, askPrompt } from "$lib/stores/dialogs.svelte";
 import { openMenu, openMenuAt } from "$lib/stores/menu.svelte";
 import { fetchAll, pullCurrent, pullRemoteBranch, pushBranch } from "$lib/stores/network.svelte";
-import { getRepoOps, notify } from "$lib/stores/ops.svelte";
+import { getRepoOps, notify, warn } from "$lib/stores/ops.svelte";
 import { repos } from "$lib/stores/repos.svelte";
 
 function tab(path: string) {
@@ -18,7 +22,29 @@ export function menuContext(path: string): MenuContext {
   return {
     current: tab(path)?.info.head ?? null,
     locked: getRepoOps(path).locked,
+    webHost: repoWebHost(path),
   };
+}
+
+function originUrl(path: string): string | null {
+  return preferredRemoteUrl(tab(path)?.remotes ?? []);
+}
+
+/** Known hosting service of the repository's remote, for the "Open on ..." entry. */
+function repoWebHost(path: string) {
+  const url = originUrl(path);
+  return url ? (repoWebLink(url)?.host ?? null) : null;
+}
+
+/** Context menu entries of a repository tab or the sidebar header. */
+export async function runRepoAction(path: string, id: string): Promise<void> {
+  try {
+    if (id === "reveal") await revealInExplorer(path);
+    else if (id === "terminal") await openInTerminal(path);
+    else if (id === "copy-path") await copy(path);
+  } catch (e) {
+    warn(errorMessage(e));
+  }
 }
 
 /** Validates a branch name with git; `allowed` may already exist (renaming to itself). */
@@ -340,17 +366,32 @@ async function commitAction(
       await ops.reset(target.sha, "mixed");
       return;
     case "reset-hard": {
-      const ok = await askConfirm({
-        title: t("confirm.resetHard.title"),
-        message: t("confirm.resetHard.message", { sha: target.sha.slice(0, 7) }),
-        confirmLabel: t("confirm.resetHard.confirm"),
-        danger: true,
-      });
+      const ok =
+        !prefs.confirmDestructive ||
+        (await askConfirm({
+          title: t("confirm.resetHard.title"),
+          message: t("confirm.resetHard.message", { sha: target.sha.slice(0, 7) }),
+          confirmLabel: t("confirm.resetHard.confirm"),
+          danger: true,
+        }));
       if (ok) await ops.reset(target.sha, "hard");
       return;
     }
     case "copy-sha":
       return copy(target.sha);
+    case "copy-short-sha":
+      return copy(target.sha.slice(0, 7));
+    case "open-web": {
+      const url = originUrl(path);
+      const link = url ? commitWebLink(url, target.sha) : null;
+      if (!link) return;
+      try {
+        await openExternal(link.url);
+      } catch (e) {
+        warn(errorMessage(e));
+      }
+      return;
+    }
     case "copy-message":
       return copy(target.summary);
   }

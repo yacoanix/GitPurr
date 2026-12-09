@@ -1,5 +1,13 @@
 import type { MenuItem } from "$lib/components/common/menu";
 import { t } from "$lib/i18n";
+import { shortcutHint } from "$lib/stores/shortcuts";
+import type { WebHost } from "./remoteurl";
+
+const HOST_LABELS: Record<WebHost, string> = {
+  github: "GitHub",
+  gitlab: "GitLab",
+  bitbucket: "Bitbucket",
+};
 
 /** What was right-clicked. */
 export type MenuTarget =
@@ -22,12 +30,18 @@ export interface MenuContext {
   current: string | null;
   /** An operation is running or waiting to be finished: history-changing items are disabled. */
   locked: boolean;
+  /** Known hosting service of the remote, to offer "Open on ...". */
+  webHost?: WebHost | null;
 }
 
 function commitMenu(target: Extract<MenuTarget, { type: "commit" }>, ctx: MenuContext): MenuItem[] {
   const copy: MenuItem[] = [
     { id: "copy-sha", label: t("menu.copySha"), separator: !target.isStash },
+    { id: "copy-short-sha", label: t("menu.copyShortSha") },
     { id: "copy-message", label: t("menu.copyMessage") },
+    ...(ctx.webHost && !target.isStash
+      ? [{ id: "open-web", label: t("menu.openOn", { host: HOST_LABELS[ctx.webHost] }) }]
+      : []),
   ];
   if (target.isStash) return copy.map((item) => ({ ...item, separator: false }));
   const off = ctx.locked;
@@ -78,11 +92,19 @@ function localMenu(target: Extract<MenuTarget, { type: "local" }>, ctx: MenuCont
     {
       id: "push",
       label: t("menu.pushBranch", { name: target.name }),
+      hint: shortcutHint("push"),
       disabled: off,
       separator: true,
     },
     ...(target.isCurrent
-      ? [{ id: "pull", label: t("menu.pullBranch", { name: target.name }), disabled: off }]
+      ? [
+          {
+            id: "pull",
+            label: t("menu.pullBranch", { name: target.name }),
+            hint: shortcutHint("pull"),
+            disabled: off,
+          },
+        ]
       : []),
     { id: "create-branch", label: t("menu.createBranchFrom"), disabled: off, separator: true },
     { id: "rename", label: t("menu.rename"), disabled: off },

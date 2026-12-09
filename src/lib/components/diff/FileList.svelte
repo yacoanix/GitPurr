@@ -218,7 +218,7 @@
     background: transparent;
     color: var(--text);
     font: inherit;
-    font-size: 12.5px;
+    font-size: calc(12.5px * var(--ui-scale, 1));
     text-align: left;
     cursor: pointer;
   }
@@ -271,7 +271,7 @@
     display: inline-flex;
     gap: 5px;
     font-family: "JetBrains Mono", "Cascadia Code", Consolas, "Ubuntu Mono", monospace;
-    font-size: 11px;
+    font-size: calc(11px * var(--ui-scale, 1));
   }
   .plus {
     color: var(--diff-add-fg);

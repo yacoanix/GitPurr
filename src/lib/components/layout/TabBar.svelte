@@ -1,6 +1,74 @@
 <script lang="ts">
   import { t } from "$lib/i18n";
-  import { activate, closeTab, repos, showWelcome } from "$lib/stores/repos.svelte";
+  import {
+    activate,
+    closeOthers,
+    closeTab,
+    closeToRight,
+    moveTab,
+    repos,
+    showWelcome,
+  } from "$lib/stores/repos.svelte";
+  import { openMenuAt } from "$lib/stores/menu.svelte";
+  import { runRepoAction } from "$lib/stores/menuactions";
+  import { withHint } from "$lib/stores/shortcuts";
+  import { dropIndex, tabMenu } from "./tabs";
+
+  const DRAG_THRESHOLD = 5;
+
+  let bar = $state<HTMLDivElement>();
+  let draggingId = $state<string | null>(null);
+  let swallowClick = false;
+
+  function onContext(event: MouseEvent, id: string): void {
+    const ids = repos.tabs.map((tab) => tab.id);
+    openMenuAt(event, tabMenu(ids, id), (action) => {
+      if (action === "close") closeTab(id);
+      else if (action === "close-others") closeOthers(id);
+      else if (action === "close-right") closeToRight(id);
+      else void runRepoAction(id, action);
+    });
+  }
+
+  /** Starts a potential drag; the tab only follows the pointer after a small movement. */
+  function onPointerDown(event: PointerEvent, id: string): void {
+    if (event.button !== 0 || (event.target as HTMLElement).closest(".close")) return;
+    const startX = event.clientX;
+    let active = false;
+
+    const move = (e: PointerEvent) => {
+      if (!active && Math.abs(e.clientX - startX) < DRAG_THRESHOLD) return;
+      active = true;
+      draggingId = id;
+      const tabs = [...(bar?.querySelectorAll<HTMLElement>("[data-tab]") ?? [])];
+      const others = tabs
+        .filter((el) => el.dataset.tab !== id)
+        .map((el) => {
+          const r = el.getBoundingClientRect();
+          return r.left + r.width / 2;
+        });
+      const target = dropIndex(others, e.clientX);
+      if (repos.tabs.findIndex((tab) => tab.id === id) !== target) moveTab(id, target);
+    };
+    const up = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", up);
+      if (active) swallowClick = true;
+      draggingId = null;
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", up);
+  }
+
+  function onActivate(id: string): void {
+    if (swallowClick) {
+      swallowClick = false;
+      return;
+    }
+    activate(id);
+  }
 
   function onAuxClick(event: MouseEvent, id: string) {
     if (event.button === 1) {
@@ -10,16 +78,25 @@
   }
 </script>
 
-<div class="tabbar" role="tablist">
+<div class="tabbar" role="tablist" bind:this={bar}>
   {#each repos.tabs as tab (tab.id)}
     {@const active = tab.id === repos.activeId && !repos.welcomeOpen}
-    <div class="tab" class:active role="presentation" onauxclick={(e) => onAuxClick(e, tab.id)}>
+    <div
+      class="tab"
+      class:active
+      class:dragging={draggingId === tab.id}
+      role="presentation"
+      data-tab={tab.id}
+      onauxclick={(e) => onAuxClick(e, tab.id)}
+      onpointerdown={(e) => onPointerDown(e, tab.id)}
+      oncontextmenu={(e) => onContext(e, tab.id)}
+    >
       <button
         class="label"
         role="tab"
         aria-selected={active}
         title={tab.info.path}
-        onclick={() => activate(tab.id)}
+        onclick={() => onActivate(tab.id)}
       >
         {tab.info.name}
       </button>
@@ -37,7 +114,7 @@
     class="add"
     class:active={repos.welcomeOpen}
     onclick={showWelcome}
-    title={t("tabs.new")}
+    title={withHint(t("tabs.new"), "newTab")}
     aria-label={t("tabs.new")}
   >
     +
@@ -56,6 +133,7 @@
     border-bottom: 1px solid var(--border);
   }
   .tab {
+    user-select: none;
     position: relative;
     display: flex;
     align-items: center;
@@ -67,6 +145,13 @@
     transition:
       background 0.15s ease,
       color 0.15s ease;
+  }
+  .tab.dragging {
+    background: var(--surface-3);
+    color: var(--text);
+    box-shadow: var(--shadow);
+    z-index: 1;
+    cursor: grabbing;
   }
   .tab:hover {
     background: var(--hover);
@@ -86,7 +171,7 @@
     background: transparent;
     color: inherit;
     font: inherit;
-    font-size: 13px;
+    font-size: calc(13px * var(--ui-scale, 1));
     text-align: left;
     white-space: nowrap;
     overflow: hidden;
@@ -110,7 +195,7 @@
     height: 20px;
     margin-right: 6px;
     border-radius: 4px;
-    font-size: 15px;
+    font-size: calc(15px * var(--ui-scale, 1));
     line-height: 1;
     opacity: 0.5;
   }
@@ -127,7 +212,7 @@
     height: 28px;
     margin-bottom: 1px;
     border-radius: 6px;
-    font-size: 18px;
+    font-size: calc(18px * var(--ui-scale, 1));
     line-height: 1;
   }
   .add:hover,

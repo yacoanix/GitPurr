@@ -1,10 +1,11 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { open } from "@tauri-apps/plugin-dialog";
   import logo from "$lib/assets/logo.svg";
   import { t } from "$lib/i18n";
   import { getRecentRepos, removeRecentRepo, type RecentRepo } from "$lib/api/repo";
   import { openRepo } from "$lib/stores/repos.svelte";
+  import { pickAndOpenRepo } from "$lib/stores/appactions";
+  import { withHint } from "$lib/stores/shortcuts";
 
   let recents = $state<RecentRepo[]>([]);
 
@@ -18,10 +19,7 @@
 
   onMount(loadRecents);
 
-  async function pickFolder() {
-    const selected = await open({ directory: true, multiple: false });
-    if (typeof selected === "string") await openRepo(selected);
-  }
+  const pickFolder = pickAndOpenRepo;
 
   async function remove(event: Event, path: string) {
     event.stopPropagation();
@@ -39,7 +37,9 @@
     <img src={logo} alt="" width="72" height="72" />
     <h1>{t("main.empty.title")}</h1>
     <p>{t("main.empty.hint")}</p>
-    <button class="primary" onclick={pickFolder}>{t("welcome.open")}</button>
+    <button class="primary" onclick={pickFolder} title={withHint(t("welcome.open"), "openRepo")}>
+      {t("welcome.open")}
+    </button>
     <span class="drag">{t("welcome.dragHint")}</span>
   </div>
 
@@ -94,7 +94,7 @@
   }
   h1 {
     margin: 0 0 6px;
-    font-size: 22px;
+    font-size: calc(22px * var(--ui-scale, 1));
     font-weight: 600;
   }
   .hero p {
@@ -123,7 +123,7 @@
   }
   .drag {
     margin-top: 10px;
-    font-size: 12px;
+    font-size: calc(12px * var(--ui-scale, 1));
     color: var(--text-faint);
   }
   .recent {
@@ -132,7 +132,7 @@
   }
   h2 {
     margin: 0 0 8px;
-    font-size: 11px;
+    font-size: calc(11px * var(--ui-scale, 1));
     font-weight: 600;
     letter-spacing: 0.08em;
     text-transform: uppercase;
@@ -140,7 +140,7 @@
   }
   .none {
     margin: 0;
-    font-size: 13px;
+    font-size: calc(13px * var(--ui-scale, 1));
     color: var(--text-faint);
   }
   ul {
@@ -177,10 +177,10 @@
   }
   .name {
     font-weight: 600;
-    font-size: 13px;
+    font-size: calc(13px * var(--ui-scale, 1));
   }
   .path {
-    font-size: 11px;
+    font-size: calc(11px * var(--ui-scale, 1));
     color: var(--text-faint);
     overflow: hidden;
     text-overflow: ellipsis;
@@ -197,7 +197,7 @@
     border-radius: 4px;
     background: transparent;
     color: var(--text-muted);
-    font-size: 16px;
+    font-size: calc(16px * var(--ui-scale, 1));
     line-height: 1;
     cursor: pointer;
     opacity: 0;

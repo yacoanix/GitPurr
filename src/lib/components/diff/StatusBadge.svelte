@@ -24,7 +24,7 @@
     width: 18px;
     height: 18px;
     border-radius: 4px;
-    font-size: 11px;
+    font-size: calc(11px * var(--ui-scale, 1));
     font-weight: 700;
     color: var(--bg);
   }

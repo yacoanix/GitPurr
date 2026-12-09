@@ -133,7 +133,7 @@
     background: var(--bg);
     color: var(--text);
     font: inherit;
-    font-size: 13px;
+    font-size: calc(13px * var(--ui-scale, 1));
   }
   .summary {
     padding-right: 42px;
@@ -154,7 +154,7 @@
     top: 50%;
     right: 10px;
     transform: translateY(-50%);
-    font-size: 11px;
+    font-size: calc(11px * var(--ui-scale, 1));
     font-variant-numeric: tabular-nums;
     color: var(--text-faint);
     pointer-events: none;
@@ -167,7 +167,7 @@
     display: flex;
     align-items: center;
     gap: 6px;
-    font-size: 12.5px;
+    font-size: calc(12.5px * var(--ui-scale, 1));
     color: var(--text-muted);
     cursor: pointer;
   }
@@ -176,7 +176,7 @@
   }
   .author {
     margin: 0;
-    font-size: 12px;
+    font-size: calc(12px * var(--ui-scale, 1));
     color: var(--text-faint);
     overflow-wrap: anywhere;
   }
@@ -188,7 +188,7 @@
     border: 1px solid var(--status-deleted);
     border-radius: 6px;
     background: var(--diff-del-bg);
-    font-size: 12px;
+    font-size: calc(12px * var(--ui-scale, 1));
   }
   .error-head {
     display: flex;
@@ -201,7 +201,7 @@
     max-height: 160px;
     overflow: auto;
     font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
-    font-size: 11.5px;
+    font-size: calc(11.5px * var(--ui-scale, 1));
     white-space: pre-wrap;
     overflow-wrap: anywhere;
     user-select: text;
@@ -213,7 +213,7 @@
     border-radius: 4px;
     background: transparent;
     color: inherit;
-    font-size: 16px;
+    font-size: calc(16px * var(--ui-scale, 1));
     line-height: 1;
     cursor: pointer;
   }
@@ -227,7 +227,7 @@
     background: var(--accent);
     color: var(--accent-contrast);
     font: inherit;
-    font-size: 13px;
+    font-size: calc(13px * var(--ui-scale, 1));
     font-weight: 600;
     cursor: pointer;
   }

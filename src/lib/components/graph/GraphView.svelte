@@ -9,18 +9,28 @@
   import { ensureStatus, getRepoStatus } from "$lib/stores/status.svelte";
   import { ensureOps } from "$lib/stores/ops.svelte";
   import {
+    clampGraphWidth,
     clampWidth,
+    fitColumns,
+    lanesOverflow,
+    loadGraphWidth,
     loadWidths,
+    resolveGraphWidth,
+    saveGraphWidth,
     saveWidths,
     type ColumnWidths,
     type ResizableColumn,
   } from "./columns";
-  import { OVERSCAN, ROW_HEIGHT } from "./constants";
-  import { drawGraph, graphWidth, readPalette, type Palette } from "./draw";
+  import { MESSAGE_MIN } from "./columns";
+  import { OVERSCAN } from "./constants";
+  import { rowMetrics } from "./rowheight.svelte";
+  import { prefs } from "$lib/stores/prefs.svelte";
+  import { drawGraph, readPalette, type Palette } from "./draw";
   import GraphRow from "./GraphRow.svelte";
   import WipRow from "./WipRow.svelte";
   import { displayTotal, navigate, toCommitIndex, toDisplayIndex } from "./wip";
   import SearchBar from "./SearchBar.svelte";
+  import EmptyState from "$lib/components/common/EmptyState.svelte";
 
   let { path }: { path: string } = $props();
 
@@ -32,11 +42,19 @@
   const hasWip = $derived(wipStatus.hasChanges);
   const draft = $derived(getRepoCommit(path));
   const rowsTotal = $derived(displayTotal(total, hasWip));
-  const gWidth = $derived(graphWidth(graph.meta?.maxColumns ?? 1));
+  const maxColumns = $derived(graph.meta?.maxColumns ?? 1);
 
   let widths = $state<ColumnWidths>(loadWidths(globalThis.localStorage));
+  /** Graph width chosen by dragging; `null` follows the lane count of the repository. */
+  let graphChoice = $state<number | null>(loadGraphWidth(globalThis.localStorage));
+  let viewportWidth = $state(0);
+  const fit = $derived(
+    fitColumns(widths, resolveGraphWidth(maxColumns, graphChoice), viewportWidth, prefs.showSha),
+  );
+  const gWidth = $derived(fit.graph);
+  const fadeEdge = $derived(lanesOverflow(maxColumns, gWidth));
   const gridColumns = $derived(
-    `${widths.ref}px ${gWidth}px minmax(160px, 1fr) ${widths.author}px ${widths.date}px ${widths.sha}px`,
+    `${fit.ref}px ${fit.graph}px minmax(${MESSAGE_MIN}px, 1fr) ${fit.author}px ${fit.date}px ${fit.sha}px`,
   );
 
   let viewport = $state<HTMLDivElement>();
@@ -56,10 +74,10 @@
   function updateRange(): void {
     if (!viewport) return;
     const top = viewport.scrollTop;
-    const start = Math.max(0, Math.floor(top / ROW_HEIGHT) - OVERSCAN);
+    const start = Math.max(0, Math.floor(top / rowMetrics.height) - OVERSCAN);
     const end = Math.min(
       rowsTotal,
-      Math.ceil((top + viewport.clientHeight) / ROW_HEIGHT) + OVERSCAN,
+      Math.ceil((top + viewport.clientHeight) / rowMetrics.height) + OVERSCAN,
     );
     if (start !== rangeStart) rangeStart = start;
     if (end !== rangeEnd) rangeEnd = end;
@@ -101,6 +119,8 @@
       dpr,
       palette,
       selectedIndex: graph.selectedIndex,
+      rowHeight: rowMetrics.height,
+      avatars: prefs.showAvatars,
       wip: hasWip ? { selected: graph.wipSelected, headIndex: graph.headIndex } : null,
     });
   }
@@ -113,13 +133,15 @@
     void graph.headIndex;
     void hasWip;
     void gWidth;
+    void rowMetrics.height;
+    void prefs.showAvatars;
     void viewportHeight;
     void total;
     scheduleDraw();
   });
 
   $effect(() => {
-    void theme.current;
+    void theme.version;
     palette = null;
     scheduleDraw();
   });
@@ -161,19 +183,21 @@
     if (!req || req.nonce === handledReveal || !viewport) return;
     handledReveal = req.nonce;
     const h = viewport.clientHeight;
-    const top = toDisplayIndex(req.index, hasWip) * ROW_HEIGHT;
+    const top = toDisplayIndex(req.index, hasWip) * rowMetrics.height;
     if (req.center) {
-      viewport.scrollTop = top - (h - ROW_HEIGHT) / 2;
+      viewport.scrollTop = top - (h - rowMetrics.height) / 2;
     } else if (top < viewport.scrollTop) {
       viewport.scrollTop = top;
-    } else if (top + ROW_HEIGHT > viewport.scrollTop + h) {
-      viewport.scrollTop = top + ROW_HEIGHT - h;
+    } else if (top + rowMetrics.height > viewport.scrollTop + h) {
+      viewport.scrollTop = top + rowMetrics.height - h;
     }
   });
 
   onMount(() => {
     const observer = new ResizeObserver(() => {
-      if (viewport) viewportHeight = viewport.clientHeight;
+      if (!viewport) return;
+      viewportHeight = viewport.clientHeight;
+      viewportWidth = viewport.clientWidth;
     });
     if (viewport) observer.observe(viewport);
     const timer = setInterval(() => (now = Date.now()), 60_000);
@@ -206,7 +230,7 @@
       return;
     }
     if (rowsTotal === 0) return;
-    const page = Math.max(1, Math.floor((viewport?.clientHeight ?? 0) / ROW_HEIGHT) - 1);
+    const page = Math.max(1, Math.floor((viewport?.clientHeight ?? 0) / rowMetrics.height) - 1);
     const current = graph.wipSelected
       ? 0
       : graph.selectedIndex === null
@@ -230,19 +254,25 @@
     viewport?.focus({ preventScroll: true });
   }
 
-  function resizeStart(event: PointerEvent, column: ResizableColumn, dir: 1 | -1): void {
+  function resizeStart(event: PointerEvent, column: ResizableColumn | "graph", dir: 1 | -1): void {
     const target = event.currentTarget as HTMLElement;
     target.setPointerCapture(event.pointerId);
     const startX = event.clientX;
-    const startWidth = widths[column];
+    const startWidth = column === "graph" ? gWidth : widths[column];
     const move = (e: PointerEvent) => {
-      widths[column] = clampWidth(column, startWidth + dir * (e.clientX - startX));
+      const next = startWidth + dir * (e.clientX - startX);
+      if (column === "graph") graphChoice = clampGraphWidth(next);
+      else widths[column] = clampWidth(column, next);
     };
     const up = () => {
       target.removeEventListener("pointermove", move);
       target.removeEventListener("pointerup", up);
       target.removeEventListener("pointercancel", up);
-      saveWidths(globalThis.localStorage, widths);
+      if (column === "graph" && graphChoice !== null) {
+        saveGraphWidth(globalThis.localStorage, graphChoice);
+      } else {
+        saveWidths(globalThis.localStorage, widths);
+      }
     };
     target.addEventListener("pointermove", move);
     target.addEventListener("pointerup", up);
@@ -305,7 +335,11 @@
       <!-- svelte-ignore a11y_no_static_element_interactions -->
       <div class="grip right" onpointerdown={(e) => resizeStart(e, "ref", 1)}></div>
     </div>
-    <div class="h">{t("graph.col.graph")}</div>
+    <div class="h">
+      {t("graph.col.graph")}
+      <!-- svelte-ignore a11y_no_static_element_interactions -->
+      <div class="grip right" onpointerdown={(e) => resizeStart(e, "graph", 1)}></div>
+    </div>
     <div class="h">{t("graph.col.message")}</div>
     <div class="h">
       <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -317,11 +351,15 @@
       <div class="grip left" onpointerdown={(e) => resizeStart(e, "date", -1)}></div>
       {t("graph.col.date")}
     </div>
-    <div class="h">
-      <!-- svelte-ignore a11y_no_static_element_interactions -->
-      <div class="grip left" onpointerdown={(e) => resizeStart(e, "sha", -1)}></div>
-      {t("graph.col.sha")}
-    </div>
+    {#if prefs.showSha}
+      <div class="h">
+        <!-- svelte-ignore a11y_no_static_element_interactions -->
+        <div class="grip left" onpointerdown={(e) => resizeStart(e, "sha", -1)}></div>
+        {t("graph.col.sha")}
+      </div>
+    {:else}
+      <div class="h"></div>
+    {/if}
   </div>
 
   {#if graph.error && !graph.meta}
@@ -339,7 +377,9 @@
       {/each}
     </div>
   {:else if total === 0 && !hasWip}
-    <div class="state"><p>{t("graph.empty")}</p></div>
+    <div class="state">
+      <EmptyState kind="commits" title={t("graph.empty")} hint={t("graph.empty.hint")} />
+    </div>
   {/if}
 
   <div
@@ -352,14 +392,21 @@
     onscroll={onScroll}
     onkeydown={onKeydown}
   >
-    <div class="content" style:height="{rowsTotal * ROW_HEIGHT}px">
+    <div class="content" style:height="{rowsTotal * rowMetrics.height}px">
       <div class="sticky">
         <canvas
           bind:this={canvas}
-          style:left="{widths.ref}px"
+          style:left="{fit.ref}px"
           style:width="{gWidth}px"
           style:height="{viewportHeight}px"
         ></canvas>
+        {#if fadeEdge}
+          <div
+            class="fade"
+            style:left="{fit.ref + gWidth - 16}px"
+            style:height="{viewportHeight}px"
+          ></div>
+        {/if}
       </div>
       {#each indices as i (i)}
         {@const c = toCommitIndex(i, hasWip)}
@@ -377,7 +424,7 @@
             index={i}
             selected={!graph.wipSelected && graph.selectedIndex === c}
             match={search.matches.has(c)}
-            refWidth={widths.ref}
+            refWidth={fit.ref}
             {now}
             onselect={select}
           />
@@ -385,6 +432,12 @@
       {/each}
     </div>
   </div>
+
+  {#if search.open && search.query.trim() !== "" && search.results.length === 0 && !search.error}
+    <div class="no-results">
+      <EmptyState kind="search" title={t("search.none")} hint={t("search.none.hint")} />
+    </div>
+  {/if}
 
   {#if search.open}
     <SearchBar {path} />
@@ -441,7 +494,7 @@
     color: var(--accent);
   }
   .count {
-    font-size: 12px;
+    font-size: calc(12px * var(--ui-scale, 1));
     color: var(--text-muted);
   }
   .header {
@@ -451,7 +504,7 @@
     height: 26px;
     border-bottom: 1px solid var(--border);
     background: var(--surface-1);
-    font-size: 11px;
+    font-size: calc(11px * var(--ui-scale, 1));
     font-weight: 600;
     letter-spacing: 0.06em;
     text-transform: uppercase;
@@ -518,6 +571,23 @@
     position: absolute;
     top: 0;
   }
+  /* Subtle fade where lanes beyond the visible width are clipped. */
+  .fade {
+    position: absolute;
+    top: 0;
+    width: 16px;
+    background: linear-gradient(to right, transparent, var(--bg));
+    opacity: 0.85;
+  }
+  .no-results {
+    position: absolute;
+    inset: 60px 0 0;
+    z-index: 3;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    background: var(--bg);
+  }
   .state {
     flex: 1;
     display: flex;
@@ -526,7 +596,7 @@
     justify-content: center;
     gap: 10px;
     color: var(--text-muted);
-    font-size: 14px;
+    font-size: calc(14px * var(--ui-scale, 1));
   }
   .state p {
     margin: 0;

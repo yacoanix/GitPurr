@@ -10,6 +10,8 @@ import { unloadGraph } from "$lib/api/graph";
 import { listRemotes, type RemoteInfo } from "$lib/api/remote";
 import { unwatchRepo, watchRepo } from "$lib/api/status";
 import { t } from "$lib/i18n";
+import { othersOf, reorderIds, rightOf } from "$lib/components/layout/tabs";
+import { prefs } from "$lib/stores/prefs.svelte";
 
 export interface RepoTab {
   /** Same as `info.path`: unique per open repository. */
@@ -43,6 +45,44 @@ export function activeTab(): RepoTab | null {
 
 export function showWelcome(): void {
   repos.welcomeOpen = true;
+}
+
+/** True while the welcome screen is what the main area shows. */
+export function isWelcomeView(): boolean {
+  return repos.tabs.length === 0 || repos.welcomeOpen || activeTab() === null;
+}
+
+/** Leaves the welcome screen (if tabs exist). */
+export function hideWelcome(): void {
+  repos.welcomeOpen = false;
+}
+
+/** Moves a tab to a new position; the order is persisted. */
+export function moveTab(id: string, to: number): void {
+  const ids = repos.tabs.map((tab) => tab.id);
+  const next = reorderIds(ids, id, to);
+  if (next.every((value, i) => value === ids[i])) return;
+  repos.tabs = next.map((tabId) => repos.tabs.find((tab) => tab.id === tabId)!);
+  persist();
+}
+
+/** Closes every tab but `id`. */
+export function closeOthers(id: string): void {
+  for (const other of othersOf(
+    repos.tabs.map((tab) => tab.id),
+    id,
+  ))
+    closeTab(other);
+  activate(id);
+}
+
+/** Closes the tabs to the right of `id`. */
+export function closeToRight(id: string): void {
+  for (const other of rightOf(
+    repos.tabs.map((tab) => tab.id),
+    id,
+  ))
+    closeTab(other);
 }
 
 export function activate(id: string): void {
@@ -146,6 +186,7 @@ export function closeTab(id: string): void {
 
 /** Reopens the tabs saved in localStorage, silently skipping those that fail. */
 export async function restoreTabs(): Promise<void> {
+  if (!prefs.openLastTabs) return;
   let saved: { paths?: unknown; active?: unknown };
   try {
     saved = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "{}") ?? {};

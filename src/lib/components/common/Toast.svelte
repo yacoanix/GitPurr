@@ -48,7 +48,7 @@
     border-left: 3px solid var(--lane-2);
     border-radius: 8px;
     box-shadow: var(--shadow);
-    font-size: 13px;
+    font-size: calc(13px * var(--ui-scale, 1));
     animation: slide-in 0.18s ease-out;
   }
   .toast.info {
@@ -78,7 +78,7 @@
     border-radius: 4px;
     background: transparent;
     color: var(--text-muted);
-    font-size: 16px;
+    font-size: calc(16px * var(--ui-scale, 1));
     line-height: 1;
     cursor: pointer;
     transition: background 0.15s ease;

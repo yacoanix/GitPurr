@@ -7,6 +7,8 @@
   import { getDetail } from "$lib/stores/detail.svelte";
   import { getGraph } from "$lib/stores/graph.svelte";
   import { clampDetailWidth, prefs, savePrefs } from "$lib/stores/prefs.svelte";
+  import { toggleDetail } from "$lib/stores/layout";
+  import { withHint } from "$lib/stores/shortcuts";
   import { activeTab } from "$lib/stores/repos.svelte";
 
   const BODY_COLLAPSE_CHARS = 280;
@@ -22,6 +24,7 @@
   let windowWidth = $state(1280);
   let dragWidth = $state<number | null>(null);
   const width = $derived(clampDetailWidth(dragWidth ?? prefs.detailWidth, windowWidth));
+  const collapsed = $derived(prefs.detailCollapsed);
 
   let copied = $state(false);
   let bodyExpanded = $state(false);
@@ -101,7 +104,13 @@
 
 <svelte:window bind:innerWidth={windowWidth} />
 
-<aside class="detail" style:width="{width}px">
+<aside
+  class="detail"
+  class:collapsed
+  class:dragging={dragWidth !== null}
+  style:width="{collapsed ? 0 : width}px"
+  aria-hidden={collapsed}
+>
   <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
   <div
     class="grip"
@@ -113,104 +122,157 @@
     onpointerdown={resizeStart}
     onkeydown={resizeKey}
   ></div>
-  {#if wip && tab}
-    <StagingPanel path={tab.id} />
-  {:else}
-    <div class="scroll">
-      <h2>{t("detail.title")}</h2>
-      {#if !commit}
-        <p class="hint">{t("detail.empty")}</p>
-      {:else if store?.error}
-        <p class="error">{t("detail.error", { message: store.error })}</p>
-      {:else if !detail}
-        <p class="hint" aria-busy="true">{t("detail.loading")}</p>
-      {:else}
-        <p class="summary">{detail.summary}</p>
-        {#if commit.isMerge}<span class="tag">{t("detail.merge")}</span>{/if}
-        {#if commit.isStash}<span class="tag">{t("detail.stash")}</span>{/if}
-        {#if detail.body}
-          <div class="body" class:clamped={longBody && !bodyExpanded}>{detail.body}</div>
-          {#if longBody}
-            <button class="link" onclick={() => (bodyExpanded = !bodyExpanded)}>
-              {bodyExpanded ? t("detail.showLess") : t("detail.showMore")}
-            </button>
-          {/if}
-        {/if}
-
-        <div class="author">
-          <Avatar name={detail.authorName} email={detail.authorEmail} size={32} />
-          <div class="who">
-            <div class="name">{detail.authorName}</div>
-            <div class="email">{detail.authorEmail}</div>
-          </div>
-        </div>
-        <div class="date" title={absolute}>
-          {relative}{#if relative !== absolute}<span class="faint"> · {absolute}</span>{/if}
-        </div>
-        {#if !sameCommitter}
-          <div class="committer">
-            <span>{t("detail.committer", { name: detail.committerName })}</span>
-            <span class="faint">{formatAbsolute(detail.committerTime, i18n.locale)}</span>
-          </div>
-        {/if}
-
-        <dl>
-          <dt>{t("detail.sha")}</dt>
-          <dd class="sha">
-            <code>{detail.sha}</code>
-            <button class="copy" onclick={copySha}>
-              {copied ? t("detail.copied") : t("detail.copy")}
-            </button>
-          </dd>
-          <dt>{t("detail.parents")}</dt>
-          <dd class="parents">
-            {#each detail.parents as parent (parent)}
-              <button class="parent" onclick={() => void graph?.selectSha(parent)}>
-                {parent.slice(0, 7)}
+  <div class="inner" style:width="{width}px">
+    {#if wip && tab}
+      <StagingPanel path={tab.id} />
+    {:else}
+      <div class="scroll">
+        <h2>{t("detail.title")}</h2>
+        {#if !commit}
+          <p class="hint">{t("detail.empty")}</p>
+        {:else if store?.error}
+          <p class="error">{t("detail.error", { message: store.error })}</p>
+        {:else if !detail}
+          <p class="hint" aria-busy="true">{t("detail.loading")}</p>
+        {:else}
+          <p class="summary">{detail.summary}</p>
+          {#if commit.isMerge}<span class="tag">{t("detail.merge")}</span>{/if}
+          {#if commit.isStash}<span class="tag">{t("detail.stash")}</span>{/if}
+          {#if detail.body}
+            <div class="body" class:clamped={longBody && !bodyExpanded}>{detail.body}</div>
+            {#if longBody}
+              <button class="link" onclick={() => (bodyExpanded = !bodyExpanded)}>
+                {bodyExpanded ? t("detail.showLess") : t("detail.showMore")}
               </button>
-            {:else}
-              <span class="faint">{t("detail.noParents")}</span>
-            {/each}
-          </dd>
-        </dl>
+            {/if}
+          {/if}
 
-        <div class="stats">
-          {#if detail.stats.filesChanged === 0}
-            <span>{t("detail.filesNone")}</span>
-          {:else}
-            <span>
-              {detail.stats.filesChanged === 1
-                ? t("detail.files.one")
-                : t("detail.files", { count: detail.stats.filesChanged })},
-              <span class="plus">+{detail.stats.additions}</span>
-              <span class="minus">−{detail.stats.deletions}</span>
-            </span>
-            <div class="ratio" aria-hidden="true">
-              <span class="r-add" style:width="{addRatio}%"></span>
-              <span class="r-del" style:width="{100 - addRatio}%"></span>
+          <div class="author">
+            <Avatar name={detail.authorName} email={detail.authorEmail} size={32} />
+            <div class="who">
+              <div class="name">{detail.authorName}</div>
+              <div class="email">{detail.authorEmail}</div>
+            </div>
+          </div>
+          <div class="date" title={absolute}>
+            {relative}{#if relative !== absolute}<span class="faint"> · {absolute}</span>{/if}
+          </div>
+          {#if !sameCommitter}
+            <div class="committer">
+              <span>{t("detail.committer", { name: detail.committerName })}</span>
+              <span class="faint">{formatAbsolute(detail.committerTime, i18n.locale)}</span>
             </div>
           {/if}
-        </div>
 
-        {#if store && detail.files.length > 0}
-          <FileList
-            files={detail.files}
-            selected={store.selectedFile}
-            onselect={(path) => void store.selectFile(path)}
-          />
+          <dl>
+            <dt>{t("detail.sha")}</dt>
+            <dd class="sha">
+              <code>{detail.sha}</code>
+              <button class="copy" onclick={copySha}>
+                {copied ? t("detail.copied") : t("detail.copy")}
+              </button>
+            </dd>
+            <dt>{t("detail.parents")}</dt>
+            <dd class="parents">
+              {#each detail.parents as parent (parent)}
+                <button class="parent" onclick={() => void graph?.selectSha(parent)}>
+                  {parent.slice(0, 7)}
+                </button>
+              {:else}
+                <span class="faint">{t("detail.noParents")}</span>
+              {/each}
+            </dd>
+          </dl>
+
+          <div class="stats">
+            {#if detail.stats.filesChanged === 0}
+              <span>{t("detail.filesNone")}</span>
+            {:else}
+              <span>
+                {detail.stats.filesChanged === 1
+                  ? t("detail.files.one")
+                  : t("detail.files", { count: detail.stats.filesChanged })},
+                <span class="plus">+{detail.stats.additions}</span>
+                <span class="minus">−{detail.stats.deletions}</span>
+              </span>
+              <div class="ratio" aria-hidden="true">
+                <span class="r-add" style:width="{addRatio}%"></span>
+                <span class="r-del" style:width="{100 - addRatio}%"></span>
+              </div>
+            {/if}
+          </div>
+
+          {#if store && detail.files.length > 0}
+            <FileList
+              files={detail.files}
+              selected={store.selectedFile}
+              onselect={(path) => void store.selectFile(path)}
+            />
+          {/if}
         {/if}
-      {/if}
-    </div>
-  {/if}
+      </div>
+    {/if}
+  </div>
 </aside>
+{#if collapsed}
+  <button
+    class="edge"
+    class:active={wip || commit !== null}
+    title={withHint(t("detail.expand"), "toggleDetail")}
+    aria-label={t("detail.expand")}
+    onclick={toggleDetail}
+  >
+    <span aria-hidden="true">‹</span>
+  </button>
+{/if}
 
 <style>
   .detail {
     position: relative;
     flex-shrink: 0;
     display: flex;
+    overflow: hidden;
     background: var(--surface-1);
     border-left: 1px solid var(--border);
+    transition:
+      width 0.16s ease,
+      border-color 0.16s ease;
+  }
+  .detail.dragging {
+    transition: none;
+    overflow: visible;
+  }
+  .detail.collapsed {
+    border-left-color: transparent;
+  }
+  .inner {
+    flex-shrink: 0;
+    display: flex;
+    min-width: 0;
+    height: 100%;
+  }
+  .edge {
+    flex-shrink: 0;
+    display: grid;
+    place-items: center;
+    width: 14px;
+    padding: 0;
+    border: none;
+    border-left: 1px solid var(--border);
+    background: var(--surface-1);
+    color: var(--text-faint);
+    cursor: pointer;
+    animation: edge-in 0.16s ease-out;
+  }
+  .edge:hover,
+  .edge.active {
+    background: var(--surface-3);
+    color: var(--accent);
+  }
+  @keyframes edge-in {
+    from {
+      opacity: 0;
+    }
   }
   .scroll {
     flex: 1;
@@ -222,8 +284,8 @@
     position: absolute;
     top: 0;
     bottom: 0;
-    left: -3px;
-    width: 7px;
+    left: 0;
+    width: 6px;
     z-index: 3;
     cursor: col-resize;
     touch-action: none;
@@ -236,7 +298,7 @@
   }
   h2 {
     margin: 0 0 10px;
-    font-size: 11px;
+    font-size: calc(11px * var(--ui-scale, 1));
     font-weight: 600;
     letter-spacing: 0.08em;
     text-transform: uppercase;
@@ -244,17 +306,17 @@
   }
   .hint {
     margin: 0;
-    font-size: 12px;
+    font-size: calc(12px * var(--ui-scale, 1));
     color: var(--text-faint);
   }
   .error {
     margin: 0;
-    font-size: 12px;
+    font-size: calc(12px * var(--ui-scale, 1));
     color: var(--diff-del-fg);
   }
   .summary {
     margin: 0 0 8px;
-    font-size: 14px;
+    font-size: calc(14px * var(--ui-scale, 1));
     font-weight: 600;
     line-height: 1.4;
     overflow-wrap: anywhere;
@@ -267,11 +329,11 @@
     border-radius: 8px;
     background: var(--surface-3);
     color: var(--accent-2);
-    font-size: 11px;
+    font-size: calc(11px * var(--ui-scale, 1));
   }
   .body {
     margin: 0 0 4px;
-    font-size: 12.5px;
+    font-size: calc(12.5px * var(--ui-scale, 1));
     line-height: 1.5;
     color: var(--text-muted);
     white-space: pre-wrap;
@@ -288,7 +350,7 @@
     background: none;
     color: var(--accent);
     font: inherit;
-    font-size: 12px;
+    font-size: calc(12px * var(--ui-scale, 1));
     cursor: pointer;
   }
   .link:hover {
@@ -304,19 +366,19 @@
     min-width: 0;
   }
   .name {
-    font-size: 13px;
+    font-size: calc(13px * var(--ui-scale, 1));
     font-weight: 600;
     overflow-wrap: anywhere;
   }
   .email {
-    font-size: 12px;
+    font-size: calc(12px * var(--ui-scale, 1));
     color: var(--text-muted);
     overflow-wrap: anywhere;
   }
   .date,
   .committer {
     margin-top: 6px;
-    font-size: 12px;
+    font-size: calc(12px * var(--ui-scale, 1));
     color: var(--text-muted);
   }
   .committer {
@@ -331,19 +393,19 @@
   }
   dt {
     margin-top: 10px;
-    font-size: 11px;
+    font-size: calc(11px * var(--ui-scale, 1));
     text-transform: uppercase;
     letter-spacing: 0.06em;
     color: var(--text-faint);
   }
   dd {
     margin: 2px 0 0;
-    font-size: 13px;
+    font-size: calc(13px * var(--ui-scale, 1));
     overflow-wrap: anywhere;
   }
   code {
     font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
-    font-size: 12px;
+    font-size: calc(12px * var(--ui-scale, 1));
   }
   .sha {
     display: flex;
@@ -358,7 +420,7 @@
     background: transparent;
     color: var(--accent);
     font: inherit;
-    font-size: 12px;
+    font-size: calc(12px * var(--ui-scale, 1));
     cursor: pointer;
   }
   .copy:hover {
@@ -376,7 +438,7 @@
     background: transparent;
     color: var(--accent);
     font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
-    font-size: 12px;
+    font-size: calc(12px * var(--ui-scale, 1));
     cursor: pointer;
   }
   .parent:hover {
@@ -386,7 +448,7 @@
     margin: 16px 0 8px;
     padding-top: 12px;
     border-top: 1px solid var(--border);
-    font-size: 12.5px;
+    font-size: calc(12.5px * var(--ui-scale, 1));
     color: var(--text-muted);
   }
   .plus {

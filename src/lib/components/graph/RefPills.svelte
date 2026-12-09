@@ -165,7 +165,7 @@
     border-radius: 10px;
     background: color-mix(in srgb, var(--c) 20%, transparent);
     color: var(--text);
-    font-size: 11px;
+    font-size: calc(11px * var(--ui-scale, 1));
     line-height: 18px;
   }
   .pill.current {
@@ -206,7 +206,7 @@
     border-radius: 10px;
     background: var(--surface-3);
     color: var(--text-muted);
-    font-size: 11px;
+    font-size: calc(11px * var(--ui-scale, 1));
     line-height: 20px;
     cursor: default;
   }

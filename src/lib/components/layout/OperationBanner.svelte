@@ -98,7 +98,7 @@
     display: flex;
     flex-direction: column;
     gap: 1px;
-    font-size: 13px;
+    font-size: calc(13px * var(--ui-scale, 1));
   }
   .text strong {
     overflow: hidden;
@@ -106,7 +106,7 @@
     white-space: nowrap;
   }
   .sub {
-    font-size: 12px;
+    font-size: calc(12px * var(--ui-scale, 1));
     color: var(--status-modified);
   }
   .sub.ok {
@@ -123,7 +123,7 @@
     background: var(--surface-2);
     color: var(--text);
     font: inherit;
-    font-size: 12.5px;
+    font-size: calc(12.5px * var(--ui-scale, 1));
     cursor: pointer;
   }
   .btn:hover:not(:disabled) {
