@@ -66,7 +66,6 @@ jobs:
           releaseBody: ${{ needs.notes.outputs.body }}
           releaseDraft: true
           prerelease: ${{ contains(github.ref_name, '-') }}
-          includeUpdaterJson: true
           # The overlay turns on signed updater artifacts only for releases (CI builds have no key).
           # MSI only accepts numeric versions, so pre-releases ship the NSIS installer only.
           args: --config src-tauri/tauri.release.conf.json ${{ runner.os == 'Windows' && contains(github.ref_name, '-') && '--bundles nsis' || '' }}
@@ -87,6 +86,13 @@ jobs:
           # so latest.json is mirrored to a rolling `updater` release.
           mkdir feed
           gh release download "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --pattern latest.json --dir feed
+          # tauri-action writes API asset URLs (it uploads to a draft); point them at the
+          # public download URLs so the feed works without an Accept header.
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$GITHUB_REF_NAME" \
+            --jq '[.assets[] | {key: .url, value: .browser_download_url}] | from_entries' > feed/urls.json
+          jq --slurpfile urls feed/urls.json \
+            '.platforms |= map_values(.url = ($urls[0][.url] // .url))' feed/latest.json > feed/latest.tmp
+          mv feed/latest.tmp feed/latest.json
           if ! gh release view updater --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release create updater --repo "$GITHUB_REPOSITORY" \
               --title "Updater feed" \
