@@ -1,0 +1,217 @@
+<script lang="ts">
+  import { onMount } from "svelte";
+  import { t } from "$lib/i18n";
+  import type { Account, ProviderId } from "$lib/api/integrations";
+  import { errorMessage } from "$lib/api/repo";
+  import {
+    accounts,
+    disconnectAccount,
+    loadAccounts,
+    makeDefault,
+    toggleUseForGit,
+  } from "$lib/stores/accounts.svelte";
+  import { PROVIDERS, accountsOf } from "$lib/stores/integrations";
+  import AccountAvatar from "./AccountAvatar.svelte";
+  import ConfirmDialog from "$lib/components/common/ConfirmDialog.svelte";
+  import ConnectAccountDialog from "./ConnectAccountDialog.svelte";
+  import ProviderIcon from "./ProviderIcon.svelte";
+
+  let connecting = $state<ProviderId | null>(null);
+  let removing = $state<Account | null>(null);
+  let error = $state<string | null>(null);
+
+  onMount(() => {
+    loadAccounts().catch((e) => (error = errorMessage(e)));
+  });
+
+  async function run(action: () => Promise<void>): Promise<void> {
+    error = null;
+    try {
+      await action();
+    } catch (e) {
+      error = errorMessage(e);
+    }
+  }
+
+  async function confirmRemove(): Promise<void> {
+    const account = removing;
+    removing = null;
+    if (account) await run(() => disconnectAccount(account.id));
+  }
+</script>
+
+<p class="intro">{t("integrations.intro")}</p>
+{#if error}<p class="error" role="alert">{error}</p>{/if}
+
+{#each PROVIDERS as provider (provider)}
+  {@const list = accountsOf(accounts.list, provider)}
+  <section class="card">
+    <header>
+      <ProviderIcon {provider} />
+      <h4>{t(`integrations.provider.${provider}`)}</h4>
+      <button class="btn" onclick={() => (connecting = provider)}>
+        {t("integrations.connect")}
+      </button>
+    </header>
+    {#if list.length === 0}
+      <p class="empty">{t("integrations.none")}</p>
+    {/if}
+    {#each list as account (account.id)}
+      {@const sameHost = list.filter((a) => a.host === account.host).length > 1}
+      <div class="account">
+        <AccountAvatar {account} />
+        <div class="who">
+          <span class="name">
+            {account.displayName}
+            {#if account.isDefault && sameHost}
+              <span class="badge">{t("integrations.default")}</span>
+            {/if}
+          </span>
+          <span class="meta">@{account.username} · {account.host}</span>
+        </div>
+        <label class="toggle">
+          <input
+            type="checkbox"
+            checked={account.useForGit}
+            onchange={(e) => void run(() => toggleUseForGit(account.id, e.currentTarget.checked))}
+          />
+          <span>{t("integrations.useForGit")}</span>
+        </label>
+        {#if sameHost && !account.isDefault}
+          <button class="btn small" onclick={() => void run(() => makeDefault(account.id))}>
+            {t("integrations.makeDefault")}
+          </button>
+        {/if}
+        <button class="btn small danger" onclick={() => (removing = account)}>
+          {t("integrations.remove")}
+        </button>
+      </div>
+    {/each}
+  </section>
+{/each}
+
+<p class="hint">{t("integrations.hint")}</p>
+
+{#if connecting}
+  <ConnectAccountDialog provider={connecting} onclose={() => (connecting = null)} />
+{/if}
+
+<ConfirmDialog
+  open={removing !== null}
+  title={t("integrations.remove.title")}
+  message={t("integrations.remove.message", {
+    name: removing ? `@${removing.username} (${removing.host})` : "",
+  })}
+  confirmLabel={t("integrations.remove")}
+  danger
+  onconfirm={() => void confirmRemove()}
+  oncancel={() => (removing = null)}
+/>
+
+<style>
+  .intro,
+  .hint {
+    margin: 0 0 10px;
+    font-size: calc(12px * var(--ui-scale, 1));
+    color: var(--text-faint);
+  }
+  .hint {
+    margin-top: 12px;
+  }
+  .error {
+    font-size: calc(12px * var(--ui-scale, 1));
+    color: var(--status-deleted);
+  }
+  .card {
+    margin-bottom: 12px;
+    padding: 10px 12px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--surface-1);
+  }
+  header {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  h4 {
+    flex: 1;
+    margin: 0;
+    font-size: calc(14px * var(--ui-scale, 1));
+  }
+  .empty {
+    margin: 8px 0 0;
+    font-size: calc(12px * var(--ui-scale, 1));
+    color: var(--text-faint);
+  }
+  .account {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 0 0;
+    margin-top: 8px;
+    border-top: 1px solid var(--border);
+    font-size: calc(13px * var(--ui-scale, 1));
+  }
+  .who {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-weight: 600;
+  }
+  .meta {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: calc(12px * var(--ui-scale, 1));
+    color: var(--text-muted);
+  }
+  .badge {
+    margin-left: 6px;
+    padding: 1px 6px;
+    border: 1px solid var(--accent);
+    border-radius: 8px;
+    color: var(--accent);
+    font-size: calc(10px * var(--ui-scale, 1));
+    font-weight: 600;
+    text-transform: uppercase;
+  }
+  .toggle {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: calc(12px * var(--ui-scale, 1));
+    color: var(--text-muted);
+    cursor: pointer;
+  }
+  .toggle input {
+    accent-color: var(--accent);
+  }
+  .btn {
+    flex-shrink: 0;
+    padding: 5px 12px;
+    border: 1px solid var(--border-strong);
+    border-radius: 6px;
+    background: transparent;
+    color: var(--text);
+    font: inherit;
+    font-size: calc(12px * var(--ui-scale, 1));
+    cursor: pointer;
+  }
+  .btn:hover {
+    background: var(--hover);
+  }
+  .btn.small {
+    padding: 3px 8px;
+  }
+  .btn.danger:hover {
+    border-color: var(--status-deleted);
+    color: var(--status-deleted);
+  }
+</style>

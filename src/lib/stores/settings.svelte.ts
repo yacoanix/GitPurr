@@ -12,12 +12,13 @@ import {
 import { clampUiFontSize, isDiffFont } from "$lib/themes/appearance";
 import { applyAppearance, setTheme } from "$lib/themes/theme.svelte";
 
-export type SettingsSection = "general" | "appearance" | "theme" | "git" | "about";
+export type SettingsSection = "general" | "appearance" | "theme" | "git" | "integrations" | "about";
 export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
   "general",
   "appearance",
   "theme",
   "git",
+  "integrations",
   "about",
 ];
 

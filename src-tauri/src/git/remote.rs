@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use crate::error::{AppError, AppResult};
 use crate::git::cli::{run_git, run_git_streaming};
 use crate::git::ops::{NO_EDITOR, OpResult, OperationKind, friendly, operation_kind};
+use crate::integrations::git_auth::{self, GitAuth};
 
 /// Network commands are killed after this long.
 pub const NETWORK_TIMEOUT: Duration = Duration::from_secs(5 * 60);
@@ -97,10 +98,19 @@ fn stream(
     env: &[(&str, &str)],
     progress: ProgressSink,
 ) -> AppResult<String> {
-    run_git_streaming(
+    // A connected account for the HTTPS remote supplies the credentials of this command only.
+    let auth = git_auth::for_repo(path, args);
+    let mut full_args: Vec<&str> = Vec::new();
+    let mut full_env: Vec<(&str, &str)> = env.to_vec();
+    if let Some(a) = &auth {
+        full_args.extend(GitAuth::config_args());
+        full_env.extend(a.env());
+    }
+    full_args.extend_from_slice(args);
+    let result = run_git_streaming(
         path,
-        args,
-        env,
+        &full_args,
+        &full_env,
         Some(NETWORK_TIMEOUT),
         &mut |line| match parse_progress(line) {
             Some(p) => {
@@ -109,7 +119,11 @@ fn stream(
             }
             None => false,
         },
-    )
+    );
+    match &auth {
+        Some(a) => result.map_err(|e| a.redact(e)),
+        None => result,
+    }
 }
 
 // ------------------------------------------------------------ error kinds

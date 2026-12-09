@@ -10,6 +10,7 @@ use serde::Deserialize;
 use crate::error::{AppError, AppResult};
 use crate::git::cli::run_git_cancellable;
 use crate::git::remote::{ProgressSink, classify, parse_progress};
+use crate::integrations::git_auth::{self, GitAuth};
 
 /// What the user asked to clone.
 #[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
@@ -170,16 +171,37 @@ pub fn clone_repository(
     let name = opts.name.trim();
     args.extend(["--", opts.url.trim(), name]);
 
-    let result = run_git_cancellable(&opts.parent, &args, &[], None, Some(cancel), &mut |line| {
-        match parse_progress(line) {
-            Some(p) => {
-                progress(p);
-                true
+    // A connected account for the host supplies the credentials of this command only.
+    let auth = git_auth::for_url(opts.url.trim());
+    let mut full_args: Vec<&str> = Vec::new();
+    let mut env: Vec<(&str, &str)> = Vec::new();
+    if let Some(a) = &auth {
+        full_args.extend(GitAuth::config_args());
+        env.extend(a.env());
+    }
+    full_args.extend_from_slice(&args);
+
+    let result = run_git_cancellable(
+        &opts.parent,
+        &full_args,
+        &env,
+        None,
+        Some(cancel),
+        &mut |line| {
+            match parse_progress(line) {
+                Some(p) => {
+                    progress(p);
+                    true
+                }
+                // "Cloning into '...'" is noise in an error message.
+                None => line.trim_start().starts_with("Cloning into"),
             }
-            // "Cloning into '...'" is noise in an error message.
-            None => line.trim_start().starts_with("Cloning into"),
-        }
-    });
+        },
+    );
+    let result = match &auth {
+        Some(a) => result.map_err(|e| a.redact(e)),
+        None => result,
+    };
     match result {
         Ok(_) => Ok(dest.path.to_string_lossy().replace('\\', "/")),
         Err(e) => {

@@ -1,0 +1,306 @@
+//! Credentials of connected accounts for one network git command.
+//!
+//! Mechanism: the command runs with `-c credential.helper=` (which resets every configured
+//! helper for this single invocation, so the user's git config is never modified) and with
+//! `GIT_ASKPASS` pointing at the GitPurr executable itself. When git needs a user name or a
+//! password it spawns GitPurr in askpass mode ([`super::askpass`]), which answers from
+//! environment variables. Why not a credential helper: a helper is a shell command line that
+//! git re-parses (quoting differs between Git for Windows and Linux, paths with spaces), while
+//! `GIT_ASKPASS` takes a bare executable path on both. The token travels only through the
+//! environment of the git process: never on a command line, in git config or in a file, and
+//! error messages are scrubbed with [`GitAuth::redact`].
+//!
+//! SSH remotes and hosts without a matching account are left to the system as before.
+
+use super::Account;
+use super::store::{self, SecretBackend};
+use crate::error::AppError;
+
+pub const ENV_HOST: &str = "GITPURR_ASKPASS_HOST";
+pub const ENV_USER: &str = "GITPURR_ASKPASS_USER";
+pub const ENV_TOKEN: &str = "GITPURR_ASKPASS_TOKEN";
+
+/// Extra arguments and environment for one git invocation.
+#[derive(Debug, Clone)]
+pub struct GitAuth {
+    env: Vec<(String, String)>,
+    token: String,
+}
+
+impl GitAuth {
+    fn new(exe: &str, host: &str, user: &str, token: &str) -> Self {
+        Self {
+            env: vec![
+                ("GIT_ASKPASS".into(), exe.into()),
+                (ENV_HOST.into(), host.into()),
+                (ENV_USER.into(), user.into()),
+                (ENV_TOKEN.into(), token.into()),
+            ],
+            token: token.to_string(),
+        }
+    }
+
+    /// Arguments placed before the git subcommand.
+    pub fn config_args() -> [&'static str; 2] {
+        ["-c", "credential.helper="]
+    }
+
+    pub fn env(&self) -> Vec<(&str, &str)> {
+        self.env
+            .iter()
+            .map(|(k, v)| (k.as_str(), v.as_str()))
+            .collect()
+    }
+
+    /// Removes the token from an error before it can reach the UI.
+    pub fn redact(&self, err: AppError) -> AppError {
+        let clean = |m: String| {
+            if self.token.is_empty() {
+                m
+            } else {
+                m.replace(&self.token, "***")
+            }
+        };
+        match err {
+            AppError::Git(m) => AppError::Git(clean(m)),
+            AppError::Auth(m) => AppError::Auth(clean(m)),
+            AppError::Other(m) => AppError::Other(clean(m)),
+            AppError::Timeout(m) => AppError::Timeout(clean(m)),
+            AppError::PushRejected(m) => AppError::PushRejected(clean(m)),
+            AppError::PullNeedsStrategy(m) => AppError::PullNeedsStrategy(clean(m)),
+            other => other,
+        }
+    }
+}
+
+/// `(host[:port], user)` of an `http(s)://[user[:pw]@]host[:port]/...` URL.
+pub fn parse_https_url(url: &str) -> Option<(String, Option<String>)> {
+    let url = url.trim();
+    let (scheme, rest) = url.split_once("://")?;
+    if !scheme.eq_ignore_ascii_case("https") && !scheme.eq_ignore_ascii_case("http") {
+        return None;
+    }
+    let authority = rest.split(['/', '?', '#']).next()?;
+    let (userinfo, host) = match authority.rsplit_once('@') {
+        Some((u, h)) => (Some(u), h),
+        None => (None, authority),
+    };
+    if host.is_empty() {
+        return None;
+    }
+    let user = userinfo
+        .map(|u| u.split(':').next().unwrap_or(""))
+        .filter(|u| !u.is_empty())
+        .map(str::to_string);
+    Some((host.to_ascii_lowercase(), user))
+}
+
+/// The account that should authenticate `url`: it must be enabled for git and live on the same
+/// host; the one named in the URL wins, then the default, then the first.
+pub fn select_account<'a>(accounts: &'a [Account], url: &str) -> Option<&'a Account> {
+    let (host, user) = parse_https_url(url)?;
+    let candidates: Vec<&Account> = accounts
+        .iter()
+        .filter(|a| a.use_for_git && a.host == host)
+        .collect();
+    user.as_ref()
+        .and_then(|u| {
+            candidates
+                .iter()
+                .find(|a| a.username.eq_ignore_ascii_case(u))
+        })
+        .or_else(|| candidates.iter().find(|a| a.is_default))
+        .or_else(|| candidates.first())
+        .copied()
+}
+
+fn build<B: SecretBackend>(
+    accounts: &[Account],
+    backend: &B,
+    url: &str,
+    exe: &str,
+) -> Option<GitAuth> {
+    let account = select_account(accounts, url)?;
+    let secret = backend.get(&account.id).ok().flatten()?;
+    let user = account.provider.implementation().git_username(account);
+    Some(GitAuth::new(exe, &account.host, &user, secret.token()))
+}
+
+/// Credentials for a clone/fetch/push of `url`, when an account applies. Any failure (no
+/// config dir, keychain locked) quietly yields `None`: git then behaves exactly as before.
+pub fn for_url(url: &str) -> Option<GitAuth> {
+    parse_https_url(url)?;
+    let exe = std::env::current_exe().ok()?;
+    let exe = exe.to_str()?.to_string();
+    // Hosts are stored normalized and `parse_https_url` lowercases the URL's, so they compare.
+    let accounts = store::global().ok()?.list();
+    build(&accounts, &store::KeyringBackend, url, &exe)
+}
+
+/// Credentials for a network command run in the repository at `path`. Remotes named in `args`
+/// are considered first; otherwise every remote is (`fetch --all`, a default `pull`).
+pub fn for_repo(path: &str, args: &[&str]) -> Option<GitAuth> {
+    let repo = git2::Repository::open(path).ok()?;
+    let names = repo.remotes().ok()?;
+    let names: Vec<&str> = names.iter().flatten().flatten().collect();
+    let mentioned: Vec<&str> = names.iter().copied().filter(|n| args.contains(n)).collect();
+    let chosen = if mentioned.is_empty() {
+        names
+    } else {
+        mentioned
+    };
+    chosen.into_iter().find_map(|name| {
+        let remote = repo.find_remote(name).ok()?;
+        for_url(remote.url().ok()?)
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::store::tests::MemoryBackend;
+    use super::super::{ProviderKind, Secret};
+    use super::*;
+
+    fn acct(provider: ProviderKind, host: &str, user: &str, default: bool, git: bool) -> Account {
+        Account {
+            id: format!("{}:{host}:{user}", provider.as_str()),
+            provider,
+            host: host.into(),
+            username: user.into(),
+            display_name: user.into(),
+            avatar_url: None,
+            created_at: 0,
+            use_for_git: git,
+            is_default: default,
+        }
+    }
+
+    #[test]
+    fn parses_https_urls_only() {
+        assert_eq!(
+            parse_https_url("https://Bob@GitHub.com/a/b.git"),
+            Some(("github.com".into(), Some("Bob".into())))
+        );
+        assert_eq!(
+            parse_https_url("https://git.corp:8443/x"),
+            Some(("git.corp:8443".into(), None))
+        );
+        assert_eq!(
+            parse_https_url("https://u:pw@h/x"),
+            Some(("h".into(), Some("u".into())))
+        );
+        for no in [
+            "git@github.com:a/b.git",
+            "ssh://git@github.com/a/b",
+            "/srv/repo",
+            "https:///x",
+        ] {
+            assert_eq!(parse_https_url(no), None, "{no}");
+        }
+    }
+
+    #[test]
+    fn selects_by_url_user_then_default_then_first() {
+        let list = vec![
+            acct(ProviderKind::Github, "github.com", "alice", false, true),
+            acct(ProviderKind::Github, "github.com", "bob", true, true),
+            acct(ProviderKind::Github, "github.com", "carol", false, false),
+            acct(ProviderKind::Gitlab, "gitlab.com", "dave", false, true),
+        ];
+        let pick = |url: &str| select_account(&list, url).map(|a| a.username.as_str());
+        assert_eq!(pick("https://github.com/o/r.git"), Some("bob"));
+        assert_eq!(pick("https://Alice@github.com/o/r.git"), Some("alice"));
+        // carol has git disabled, so the URL user is ignored and the default applies.
+        assert_eq!(pick("https://carol@github.com/o/r.git"), Some("bob"));
+        assert_eq!(pick("https://gitlab.com/o/r.git"), Some("dave"));
+        assert_eq!(pick("https://bitbucket.org/o/r.git"), None);
+        assert_eq!(pick("git@github.com:o/r.git"), None);
+    }
+
+    #[test]
+    fn disabled_accounts_are_never_used() {
+        let list = vec![acct(ProviderKind::Github, "github.com", "a", true, false)];
+        assert!(select_account(&list, "https://github.com/o/r").is_none());
+    }
+
+    #[test]
+    fn builds_env_without_putting_the_token_in_arguments() {
+        let list = vec![acct(
+            ProviderKind::Github,
+            "github.com",
+            "alice",
+            true,
+            true,
+        )];
+        let backend = MemoryBackend::default();
+        backend
+            .set(
+                &list[0].id,
+                &Secret::Token {
+                    token: "s3cret".into(),
+                    auth_user: None,
+                },
+            )
+            .unwrap();
+        let auth = build(
+            &list,
+            &backend,
+            "https://github.com/o/r.git",
+            "/bin/gitpurr",
+        )
+        .unwrap();
+        let env: std::collections::HashMap<_, _> = auth.env().into_iter().collect();
+        assert_eq!(env["GIT_ASKPASS"], "/bin/gitpurr");
+        assert_eq!(env[ENV_USER], "alice");
+        assert_eq!(env[ENV_TOKEN], "s3cret");
+        assert_eq!(env[ENV_HOST], "github.com");
+        assert!(!GitAuth::config_args().iter().any(|a| a.contains("s3cret")));
+        // No stored secret: behave as if no account matched.
+        assert!(
+            build(
+                &list,
+                &MemoryBackend::default(),
+                "https://github.com/o/r",
+                "x"
+            )
+            .is_none()
+        );
+    }
+
+    #[test]
+    fn bitbucket_uses_the_fixed_git_user() {
+        let list = vec![acct(
+            ProviderKind::Bitbucket,
+            "bitbucket.org",
+            "bob",
+            true,
+            true,
+        )];
+        let backend = MemoryBackend::default();
+        backend
+            .set(
+                &list[0].id,
+                &Secret::Token {
+                    token: "t".into(),
+                    auth_user: Some("bob@x.io".into()),
+                },
+            )
+            .unwrap();
+        let auth = build(&list, &backend, "https://bitbucket.org/w/r.git", "x").unwrap();
+        let env: std::collections::HashMap<_, _> = auth.env().into_iter().collect();
+        assert_eq!(env[ENV_USER], "x-bitbucket-api-token-auth");
+    }
+
+    #[test]
+    fn redacts_the_token_from_errors() {
+        let auth = GitAuth::new("x", "h", "u", "tok-123");
+        let AppError::Git(m) = auth.redact(AppError::Git("fatal: bad tok-123 here".into())) else {
+            panic!("kind changed");
+        };
+        assert_eq!(m, "fatal: bad *** here");
+        let AppError::Auth(m) = auth.redact(AppError::Auth("tok-123".into())) else {
+            panic!("kind changed");
+        };
+        assert_eq!(m, "***");
+    }
+}
