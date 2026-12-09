@@ -46,6 +46,12 @@ describe("prefs", () => {
     expect(parsePrefs(null).detailWidth).toBe(360);
   });
 
+  it("parses the diff preferences", () => {
+    expect(parsePrefs(null).diffIgnoreWhitespace).toBe(false);
+    expect(parsePrefs('{"diffIgnoreWhitespace":true}').diffIgnoreWhitespace).toBe(true);
+    expect(parsePrefs('{"diffIgnoreWhitespace":"yes"}').diffIgnoreWhitespace).toBe(false);
+  });
+
   it("parses the network and language settings", () => {
     const p = parsePrefs('{"autoFetchMinutes":0,"pullMode":"rebase","locale":"es"}');
     expect(p.autoFetchMinutes).toBe(0);
@@ -80,6 +86,7 @@ describe("prefs", () => {
       detailWidth: 400,
       fileView: "tree",
       diffMode: "split",
+      diffIgnoreWhitespace: false,
       autoFetchMinutes: 5,
       pullMode: "rebase",
       locale: "es",

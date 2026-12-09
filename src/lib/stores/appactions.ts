@@ -11,6 +11,7 @@ import {
   showWelcome,
 } from "$lib/stores/repos.svelte";
 import { dialogs } from "$lib/stores/dialogs.svelte";
+import { rebaseUi } from "$lib/stores/rebase.svelte";
 import { menuState } from "$lib/stores/menu.svelte";
 import { createBranchFromHead, runToolbarAction } from "$lib/stores/menuactions";
 import { getRepoOps, opsUi } from "$lib/stores/ops.svelte";
@@ -99,6 +100,12 @@ export function runShortcut(match: Match): boolean {
     case "popStash":
       if (free && tab && (tab.refs?.stashes.length ?? 0) > 0) void runToolbarAction(tab.id, "pop");
       return true;
+    case "undo":
+      if (free && tab && ops?.undoInfo.undo) void runToolbarAction(tab.id, "undo");
+      return true;
+    case "redo":
+      if (free && tab && ops?.undoInfo.redo) void runToolbarAction(tab.id, "redo");
+      return true;
     case "toggleSidebar":
       toggleSidebar();
       return true;
@@ -122,7 +129,14 @@ export function handleKeydown(event: KeyboardEvent): void {
   const match = resolveShortcut(event, isTypingTarget(event.target as HTMLElement | null));
   if (!match) return;
   const id = match.shortcut.id;
-  if (dialogs.prompt || dialogs.confirm || dialogs.choice || opsUi.error || menuState.current) {
+  if (
+    dialogs.prompt ||
+    dialogs.confirm ||
+    dialogs.choice ||
+    rebaseUi.editor ||
+    opsUi.error ||
+    menuState.current
+  ) {
     return;
   }
   // The settings and help dialogs only react to their own toggle.

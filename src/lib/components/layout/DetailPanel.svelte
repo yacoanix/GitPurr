@@ -6,6 +6,8 @@
   import { formatAbsolute, formatDate } from "$lib/components/graph/format";
   import { getDetail } from "$lib/stores/detail.svelte";
   import { getGraph } from "$lib/stores/graph.svelte";
+  import { showContextMenu } from "$lib/stores/menuactions";
+  import type { FileChange } from "$lib/api/diff";
   import { clampDetailWidth, prefs, savePrefs } from "$lib/stores/prefs.svelte";
   import { toggleDetail } from "$lib/stores/layout";
   import { withHint } from "$lib/stores/shortcuts";
@@ -57,6 +59,20 @@
   );
   const relative = $derived(detail ? formatDate(detail.authorTime, now, i18n.locale, t) : "");
   const absolute = $derived(detail ? formatAbsolute(detail.authorTime, i18n.locale) : "");
+
+  const compare = $derived(store?.compare ?? null);
+  const compareStats = $derived(compare?.stats ?? null);
+
+  /** Right click on a file: history and blame as of the shown commit (the target when comparing). */
+  function fileMenu(file: FileChange, event: MouseEvent): void {
+    if (!tab) return;
+    const sha = compare ? compare.to.sha : (detail?.sha ?? null);
+    showContextMenu(event, tab.id, { type: "file", filePath: file.path, status: file.status, sha });
+  }
+
+  function swapCompare(): void {
+    if (compare) void store?.startCompare(compare.to.sha, compare.from.sha);
+  }
 
   async function copySha(): Promise<void> {
     if (!detail) return;
@@ -130,6 +146,58 @@
         <h2>{t("detail.title")}</h2>
         {#if !commit}
           <p class="hint">{t("detail.empty")}</p>
+        {:else if store?.comparing}
+          <div class="cmp-head">
+            <span class="cmp-title">
+              {t("compare.heading", {
+                from: (store.compareFrom ?? "").slice(0, 7),
+                to: (store.compareTo ?? "").slice(0, 7),
+              })}
+            </span>
+            <button class="cmp-btn" disabled={!compare} onclick={swapCompare}>
+              {t("compare.swap")}
+            </button>
+            <button class="cmp-btn primary" onclick={() => store.exitCompare()}>
+              {t("compare.exit")}
+            </button>
+          </div>
+          {#if store.compareError}
+            <p class="error">{t("compare.error", { message: store.compareError })}</p>
+          {:else if !compare}
+            <p class="hint" aria-busy="true">{t("compare.loading")}</p>
+          {:else}
+            {#each [{ label: t("compare.base"), commit: compare.from }, { label: t("compare.target"), commit: compare.to }] as side (side.label)}
+              <div class="cmp-side">
+                <span class="cmp-label">{side.label}</span>
+                <button class="parent" onclick={() => void graph?.selectSha(side.commit.sha)}>
+                  {side.commit.shortSha}
+                </button>
+                <span class="cmp-summary" title={side.commit.summary}>{side.commit.summary}</span>
+                <span class="faint">{side.commit.authorName}</span>
+              </div>
+            {/each}
+            <div class="stats">
+              {#if compareStats && compareStats.filesChanged === 0}
+                <span>{t("compare.identical")}</span>
+              {:else if compareStats}
+                <span>
+                  {compareStats.filesChanged === 1
+                    ? t("detail.files.one")
+                    : t("detail.files", { count: compareStats.filesChanged })},
+                  <span class="plus">+{compareStats.additions}</span>
+                  <span class="minus">−{compareStats.deletions}</span>
+                </span>
+              {/if}
+            </div>
+            {#if compare.files.length > 0}
+              <FileList
+                files={compare.files}
+                selected={store.selectedFile}
+                onselect={(path) => void store.selectFile(path)}
+                oncontext={fileMenu}
+              />
+            {/if}
+          {/if}
         {:else if store?.error}
           <p class="error">{t("detail.error", { message: store.error })}</p>
         {:else if !detail}
@@ -207,6 +275,7 @@
               files={detail.files}
               selected={store.selectedFile}
               onselect={(path) => void store.selectFile(path)}
+              oncontext={fileMenu}
             />
           {/if}
         {/if}
@@ -303,6 +372,59 @@
     letter-spacing: 0.08em;
     text-transform: uppercase;
     color: var(--text-muted);
+  }
+  .cmp-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 10px;
+  }
+  .cmp-title {
+    flex: 1 1 100%;
+    font-size: calc(14px * var(--ui-scale, 1));
+    font-weight: 600;
+    font-family: var(--diff-font, "JetBrains Mono", Consolas, monospace);
+  }
+  .cmp-btn {
+    padding: 3px 10px;
+    border: 1px solid var(--border-strong);
+    border-radius: 6px;
+    background: var(--surface-2);
+    color: var(--text);
+    font: inherit;
+    font-size: calc(12px * var(--ui-scale, 1));
+    cursor: pointer;
+  }
+  .cmp-btn:hover:not(:disabled) {
+    background: var(--hover);
+  }
+  .cmp-btn:disabled {
+    opacity: 0.5;
+    cursor: default;
+  }
+  .cmp-btn.primary {
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+  .cmp-side {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    margin-bottom: 4px;
+    font-size: calc(12.5px * var(--ui-scale, 1));
+  }
+  .cmp-label {
+    flex-shrink: 0;
+    min-width: 44px;
+    color: var(--text-faint);
+  }
+  .cmp-summary {
+    min-width: 0;
+    flex: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .hint {
     margin: 0;

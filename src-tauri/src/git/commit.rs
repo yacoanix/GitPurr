@@ -5,6 +5,7 @@ use serde::Serialize;
 
 use crate::error::{AppError, AppResult};
 use crate::git::cli::run_git;
+use crate::git::journal::{self, JournalKind};
 
 /// Identity git will use for the next commit, from the repository configuration.
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -27,7 +28,14 @@ pub fn commit(path: &str, message: &str, amend: bool) -> AppResult<String> {
     }
     let mut text = message.to_string();
     text.push('\n');
-    run_git(path, &args, Some(text.as_bytes()))?;
+    let kind = if amend {
+        JournalKind::Amend
+    } else {
+        JournalKind::Commit
+    };
+    journal::tracked(path, kind, || {
+        run_git(path, &args, Some(text.as_bytes())).map(|_| ())
+    })?;
     let repo = Repository::open(path)?;
     let sha = repo.head()?.peel_to_commit()?.id().to_string();
     Ok(sha)

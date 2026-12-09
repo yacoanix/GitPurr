@@ -114,39 +114,68 @@ pub fn path_of(file: git2::DiffFile<'_>) -> Option<String> {
     file.path_bytes().map(lossy)
 }
 
-/// Diff of `commit` against its first parent (or the empty tree), with renames detected.
-fn commit_diff<'r>(
+/// Options of a rendered diff.
+#[derive(Debug, Clone, Copy)]
+pub struct DiffSettings {
+    pub context: u32,
+    /// Ignore all whitespace when comparing lines.
+    pub ignore_whitespace: bool,
+}
+
+impl DiffSettings {
+    pub fn new(context: Option<u32>, ignore_whitespace: Option<bool>) -> Self {
+        DiffSettings {
+            context: context.unwrap_or(DEFAULT_CONTEXT),
+            ignore_whitespace: ignore_whitespace.unwrap_or(false),
+        }
+    }
+
+    /// Applies the settings to libgit2 diff options.
+    pub fn apply(&self, opts: &mut DiffOptions) {
+        opts.context_lines(self.context)
+            .ignore_whitespace(self.ignore_whitespace);
+    }
+}
+
+/// Diff between two trees (`old` may be absent), with renames detected.
+fn trees_diff<'r>(
     repo: &'r Repository,
-    commit: &git2::Commit<'r>,
-    context: u32,
+    old_tree: Option<&git2::Tree<'r>>,
+    new_tree: &git2::Tree<'r>,
+    settings: DiffSettings,
 ) -> AppResult<Diff<'r>> {
-    let new_tree = commit.tree()?;
-    let old_tree = match commit.parent(0) {
-        Ok(parent) => Some(parent.tree()?),
-        Err(_) => None,
-    };
     let mut opts = DiffOptions::new();
-    opts.context_lines(context);
-    let mut diff = repo.diff_tree_to_tree(old_tree.as_ref(), Some(&new_tree), Some(&mut opts))?;
+    settings.apply(&mut opts);
+    let mut diff = repo.diff_tree_to_tree(old_tree, Some(new_tree), Some(&mut opts))?;
     let mut find = DiffFindOptions::new();
     find.renames(true);
     diff.find_similar(Some(&mut find))?;
     Ok(diff)
 }
 
-fn find_commit<'r>(repo: &'r Repository, sha: &str) -> AppResult<git2::Commit<'r>> {
+/// Diff of `commit` against its first parent (or the empty tree), with renames detected.
+fn commit_diff<'r>(
+    repo: &'r Repository,
+    commit: &git2::Commit<'r>,
+    settings: DiffSettings,
+) -> AppResult<Diff<'r>> {
+    let new_tree = commit.tree()?;
+    let old_tree = match commit.parent(0) {
+        Ok(parent) => Some(parent.tree()?),
+        Err(_) => None,
+    };
+    trees_diff(repo, old_tree.as_ref(), &new_tree, settings)
+}
+
+pub fn find_commit<'r>(repo: &'r Repository, sha: &str) -> AppResult<git2::Commit<'r>> {
     let object = repo.revparse_single(sha.trim())?;
     object
         .peel_to_commit()
         .map_err(|_| AppError::Git(format!("not a commit: {sha}")))
 }
 
-/// Metadata, changed files and totals of a commit.
-pub fn commit_detail(path: &str, sha: &str) -> AppResult<CommitDetail> {
-    let repo = Repository::open(path)?;
-    let commit = find_commit(&repo, sha)?;
-    let diff = commit_diff(&repo, &commit, 0)?;
-
+/// Changed files and totals of a diff.
+fn changes_of(diff: &Diff<'_>) -> AppResult<(Vec<FileChange>, DiffStats)> {
     let mut files = Vec::with_capacity(diff.deltas().len());
     let mut stats = DiffStats {
         files_changed: 0,
@@ -154,7 +183,7 @@ pub fn commit_detail(path: &str, sha: &str) -> AppResult<CommitDetail> {
         deletions: 0,
     };
     for idx in 0..diff.deltas().len() {
-        let patch = Patch::from_diff(&diff, idx)?;
+        let patch = Patch::from_diff(diff, idx)?;
         let (delta, additions, deletions) = match &patch {
             Some(p) => {
                 let (_, a, d) = p.line_stats()?;
@@ -185,6 +214,15 @@ pub fn commit_detail(path: &str, sha: &str) -> AppResult<CommitDetail> {
         });
     }
     stats.files_changed = files.len() as u32;
+    Ok((files, stats))
+}
+
+/// Metadata, changed files and totals of a commit.
+pub fn commit_detail(path: &str, sha: &str) -> AppResult<CommitDetail> {
+    let repo = Repository::open(path)?;
+    let commit = find_commit(&repo, sha)?;
+    let diff = commit_diff(&repo, &commit, DiffSettings::new(Some(0), None))?;
+    let (files, stats) = changes_of(&diff)?;
 
     let author = commit.author();
     let committer = commit.committer();
@@ -212,19 +250,92 @@ pub fn file_diff(
     path: &str,
     sha: &str,
     file_path: &str,
-    context: Option<u32>,
+    settings: DiffSettings,
 ) -> AppResult<FileDiff> {
     let repo = Repository::open(path)?;
     let commit = find_commit(&repo, sha)?;
-    let diff = commit_diff(&repo, &commit, context.unwrap_or(DEFAULT_CONTEXT))?;
+    let diff = commit_diff(&repo, &commit, settings)?;
+    file_diff_of(&diff, file_path)
+}
 
-    let idx = find_delta(&diff, file_path)
+fn file_diff_of(diff: &Diff<'_>, file_path: &str) -> AppResult<FileDiff> {
+    let idx = find_delta(diff, file_path)
         .ok_or_else(|| AppError::Other(format!("file not in commit: {file_path}")))?;
-
-    let Some(patch) = Patch::from_diff(&diff, idx)? else {
+    let Some(patch) = Patch::from_diff(diff, idx)? else {
         return Err(AppError::Other(format!("no diff for: {file_path}")));
     };
     build_file_diff(&patch)
+}
+
+/// Short description of a commit, for headers.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct CommitBrief {
+    pub sha: String,
+    pub short_sha: String,
+    pub summary: String,
+    pub author_name: String,
+    pub author_time: i64,
+}
+
+fn brief_of(commit: &git2::Commit<'_>) -> CommitBrief {
+    let id = commit.id().to_string();
+    CommitBrief {
+        short_sha: id.chars().take(7).collect(),
+        sha: id,
+        summary: lossy(commit.summary_bytes().unwrap_or_default()),
+        author_name: lossy(commit.author().name_bytes()),
+        author_time: commit.author().when().seconds(),
+    }
+}
+
+/// Files changed between two commits (`from` is the base, `to` the target).
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CompareDetail {
+    pub from: CommitBrief,
+    pub to: CommitBrief,
+    pub files: Vec<FileChange>,
+    pub stats: DiffStats,
+}
+
+fn compare_diff<'r>(
+    repo: &'r Repository,
+    from: &git2::Commit<'r>,
+    to: &git2::Commit<'r>,
+    settings: DiffSettings,
+) -> AppResult<Diff<'r>> {
+    trees_diff(repo, Some(&from.tree()?), &to.tree()?, settings)
+}
+
+/// Changed files and totals between two commits.
+pub fn compare_detail(path: &str, from: &str, to: &str) -> AppResult<CompareDetail> {
+    let repo = Repository::open(path)?;
+    let from = find_commit(&repo, from)?;
+    let to = find_commit(&repo, to)?;
+    let diff = compare_diff(&repo, &from, &to, DiffSettings::new(Some(0), None))?;
+    let (files, stats) = changes_of(&diff)?;
+    Ok(CompareDetail {
+        from: brief_of(&from),
+        to: brief_of(&to),
+        files,
+        stats,
+    })
+}
+
+/// Line diff of one file between two commits.
+pub fn compare_file_diff(
+    path: &str,
+    from: &str,
+    to: &str,
+    file_path: &str,
+    settings: DiffSettings,
+) -> AppResult<FileDiff> {
+    let repo = Repository::open(path)?;
+    let from = find_commit(&repo, from)?;
+    let to = find_commit(&repo, to)?;
+    let diff = compare_diff(&repo, &from, &to, settings)?;
+    file_diff_of(&diff, file_path)
 }
 
 /// Index of the delta whose new or old path is `file_path`.
@@ -394,7 +505,13 @@ mod tests {
         assert_eq!(f.old_path.as_deref(), Some("old.txt"));
         assert_eq!((f.additions, f.deletions), (1, 0));
 
-        let fd = file_diff(fx.path_str(), &c.to_string(), "new.txt", None).unwrap();
+        let fd = file_diff(
+            fx.path_str(),
+            &c.to_string(),
+            "new.txt",
+            DiffSettings::new(None, None),
+        )
+        .unwrap();
         assert_eq!(fd.status, FileStatus::Renamed);
         assert_eq!(fd.old_path.as_deref(), Some("old.txt"));
     }
@@ -418,7 +535,13 @@ mod tests {
         let f = change(&d, "img.bin");
         assert!(f.is_binary);
         assert_eq!((f.additions, f.deletions), (0, 0));
-        let fd = file_diff(fx.path_str(), &c.to_string(), "img.bin", None).unwrap();
+        let fd = file_diff(
+            fx.path_str(),
+            &c.to_string(),
+            "img.bin",
+            DiffSettings::new(None, None),
+        )
+        .unwrap();
         assert!(fd.is_binary);
         assert!(fd.hunks.is_empty());
     }
@@ -430,7 +553,13 @@ mod tests {
         fx.commit("a.txt", &base, "first");
         let changed = base.replace("l5\n", "five\nextra\n");
         let c = fx.commit("a.txt", &changed, "second");
-        let fd = file_diff(fx.path_str(), &c.to_string(), "a.txt", None).unwrap();
+        let fd = file_diff(
+            fx.path_str(),
+            &c.to_string(),
+            "a.txt",
+            DiffSettings::new(None, None),
+        )
+        .unwrap();
         assert_eq!(fd.hunks.len(), 1);
         let h = &fd.hunks[0];
         assert_eq!((h.old_start, h.old_lines), (2, 7));
@@ -456,7 +585,7 @@ mod tests {
         let c = fx.commit("a.txt", &base.replace("l10\n", "ten\n"), "second");
         let sha = c.to_string();
         let count = |ctx| {
-            let fd = file_diff(fx.path_str(), &sha, "a.txt", ctx).unwrap();
+            let fd = file_diff(fx.path_str(), &sha, "a.txt", DiffSettings::new(ctx, None)).unwrap();
             fd.hunks[0].lines.len()
         };
         assert_eq!(count(None), 8);
@@ -469,7 +598,13 @@ mod tests {
         let fx = Fixture::new();
         fx.commit("a.txt", "one\n", "first");
         let c = fx.commit("a.txt", "one\ntwo", "second");
-        let fd = file_diff(fx.path_str(), &c.to_string(), "a.txt", None).unwrap();
+        let fd = file_diff(
+            fx.path_str(),
+            &c.to_string(),
+            "a.txt",
+            DiffSettings::new(None, None),
+        )
+        .unwrap();
         let meta: Vec<_> = fd.hunks[0]
             .lines
             .iter()
@@ -486,7 +621,13 @@ mod tests {
             .map(|i| format!("{i}\n"))
             .collect();
         let c = fx.commit("big.txt", &big, "big");
-        let fd = file_diff(fx.path_str(), &c.to_string(), "big.txt", None).unwrap();
+        let fd = file_diff(
+            fx.path_str(),
+            &c.to_string(),
+            "big.txt",
+            DiffSettings::new(None, None),
+        )
+        .unwrap();
         assert!(fd.truncated);
         let n: usize = fd.hunks.iter().map(|h| h.lines.len()).sum();
         assert_eq!(n, MAX_DIFF_LINES);
@@ -496,7 +637,15 @@ mod tests {
     fn unknown_file_is_an_error() {
         let fx = Fixture::new();
         let c = fx.commit("a.txt", "x\n", "first");
-        assert!(file_diff(fx.path_str(), &c.to_string(), "nope.txt", None).is_err());
+        assert!(
+            file_diff(
+                fx.path_str(),
+                &c.to_string(),
+                "nope.txt",
+                DiffSettings::new(None, None)
+            )
+            .is_err()
+        );
         assert!(commit_detail(fx.path_str(), "deadbeef").is_err());
     }
 
@@ -509,5 +658,74 @@ mod tests {
         assert_eq!(d.files.len(), 1);
         assert_eq!(d.files[0].path, "a.txt");
         assert_eq!(d.files[0].status, FileStatus::Modified);
+    }
+
+    #[test]
+    fn ignore_whitespace_hides_whitespace_only_changes() {
+        let fx = Fixture::new();
+        fx.commit("a.txt", "fn a() {\n    x();\n}\n", "first");
+        let c = fx.commit("a.txt", "fn a() {\n\tx();  \n}\n", "reindent");
+        let sha = c.to_string();
+        let plain = file_diff(fx.path_str(), &sha, "a.txt", DiffSettings::new(None, None)).unwrap();
+        assert!(!plain.hunks.is_empty());
+        let ignored = file_diff(
+            fx.path_str(),
+            &sha,
+            "a.txt",
+            DiffSettings::new(None, Some(true)),
+        )
+        .unwrap();
+        assert!(ignored.hunks.is_empty());
+
+        // Real changes still show up next to whitespace noise.
+        let c = fx.commit("a.txt", "fn a() {\n  x();\n  y();\n}\n", "add y");
+        let ignored = file_diff(
+            fx.path_str(),
+            &c.to_string(),
+            "a.txt",
+            DiffSettings::new(None, Some(true)),
+        )
+        .unwrap();
+        let adds: Vec<_> = ignored.hunks[0]
+            .lines
+            .iter()
+            .filter(|l| l.kind == LineKind::Add)
+            .collect();
+        assert_eq!(adds.len(), 1);
+        assert_eq!(adds[0].content.trim(), "y();");
+    }
+
+    #[test]
+    fn compare_two_commits() {
+        let fx = Fixture::new();
+        let base = fx.commit("a.txt", "1\n2\n3\n", "first");
+        fx.commit("b.txt", "x\n", "second");
+        let top = fx.commit("a.txt", "1\nTWO\n3\n", "third");
+        let d = compare_detail(fx.path_str(), &base.to_string(), &top.to_string()).unwrap();
+        assert_eq!(d.from.sha, base.to_string());
+        assert_eq!(d.to.summary, "third");
+        assert_eq!(d.from.short_sha.len(), 7);
+        assert_eq!(d.files.len(), 2);
+        assert_eq!(d.stats.files_changed, 2);
+        let a = d.files.iter().find(|f| f.path == "a.txt").unwrap();
+        assert_eq!((a.additions, a.deletions), (1, 1));
+        let b = d.files.iter().find(|f| f.path == "b.txt").unwrap();
+        assert_eq!(b.status, FileStatus::Added);
+
+        let fd = compare_file_diff(
+            fx.path_str(),
+            &base.to_string(),
+            &top.to_string(),
+            "a.txt",
+            DiffSettings::new(None, None),
+        )
+        .unwrap();
+        assert_eq!(fd.hunks.len(), 1);
+
+        // Reversed direction swaps additions and deletions of the new file.
+        let rev = compare_detail(fx.path_str(), &top.to_string(), &base.to_string()).unwrap();
+        let b = rev.files.iter().find(|f| f.path == "b.txt").unwrap();
+        assert_eq!(b.status, FileStatus::Deleted);
+        assert!(compare_detail(fx.path_str(), "deadbeef", &top.to_string()).is_err());
     }
 }

@@ -13,6 +13,8 @@
     /** Extra highlighted paths (multi-selection). */
     checked?: ReadonlySet<string>;
     ondblclick?: (path: string) => void;
+    /** Right click on a file row. */
+    oncontext?: (file: FileChange, event: MouseEvent) => void;
     /** Buttons shown on hover at the end of each file row. */
     actions?: Snippet<[FileChange]>;
     showToggle?: boolean;
@@ -24,6 +26,7 @@
     onselect,
     checked,
     ondblclick,
+    oncontext,
     actions,
     showToggle = true,
   }: Props = $props();
@@ -104,6 +107,7 @@
             title={file.oldPath ? `${file.oldPath} → ${file.path}` : file.path}
             onclick={(e) => onselect(file.path, e)}
             ondblclick={() => ondblclick?.(file.path)}
+            oncontextmenu={(e) => oncontext?.(file, e)}
           >
             <StatusBadge status={file.status} />
             <span class="path">
@@ -150,6 +154,7 @@
               title={node.file.oldPath ? `${node.file.oldPath} → ${node.file.path}` : node.path}
               onclick={(e) => onselect(node.path, e)}
               ondblclick={() => ondblclick?.(node.path)}
+              oncontextmenu={(e) => oncontext?.(node.file, e)}
             >
               <StatusBadge status={node.file.status} />
               <span class="path">

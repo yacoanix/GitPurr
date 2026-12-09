@@ -1,12 +1,16 @@
 import * as api from "$lib/api/ops";
 import {
   IDLE_STATE,
+  IDLE_UNDO,
   type ConflictSide,
   type ConflictVersions,
   type FastForward,
   type OperationState,
   type OpResult,
+  type QuickAction,
   type ResetMode,
+  type TodoEntry,
+  type UndoInfo,
 } from "$lib/api/ops";
 import * as remoteApi from "$lib/api/remote";
 import type { NetworkOp } from "$lib/api/remote";
@@ -32,15 +36,27 @@ export interface OpErrorInfo extends OpError {
   title: string;
 }
 
+/** Button of a toast (e.g. "Redo" after an undo). */
+export interface NoticeAction {
+  label: string;
+  run: () => void;
+}
+
 interface GlobalState {
   /** Short success / info message (toast). */
   notice: string | null;
+  noticeAction: NoticeAction | null;
   /** Non-blocking warning (toast), e.g. repeated auto-fetch failures. */
   warning: string | null;
   error: OpErrorInfo | null;
 }
 
-export const opsUi: GlobalState = $state({ notice: null, warning: null, error: null });
+export const opsUi: GlobalState = $state({
+  notice: null,
+  noticeAction: null,
+  warning: null,
+  error: null,
+});
 
 export function warn(message: string): void {
   opsUi.warning = message;
@@ -53,12 +69,14 @@ export function dismissWarning(): void {
 /** What the busy spinner of the toolbar belongs to. */
 export type Activity = NetworkOp | "stash" | "pop";
 
-export function notify(message: string): void {
+export function notify(message: string, action: NoticeAction | null = null): void {
   opsUi.notice = message;
+  opsUi.noticeAction = action;
 }
 
 export function dismissNotice(): void {
   opsUi.notice = null;
+  opsUi.noticeAction = null;
 }
 
 export function dismissOpError(): void {
@@ -78,6 +96,8 @@ export interface RunOptions {
   label: string;
   /** Toast shown when the operation succeeds. */
   success?: string;
+  /** Button shown in the success toast. */
+  successAction?: NoticeAction;
   /** Error kinds the caller handles itself (no error panel). */
   silentKinds?: string[];
   /** Toolbar button that shows a spinner; network ones also drive the progress bar. */
@@ -117,6 +137,8 @@ export class RepoOps {
   /** Toolbar button the running operation belongs to. */
   activity = $state<Activity | null>(null);
   state = $state.raw<OperationState>(IDLE_STATE);
+  /** What undo / redo would do right now. */
+  undoInfo = $state.raw<UndoInfo>(IDLE_UNDO);
 
   /** File shown in the conflict view. */
   conflictFile = $state<string | null>(null);
@@ -148,7 +170,15 @@ export class RepoOps {
     } catch {
       this.state = IDLE_STATE;
     }
-    await this.syncConflictView();
+    await Promise.all([this.syncConflictView(), this.refreshUndo()]);
+  }
+
+  async refreshUndo(): Promise<void> {
+    try {
+      this.undoInfo = await api.getUndoInfo(this.path);
+    } catch {
+      this.undoInfo = IDLE_UNDO;
+    }
   }
 
   scheduleStateRefresh(delay = STATE_DEBOUNCE_MS): void {
@@ -184,7 +214,7 @@ export class RepoOps {
       const result = await op();
       const conflicts = isOpResult(result) && result.status === "conflicts";
       if (conflicts) notify(t("ops.conflicts"));
-      else if (options.success) notify(options.success);
+      else if (options.success) notify(options.success, options.successAction ?? null);
       return { ok: true, conflicts, error: null };
     } catch (e) {
       const error = toOpError(e);
@@ -339,6 +369,82 @@ export class RepoOps {
         success: t(merging ? "ops.done.merge" : "ops.done.rebase", { name: plan.ref }),
       },
     );
+  }
+
+  // -- history editing ----------------------------------------------------
+
+  /** Runs the interactive rebase of `base..HEAD` with the edited todo list. */
+  rebaseInteractive(
+    base: string | null,
+    entries: TodoEntry[],
+    autostash: boolean,
+  ): Promise<RunOutcome> {
+    return this.run(() => api.rebaseInteractive(this.path, base, entries, autostash), {
+      label: this.label("ops.label.rebaseInteractive"),
+      success: t("ops.done.rebaseInteractive"),
+    });
+  }
+
+  /** Reword, squash, drop or move one commit of the current branch. */
+  quickRewrite(
+    sha: string,
+    action: QuickAction,
+    message: string | null,
+    autostash: boolean,
+  ): Promise<RunOutcome> {
+    return this.run(() => api.quickRewrite(this.path, sha, action, message, autostash), {
+      label: this.label("ops.label.rewrite"),
+      success: t("ops.done.rewrite"),
+    });
+  }
+
+  // -- undo / redo ---------------------------------------------------------
+
+  undo(): Promise<RunOutcome> {
+    return this.step("undo");
+  }
+
+  redo(): Promise<RunOutcome> {
+    return this.step("redo");
+  }
+
+  /**
+   * Moves the branch back (undo) or forward (redo) over the last operation GitPurr ran.
+   * Uncommitted changes are kept; if they collide a hard reset is offered.
+   */
+  private async step(direction: "undo" | "redo"): Promise<RunOutcome> {
+    const info = this.undoInfo;
+    const entry = direction === "undo" ? info.undo : info.redo;
+    if (!entry || this.locked) return NOT_RUN;
+    const undoing = direction === "undo";
+    const what = t(`undo.kind.${entry.kind}` as MessageKey);
+    if (info.dirty && entry.keep) {
+      const ok = await askConfirm({
+        title: t("undo.dirty.title"),
+        message: t("undo.dirty.message", { what }),
+        confirmLabel: t(undoing ? "undo.confirm" : "undo.redo.confirm"),
+      });
+      if (!ok) return NOT_RUN;
+    }
+    const attempt = (force: boolean) =>
+      this.run(() => (undoing ? api.undoLast : api.redoLast)(this.path, force), {
+        label: t(undoing ? "undo.label" : "undo.redo.label"),
+        success: t(undoing ? "undo.done" : "undo.redo.done", { what }),
+        successAction: {
+          label: t(undoing ? "undo.redo.action" : "undo.action"),
+          run: () => void (undoing ? this.redo() : this.undo()),
+        },
+        silentKinds: force ? [] : ["dirtyWorktree"],
+      });
+    const outcome = await attempt(false);
+    if (outcome.error?.kind !== "dirtyWorktree") return outcome;
+    const force = await askConfirm({
+      title: t("undo.hard.title"),
+      message: t("undo.hard.message", { what }),
+      confirmLabel: t("undo.hard.confirm"),
+      danger: true,
+    });
+    return force ? attempt(true) : outcome;
   }
 
   // -- stash ---------------------------------------------------------------
@@ -537,6 +643,7 @@ export function resetOps(): void {
   for (const ops of opsByRepo.values()) ops.dispose();
   opsByRepo.clear();
   opsUi.notice = null;
+  opsUi.noticeAction = null;
   opsUi.warning = null;
   opsUi.error = null;
 }

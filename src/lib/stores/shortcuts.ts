@@ -17,6 +17,8 @@ export type ShortcutId =
   | "newBranch"
   | "stash"
   | "popStash"
+  | "undo"
+  | "redo"
   | "search"
   | "toggleSidebar"
   | "toggleDetail"
@@ -93,6 +95,8 @@ export const SHORTCUTS: readonly Shortcut[] = [
   { id: "newBranch", group: "repository", combos: ["Mod+Shift+B"], label: "shortcut.newBranch" },
   { id: "stash", group: "repository", combos: ["Mod+Shift+S"], label: "shortcut.stash" },
   { id: "popStash", group: "repository", combos: ["Mod+Shift+O"], label: "shortcut.popStash" },
+  { id: "undo", group: "repository", combos: ["Mod+Z"], label: "shortcut.undo" },
+  { id: "redo", group: "repository", combos: ["Mod+Shift+Z", "Mod+Y"], label: "shortcut.redo" },
   { id: "toggleSidebar", group: "view", combos: ["Mod+B"], label: "shortcut.toggleSidebar" },
   { id: "toggleDetail", group: "view", combos: ["Mod+J"], label: "shortcut.toggleDetail" },
 ];

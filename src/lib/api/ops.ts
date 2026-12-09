@@ -110,3 +110,98 @@ export const validateBranchName = (path: string, name: string) =>
 
 export const validateTagName = (path: string, name: string) =>
   invoke<NameCheck>("validate_tag_name", { path, name });
+
+// ---------------------------------------------------------- history editing
+
+export type TodoAction = "pick" | "reword" | "edit" | "squash" | "fixup" | "drop";
+
+/** One line of the rebase todo, oldest commit first. */
+export interface TodoEntry {
+  sha: string;
+  action: TodoAction;
+  /** New message of the resulting commit (reword, or the first commit of a squash group). */
+  message: string | null;
+}
+
+export interface RebaseCommit {
+  sha: string;
+  shortSha: string;
+  summary: string;
+  message: string;
+  author: string;
+  time: number;
+  /** Already in the upstream branch: rewriting it needs a force push. */
+  pushed: boolean;
+}
+
+export interface RebasePlan {
+  base: string | null;
+  branch: string;
+  upstream: string | null;
+  /** Oldest first, like the rebase todo. */
+  commits: RebaseCommit[];
+  hasMerges: boolean;
+  dirty: boolean;
+}
+
+export type QuickAction = "reword" | "squash-into-parent" | "drop" | "move-up" | "move-down";
+
+export interface RewriteScope {
+  isHead: boolean;
+  onBranch: boolean;
+  isMerge: boolean;
+  hasParent: boolean;
+  pushed: boolean;
+  parentPushed: boolean;
+  dirty: boolean;
+  message: string;
+}
+
+export type JournalKind =
+  "commit" | "amend" | "reset" | "merge" | "pull" | "rebase" | "cherryPick" | "revert" | "rewrite";
+
+export interface JournalEntryInfo {
+  kind: JournalKind;
+  branch: string | null;
+  /** Position the step moves HEAD to. */
+  target: string;
+  /** Runs `reset --keep`: uncommitted changes need confirmation. */
+  keep: boolean;
+}
+
+export interface UndoInfo {
+  undo: JournalEntryInfo | null;
+  redo: JournalEntryInfo | null;
+  dirty: boolean;
+}
+
+export const IDLE_UNDO: UndoInfo = { undo: null, redo: null, dirty: false };
+
+export const getRebasePlan = (path: string, base: string | null) =>
+  invoke<RebasePlan>("get_rebase_plan", { path, base });
+
+export const rebaseInteractive = (
+  path: string,
+  base: string | null,
+  entries: TodoEntry[],
+  autostash: boolean,
+) => invoke<OpResult>("rebase_interactive", { path, base, entries, autostash });
+
+export const quickRewrite = (
+  path: string,
+  sha: string,
+  action: QuickAction,
+  message: string | null,
+  autostash: boolean,
+) => invoke<OpResult>("quick_rewrite", { path, sha, action, message, autostash });
+
+export const getRewriteScope = (path: string, sha: string) =>
+  invoke<RewriteScope>("get_rewrite_scope", { path, sha });
+
+export const getUndoInfo = (path: string) => invoke<UndoInfo>("get_undo_info", { path });
+
+export const undoLast = (path: string, force: boolean) =>
+  invoke<{ kind: JournalKind }>("undo_last", { path, force });
+
+export const redoLast = (path: string, force: boolean) =>
+  invoke<{ kind: JournalKind }>("redo_last", { path, force });

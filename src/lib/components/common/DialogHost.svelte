@@ -8,6 +8,8 @@
   import PromptDialog from "./PromptDialog.svelte";
   import Toast from "./Toast.svelte";
   import ShortcutsDialog from "./ShortcutsDialog.svelte";
+  import RebaseEditor from "$lib/components/rebase/RebaseEditor.svelte";
+  import { rebaseUi } from "$lib/stores/rebase.svelte";
   import SettingsDialog from "$lib/components/layout/SettingsDialog.svelte";
   import { settingsUi } from "$lib/stores/settings.svelte";
   import { answerChoice, answerConfirm, answerPrompt, dialogs } from "$lib/stores/dialogs.svelte";
@@ -20,6 +22,10 @@
 
 {#if settingsUi.shortcuts}
   <ShortcutsDialog />
+{/if}
+
+{#if rebaseUi.editor && rebaseUi.path}
+  <RebaseEditor path={rebaseUi.path} editor={rebaseUi.editor} />
 {/if}
 
 <ContextMenuHost />
@@ -61,4 +67,10 @@
 {/if}
 
 <Toast message={opsUi.warning} ondismiss={dismissWarning} timeout={9000} tone="error" />
-<Toast message={opsUi.notice} ondismiss={dismissNotice} timeout={4000} tone="info" />
+<Toast
+  message={opsUi.notice}
+  ondismiss={dismissNotice}
+  timeout={opsUi.noticeAction ? 9000 : 4000}
+  tone="info"
+  action={opsUi.noticeAction}
+/>

@@ -35,9 +35,16 @@ export function getWorkingDiff(
   path: string,
   filePath: string,
   staged: boolean,
+  ignoreWhitespace = false,
   contextLines?: number,
 ): Promise<FileDiff> {
-  return invoke<FileDiff>("get_working_diff", { path, filePath, staged, contextLines });
+  return invoke<FileDiff>("get_working_diff", {
+    path,
+    filePath,
+    staged,
+    contextLines,
+    ignoreWhitespace,
+  });
 }
 
 export function stageFiles(path: string, paths: string[]): Promise<void> {

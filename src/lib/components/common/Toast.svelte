@@ -7,8 +7,16 @@
     timeout?: number;
     /** `info` is a success notice, `error` (default) a failure. */
     tone?: "error" | "info";
+    /** Optional button next to the message (e.g. "Redo"); it also dismisses the toast. */
+    action?: { label: string; run: () => void } | null;
   }
-  let { message, ondismiss, timeout = 7000, tone = "error" }: Props = $props();
+  let { message, ondismiss, timeout = 7000, tone = "error", action = null }: Props = $props();
+
+  function runAction(): void {
+    const current = action;
+    ondismiss();
+    current?.run();
+  }
 
   $effect(() => {
     if (!message) return;
@@ -21,6 +29,9 @@
   <div class="toast" class:info={tone === "info"} role={tone === "info" ? "status" : "alert"}>
     <span class="dot" aria-hidden="true"></span>
     <span class="text">{message}</span>
+    {#if action}
+      <button class="action" onclick={runAction}>{action.label}</button>
+    {/if}
     <button
       class="close"
       onclick={ondismiss}
@@ -69,6 +80,20 @@
     flex: 1;
     min-width: 0;
     overflow-wrap: anywhere;
+  }
+  .action {
+    flex-shrink: 0;
+    padding: 2px 10px;
+    border: 1px solid var(--accent);
+    border-radius: 5px;
+    background: transparent;
+    color: var(--accent);
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .action:hover {
+    background: var(--hover);
   }
   .close {
     flex-shrink: 0;

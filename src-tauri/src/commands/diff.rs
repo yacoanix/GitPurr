@@ -3,7 +3,7 @@
 use tauri::State;
 
 use crate::error::{AppError, AppResult};
-use crate::git::diff::{self, CommitDetail, FileDiff};
+use crate::git::diff::{self, CommitDetail, CompareDetail, DiffSettings, FileDiff};
 use crate::git::graph::GraphCache;
 use crate::git::search;
 
@@ -26,9 +26,39 @@ pub async fn get_file_diff(
     sha: String,
     file_path: String,
     context_lines: Option<u32>,
+    ignore_whitespace: Option<bool>,
 ) -> AppResult<FileDiff> {
+    let settings = DiffSettings::new(context_lines, ignore_whitespace);
+    tauri::async_runtime::spawn_blocking(move || diff::file_diff(&path, &sha, &file_path, settings))
+        .await
+        .map_err(join_error)?
+}
+
+/// Files changed between two commits.
+#[tauri::command]
+pub async fn get_compare_detail(
+    path: String,
+    from: String,
+    to: String,
+) -> AppResult<CompareDetail> {
+    tauri::async_runtime::spawn_blocking(move || diff::compare_detail(&path, &from, &to))
+        .await
+        .map_err(join_error)?
+}
+
+/// Line diff of one file between two commits.
+#[tauri::command]
+pub async fn get_compare_file_diff(
+    path: String,
+    from: String,
+    to: String,
+    file_path: String,
+    context_lines: Option<u32>,
+    ignore_whitespace: Option<bool>,
+) -> AppResult<FileDiff> {
+    let settings = DiffSettings::new(context_lines, ignore_whitespace);
     tauri::async_runtime::spawn_blocking(move || {
-        diff::file_diff(&path, &sha, &file_path, context_lines)
+        diff::compare_file_diff(&path, &from, &to, &file_path, settings)
     })
     .await
     .map_err(join_error)?
