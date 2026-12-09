@@ -59,7 +59,18 @@ fn failure_message(stdout: &str, stderr: &str) -> String {
 /// Runs `git -C <repo> <args>`; `input` is written to stdin. A non-zero exit
 /// becomes `AppError::Git` carrying the trimmed stderr.
 pub fn run_git(repo: &str, args: &[&str], input: Option<&[u8]>) -> AppResult<String> {
+    run_git_env(repo, args, input, &[])
+}
+
+/// Like [`run_git`] with extra environment variables (e.g. `GIT_EDITOR=true`).
+pub fn run_git_env(
+    repo: &str,
+    args: &[&str],
+    input: Option<&[u8]>,
+    env: &[(&str, &str)],
+) -> AppResult<String> {
     let mut cmd = command(repo)?;
+    cmd.envs(env.iter().copied());
     cmd.args(args)
         .stdin(if input.is_some() {
             Stdio::piped()
@@ -117,6 +128,19 @@ mod tests {
         let fx = Fixture::new();
         let err = run_git(fx.path_str(), &["rev-parse", "--verify", "nope"], None).unwrap_err();
         assert!(matches!(err, AppError::Git(m) if !m.is_empty()));
+    }
+
+    #[test]
+    fn passes_extra_environment() {
+        let fx = Fixture::new();
+        let out = run_git_env(
+            fx.path_str(),
+            &["var", "GIT_EDITOR"],
+            None,
+            &[("GIT_EDITOR", "true")],
+        )
+        .unwrap();
+        assert_eq!(out.trim(), "true");
     }
 
     #[test]

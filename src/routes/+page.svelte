@@ -10,6 +10,7 @@
   import DetailPanel from "$lib/components/layout/DetailPanel.svelte";
   import TabBar from "$lib/components/layout/TabBar.svelte";
   import Toast from "$lib/components/common/Toast.svelte";
+  import DialogHost from "$lib/components/common/DialogHost.svelte";
   import DropOverlay from "$lib/components/common/DropOverlay.svelte";
   import { dismissError, repos, restoreTabs } from "$lib/stores/repos.svelte";
   import { initRepoEvents } from "$lib/stores/watch";
@@ -35,6 +36,7 @@
 </div>
 <Toast message={repos.error} ondismiss={dismissError} />
 <DropOverlay />
+<DialogHost />
 
 <style>
   :global(html, body) {

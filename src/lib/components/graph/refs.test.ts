@@ -57,3 +57,18 @@ describe("column widths", () => {
     expect(loadWidths(undefined)).toEqual(DEFAULT_WIDTHS);
   });
 });
+
+describe("groupRefs identifiers", () => {
+  it("exposes branch, remote and tag names for menus and drag & drop", () => {
+    const pills = groupRefs([
+      ref("main", "local", true),
+      ref("origin/main", "remote"),
+      ref("origin/dev", "remote"),
+      ref("v1", "tag"),
+    ]);
+    expect(pills[0]).toMatchObject({ localName: "main", remoteRef: "origin/main", tagName: null });
+    const dev = pills.find((p) => p.label === "origin/dev");
+    expect(dev).toMatchObject({ localName: null, remoteRef: "origin/dev" });
+    expect(pills.find((p) => p.tag)).toMatchObject({ tagName: "v1", localName: null });
+  });
+});

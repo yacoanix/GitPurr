@@ -3,9 +3,12 @@
   import type { CommitRow } from "$lib/api/graph";
   import { ROW_HEIGHT } from "./constants";
   import { formatAbsolute, formatDate } from "./format";
+  import { consumeDragClick } from "$lib/stores/dnd.svelte";
+  import { showContextMenu } from "$lib/stores/menuactions";
   import RefPills from "./RefPills.svelte";
 
   interface Props {
+    path: string;
     row: CommitRow | undefined;
     index: number;
     selected: boolean;
@@ -15,7 +18,7 @@
     onselect: (index: number) => void;
   }
 
-  let { row, index, selected, match = false, refWidth, now, onselect }: Props = $props();
+  let { path, row, index, selected, match = false, refWidth, now, onselect }: Props = $props();
 </script>
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
@@ -26,11 +29,21 @@
   class:placeholder={!row}
   style:top="{index * ROW_HEIGHT}px"
   style:height="{ROW_HEIGHT}px"
-  onclick={() => onselect(index)}
+  onclick={() => !consumeDragClick() && onselect(index)}
+  oncontextmenu={(e) => {
+    if (!row) return;
+    onselect(index);
+    showContextMenu(e, path, {
+      type: "commit",
+      sha: row.sha,
+      summary: row.summary,
+      isStash: row.isStash,
+    });
+  }}
 >
   {#if row}
     <div class="cell refs">
-      <RefPills refs={row.refs} color={row.graph.color} width={refWidth} />
+      <RefPills {path} refs={row.refs} color={row.graph.color} width={refWidth} />
     </div>
     <div class="cell graph"></div>
     <div class="cell message" class:dim={row.isMerge || row.isStash} title={row.summary}>

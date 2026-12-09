@@ -1,0 +1,144 @@
+//! Commands for branch, tag, commit, merge/rebase operations and conflict handling.
+
+use crate::error::{AppError, AppResult};
+use crate::git::ops::{
+    self, ConflictVersions, FastForward, NameCheck, OpResult, OperationState, ResetMode, Side,
+};
+
+async fn blocking<T: Send + 'static>(
+    f: impl FnOnce() -> AppResult<T> + Send + 'static,
+) -> AppResult<T> {
+    tauri::async_runtime::spawn_blocking(f)
+        .await
+        .map_err(|e| AppError::Other(e.to_string()))?
+}
+
+#[tauri::command]
+pub async fn checkout_branch(path: String, name: String) -> AppResult<()> {
+    blocking(move || ops::checkout_branch(&path, &name)).await
+}
+
+#[tauri::command]
+pub async fn checkout_remote_branch(path: String, remote_ref: String) -> AppResult<()> {
+    blocking(move || ops::checkout_remote_branch(&path, &remote_ref)).await
+}
+
+#[tauri::command]
+pub async fn checkout_commit(path: String, sha: String) -> AppResult<()> {
+    blocking(move || ops::checkout_commit(&path, &sha)).await
+}
+
+#[tauri::command]
+pub async fn create_branch(
+    path: String,
+    name: String,
+    start_point: String,
+    checkout: bool,
+) -> AppResult<()> {
+    blocking(move || ops::create_branch(&path, &name, &start_point, checkout)).await
+}
+
+#[tauri::command]
+pub async fn rename_branch(path: String, old: String, new: String) -> AppResult<()> {
+    blocking(move || ops::rename_branch(&path, &old, &new)).await
+}
+
+#[tauri::command]
+pub async fn delete_branch(path: String, name: String, force: bool) -> AppResult<()> {
+    blocking(move || ops::delete_branch(&path, &name, force)).await
+}
+
+#[tauri::command]
+pub async fn delete_remote_branch(path: String, remote: String, name: String) -> AppResult<()> {
+    blocking(move || ops::delete_remote_branch(&path, &remote, &name)).await
+}
+
+#[tauri::command]
+pub async fn set_upstream(path: String, branch: String, upstream: String) -> AppResult<()> {
+    blocking(move || ops::set_upstream(&path, &branch, &upstream)).await
+}
+
+#[tauri::command]
+pub async fn create_tag(
+    path: String,
+    name: String,
+    sha: String,
+    message: Option<String>,
+) -> AppResult<()> {
+    blocking(move || ops::create_tag(&path, &name, &sha, message.as_deref())).await
+}
+
+#[tauri::command]
+pub async fn delete_tag(path: String, name: String) -> AppResult<()> {
+    blocking(move || ops::delete_tag(&path, &name)).await
+}
+
+#[tauri::command]
+pub async fn cherry_pick(path: String, sha: String) -> AppResult<OpResult> {
+    blocking(move || ops::cherry_pick(&path, &sha)).await
+}
+
+#[tauri::command]
+pub async fn revert(path: String, sha: String) -> AppResult<OpResult> {
+    blocking(move || ops::revert(&path, &sha)).await
+}
+
+#[tauri::command]
+pub async fn reset(path: String, sha: String, mode: ResetMode) -> AppResult<()> {
+    blocking(move || ops::reset(&path, &sha, mode)).await
+}
+
+#[tauri::command]
+pub async fn merge(path: String, target: String, ff: FastForward) -> AppResult<OpResult> {
+    blocking(move || ops::merge(&path, &target, ff)).await
+}
+
+#[tauri::command]
+pub async fn rebase(path: String, onto: String) -> AppResult<OpResult> {
+    blocking(move || ops::rebase(&path, &onto)).await
+}
+
+#[tauri::command]
+pub async fn get_operation_state(path: String) -> AppResult<OperationState> {
+    blocking(move || ops::get_operation_state(&path)).await
+}
+
+#[tauri::command]
+pub async fn continue_operation(path: String) -> AppResult<OpResult> {
+    blocking(move || ops::continue_operation(&path)).await
+}
+
+#[tauri::command]
+pub async fn abort_operation(path: String) -> AppResult<()> {
+    blocking(move || ops::abort_operation(&path)).await
+}
+
+#[tauri::command]
+pub async fn skip_operation(path: String) -> AppResult<OpResult> {
+    blocking(move || ops::skip_operation(&path)).await
+}
+
+#[tauri::command]
+pub async fn mark_resolved(path: String, paths: Vec<String>) -> AppResult<()> {
+    blocking(move || ops::mark_resolved(&path, &paths)).await
+}
+
+#[tauri::command]
+pub async fn resolve_with(path: String, file: String, side: Side) -> AppResult<()> {
+    blocking(move || ops::resolve_with(&path, &file, side)).await
+}
+
+#[tauri::command]
+pub async fn get_conflict_versions(path: String, file: String) -> AppResult<ConflictVersions> {
+    blocking(move || ops::get_conflict_versions(&path, &file)).await
+}
+
+#[tauri::command]
+pub async fn validate_branch_name(path: String, name: String) -> AppResult<NameCheck> {
+    blocking(move || ops::validate_branch_name(&path, &name)).await
+}
+
+#[tauri::command]
+pub async fn validate_tag_name(path: String, name: String) -> AppResult<NameCheck> {
+    blocking(move || ops::validate_tag_name(&path, &name)).await
+}

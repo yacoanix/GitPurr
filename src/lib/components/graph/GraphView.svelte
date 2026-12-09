@@ -7,6 +7,7 @@
   import { getSearch } from "$lib/stores/search.svelte";
   import { getRepoCommit } from "$lib/stores/commit.svelte";
   import { ensureStatus, getRepoStatus } from "$lib/stores/status.svelte";
+  import { ensureOps } from "$lib/stores/ops.svelte";
   import {
     clampWidth,
     loadWidths,
@@ -132,6 +133,7 @@
   $effect(() => {
     ensureGraph(path);
     ensureStatus(path);
+    ensureOps(path);
   });
 
   // Anchor of the WIP node: the HEAD commit row.
@@ -370,6 +372,7 @@
           />
         {:else}
           <GraphRow
+            {path}
             row={graph.rowAt(c)}
             index={i}
             selected={!graph.wipSelected && graph.selectedIndex === c}

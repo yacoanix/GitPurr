@@ -10,6 +10,12 @@ pub enum AppError {
     Git(String),
     #[error("{0}")]
     Other(String),
+    /// Uncommitted changes block the operation.
+    #[error("{0}")]
+    DirtyWorktree(String),
+    /// A branch cannot be deleted because it has unmerged commits.
+    #[error("{0}")]
+    NotFullyMerged(String),
 }
 
 impl AppError {
@@ -19,6 +25,8 @@ impl AppError {
             AppError::Io(_) => "io",
             AppError::Git(_) => "git",
             AppError::Other(_) => "other",
+            AppError::DirtyWorktree(_) => "dirtyWorktree",
+            AppError::NotFullyMerged(_) => "notFullyMerged",
         }
     }
 }

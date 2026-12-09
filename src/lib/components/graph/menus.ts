@@ -1,0 +1,134 @@
+import type { MenuItem } from "$lib/components/common/menu";
+import { t } from "$lib/i18n";
+
+/** What was right-clicked. */
+export type MenuTarget =
+  | { type: "commit"; sha: string; summary: string; isStash: boolean }
+  | {
+      type: "local";
+      name: string;
+      isCurrent: boolean;
+      /** Remote branch it tracks or is paired with (`origin/main`), if any. */
+      remoteRef: string | null;
+    }
+  | { type: "remote"; fullName: string; remote: string; name: string }
+  | { type: "tag"; name: string };
+
+export interface MenuContext {
+  /** Checked-out branch, `null` when HEAD is detached. */
+  current: string | null;
+  /** An operation is running or waiting to be finished: history-changing items are disabled. */
+  locked: boolean;
+}
+
+function commitMenu(target: Extract<MenuTarget, { type: "commit" }>, ctx: MenuContext): MenuItem[] {
+  const copy: MenuItem[] = [
+    { id: "copy-sha", label: t("menu.copySha"), separator: !target.isStash },
+    { id: "copy-message", label: t("menu.copyMessage") },
+  ];
+  if (target.isStash) return copy.map((item) => ({ ...item, separator: false }));
+  const off = ctx.locked;
+  return [
+    { id: "checkout-commit", label: t("menu.checkoutCommit"), disabled: off },
+    { id: "create-branch", label: t("menu.createBranchHere"), disabled: off },
+    { id: "create-tag", label: t("menu.createTagHere"), disabled: off },
+    { id: "cherry-pick", label: t("menu.cherryPick"), disabled: off, separator: true },
+    { id: "revert", label: t("menu.revert"), disabled: off },
+    {
+      id: "reset",
+      label: t("menu.reset"),
+      disabled: off,
+      children: [
+        { id: "reset-soft", label: t("menu.reset.soft") },
+        { id: "reset-mixed", label: t("menu.reset.mixed") },
+        { id: "reset-hard", label: t("menu.reset.hard"), danger: true },
+      ],
+    },
+    ...copy,
+  ];
+}
+
+/** Merge / rebase entries relative to the current branch; `ref` is the other side. */
+function integrate(ref: string, ctx: MenuContext, same: boolean): MenuItem[] {
+  const unavailable = ctx.locked || ctx.current === null || same;
+  const current = ctx.current ?? "HEAD";
+  return [
+    {
+      id: "merge",
+      label: t("menu.mergeInto", { name: ref, current }),
+      disabled: unavailable,
+      separator: true,
+    },
+    {
+      id: "rebase",
+      label: t("menu.rebaseOnto", { current, name: ref }),
+      disabled: unavailable,
+    },
+  ];
+}
+
+function localMenu(target: Extract<MenuTarget, { type: "local" }>, ctx: MenuContext): MenuItem[] {
+  const off = ctx.locked;
+  const items: MenuItem[] = [
+    { id: "checkout", label: t("menu.checkout"), disabled: off || target.isCurrent },
+    ...integrate(target.name, ctx, target.isCurrent),
+    { id: "create-branch", label: t("menu.createBranchFrom"), disabled: off, separator: true },
+    { id: "rename", label: t("menu.rename"), disabled: off },
+    { id: "set-upstream", label: t("menu.setUpstream"), disabled: off },
+    {
+      id: "delete",
+      label: t("menu.deleteBranch"),
+      disabled: off || target.isCurrent,
+      danger: true,
+      separator: true,
+    },
+  ];
+  if (target.remoteRef) {
+    items.push({
+      id: "delete-remote",
+      label: t("menu.deleteRemoteBranch", { name: target.remoteRef }),
+      disabled: off,
+      danger: true,
+    });
+  }
+  items.push({ id: "copy-name", label: t("menu.copyName"), separator: true });
+  return items;
+}
+
+function remoteMenu(target: Extract<MenuTarget, { type: "remote" }>, ctx: MenuContext): MenuItem[] {
+  const off = ctx.locked;
+  return [
+    { id: "checkout", label: t("menu.checkoutTracking"), disabled: off },
+    ...integrate(target.fullName, ctx, false),
+    { id: "create-branch", label: t("menu.createBranchFrom"), disabled: off, separator: true },
+    {
+      id: "delete-remote",
+      label: t("menu.deleteRemoteBranch", { name: target.fullName }),
+      disabled: off,
+      danger: true,
+      separator: true,
+    },
+    { id: "copy-name", label: t("menu.copyName"), separator: true },
+  ];
+}
+
+function tagMenu(ctx: MenuContext): MenuItem[] {
+  return [
+    { id: "delete-tag", label: t("menu.deleteTag"), disabled: ctx.locked, danger: true },
+    { id: "copy-name", label: t("menu.copyName"), separator: true },
+  ];
+}
+
+/** Builds the context menu entries for a right-clicked commit, branch or tag. */
+export function buildMenu(target: MenuTarget, ctx: MenuContext): MenuItem[] {
+  switch (target.type) {
+    case "commit":
+      return commitMenu(target, ctx);
+    case "local":
+      return localMenu(target, ctx);
+    case "remote":
+      return remoteMenu(target, ctx);
+    case "tag":
+      return tagMenu(ctx);
+  }
+}

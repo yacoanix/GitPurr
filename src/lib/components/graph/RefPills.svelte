@@ -1,16 +1,72 @@
 <script lang="ts">
   import { t } from "$lib/i18n";
   import type { RefLabel } from "$lib/api/graph";
-  import { fitPills, groupRefs } from "./refs";
+  import { drag, beginDrag } from "$lib/stores/dnd.svelte";
+  import { showContextMenu, showDropMenu } from "$lib/stores/menuactions";
+  import { getRepoOps } from "$lib/stores/ops.svelte";
+  import { dropKey, type DragSource } from "./dnd";
+  import type { MenuTarget } from "./menus";
+  import { fitPills, groupRefs, type RefPill } from "./refs";
 
   interface Props {
+    path: string;
     refs: RefLabel[];
     /** Lane color index of the commit. */
     color: number;
     width: number;
   }
 
-  let { refs, color, width }: Props = $props();
+  let { path, refs, color, width }: Props = $props();
+
+  function sourceOf(pill: RefPill): DragSource | null {
+    if (pill.localName) return { name: pill.localName, remote: false };
+    if (pill.remoteRef) return { name: pill.remoteRef, remote: true };
+    return null;
+  }
+
+  function targetOf(pill: RefPill): MenuTarget | null {
+    if (pill.localName) {
+      return {
+        type: "local",
+        name: pill.localName,
+        isCurrent: pill.current,
+        remoteRef: pill.remoteRef,
+      };
+    }
+    if (pill.remoteRef) {
+      const slash = pill.remoteRef.indexOf("/");
+      return {
+        type: "remote",
+        fullName: pill.remoteRef,
+        remote: pill.remoteRef.slice(0, slash),
+        name: pill.remoteRef.slice(slash + 1),
+      };
+    }
+    if (pill.tagName) return { type: "tag", name: pill.tagName };
+    return null;
+  }
+
+  function onContextMenu(event: MouseEvent, pill: RefPill): void {
+    const target = targetOf(pill);
+    if (target) showContextMenu(event, path, target);
+  }
+
+  function onDblClick(event: MouseEvent, pill: RefPill): void {
+    const ops = getRepoOps(path);
+    if (ops.locked || (!pill.localName && !pill.remoteRef)) return;
+    event.stopPropagation();
+    if (pill.localName) {
+      if (!pill.current) void ops.checkout(pill.localName);
+    } else if (pill.remoteRef) {
+      void ops.checkoutRemote(pill.remoteRef);
+    }
+  }
+
+  function onPointerDown(event: PointerEvent, pill: RefPill): void {
+    const source = sourceOf(pill);
+    if (!source) return;
+    beginDrag(event, source, (target, x, y) => showDropMenu(path, source, target, x, y));
+  }
 
   const pills = $derived(groupRefs(refs));
   const fit = $derived(fitPills(pills, width - 12));
@@ -20,7 +76,19 @@
 {#if pills.length > 0}
   <div class="pills" style:--c="var(--lane-{color % 8})">
     {#each fit.shown as pill (pill.key)}
-      <span class="pill" class:current={pill.current} class:stash={pill.stash} title={pill.title}>
+      <!-- svelte-ignore a11y_no_static_element_interactions -->
+      <span
+        class="pill"
+        class:current={pill.current}
+        class:stash={pill.stash}
+        class:draggable={pill.localName !== null || pill.remoteRef !== null}
+        class:drop-over={pill.localName !== null && drag.over === dropKey(pill.localName)}
+        title={pill.title}
+        data-drop-branch={pill.localName}
+        oncontextmenu={(e) => onContextMenu(e, pill)}
+        ondblclick={(e) => onDblClick(e, pill)}
+        onpointerdown={(e) => onPointerDown(e, pill)}
+      >
         {#if pill.tag}
           <svg viewBox="0 0 16 16" aria-hidden="true">
             <path
@@ -99,6 +167,15 @@
   .pill.current {
     font-weight: 700;
     box-shadow: 0 0 8px color-mix(in srgb, var(--c) 55%, transparent);
+  }
+  .pill.draggable {
+    cursor: grab;
+    user-select: none;
+  }
+  .pill.drop-over {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+    background: color-mix(in srgb, var(--accent) 30%, transparent);
   }
   .pill.stash {
     border-style: dashed;

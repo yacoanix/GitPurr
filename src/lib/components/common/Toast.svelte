@@ -5,8 +5,10 @@
     message: string | null;
     ondismiss: () => void;
     timeout?: number;
+    /** `info` is a success notice, `error` (default) a failure. */
+    tone?: "error" | "info";
   }
-  let { message, ondismiss, timeout = 7000 }: Props = $props();
+  let { message, ondismiss, timeout = 7000, tone = "error" }: Props = $props();
 
   $effect(() => {
     if (!message) return;
@@ -16,7 +18,7 @@
 </script>
 
 {#if message}
-  <div class="toast" role="alert">
+  <div class="toast" class:info={tone === "info"} role={tone === "info" ? "status" : "alert"}>
     <span class="dot" aria-hidden="true"></span>
     <span class="text">{message}</span>
     <button
@@ -48,6 +50,12 @@
     box-shadow: var(--shadow);
     font-size: 13px;
     animation: slide-in 0.18s ease-out;
+  }
+  .toast.info {
+    border-left-color: var(--lane-4);
+  }
+  .toast.info .dot {
+    background: var(--lane-4);
   }
   .dot {
     flex-shrink: 0;
