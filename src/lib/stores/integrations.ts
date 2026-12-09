@@ -1,0 +1,91 @@
+import type { Account, ProviderId } from "$lib/api/integrations";
+import type { MessageKey } from "$lib/i18n";
+
+export const PROVIDERS: readonly ProviderId[] = ["github", "gitlab", "bitbucket"];
+
+export const DEFAULT_HOSTS: Record<ProviderId, string> = {
+  github: "github.com",
+  gitlab: "gitlab.com",
+  bitbucket: "bitbucket.org",
+};
+
+/** Bitbucket Cloud has a single host; the others accept GitHub Enterprise / self-managed ones. */
+export function hostEditable(provider: ProviderId): boolean {
+  return provider !== "bitbucket";
+}
+
+/** Bitbucket authenticates with the Atlassian e-mail next to the API token. */
+export function needsUsername(provider: ProviderId): boolean {
+  return provider === "bitbucket";
+}
+
+/** Permissions the token should have, shown next to the token field. */
+export const REQUIRED_SCOPES: Record<ProviderId, string> = {
+  github: "repo, read:user, read:org",
+  gitlab: "api, read_user, read_repository, write_repository",
+  bitbucket: "read:user:bitbucket, read:repository:bitbucket, write:repository:bitbucket",
+};
+
+export interface ConnectForm {
+  provider: ProviderId;
+  host: string;
+  username: string;
+  token: string;
+}
+
+/** True when the connect form has everything the backend needs to validate the token. */
+export function connectReady(form: ConnectForm): boolean {
+  if (form.token.trim() === "") return false;
+  if (needsUsername(form.provider) && form.username.trim() === "") return false;
+  if (hostEditable(form.provider) && /\s/.test(form.host.trim())) return false;
+  return true;
+}
+
+/** Accounts of one provider, defaults first, then by host and name. */
+export function accountsOf(accounts: readonly Account[], provider: ProviderId): Account[] {
+  return accounts
+    .filter((a) => a.provider === provider)
+    .sort(
+      (a, b) =>
+        a.host.localeCompare(b.host) ||
+        Number(b.isDefault) - Number(a.isDefault) ||
+        a.username.localeCompare(b.username),
+    );
+}
+
+const ERROR_KEYS: Record<string, MessageKey> = {
+  invalidToken: "integrations.error.invalidToken",
+  insufficientScopes: "integrations.error.scopes",
+  hostUnreachable: "integrations.error.host",
+  network: "integrations.error.network",
+  secretStorage: "integrations.error.keychain",
+};
+
+/** i18n key for a failed integrations call, or `null` when the raw message should be shown. */
+export function integrationErrorKey(kind: string | null): MessageKey | null {
+  return kind ? (ERROR_KEYS[kind] ?? null) : null;
+}
+
+export type CloneProtocol = "https" | "ssh";
+
+/** Clone URL of `repo` for the chosen protocol; SSH falls back to HTTPS when it has none. */
+export function repoCloneUrl(
+  repo: { cloneHttps: string; cloneSsh: string | null },
+  protocol: CloneProtocol,
+): string {
+  return protocol === "ssh" && repo.cloneSsh ? repo.cloneSsh : repo.cloneHttps;
+}
+
+/** Delay between the last keystroke and the repository search. */
+export const REPO_SEARCH_DELAY_MS = 300;
+
+/** Short label of the clone source: `@user · host`. */
+export function accountOptionLabel(account: Account): string {
+  return `${account.displayName} (@${account.username}) · ${account.host}`;
+}
+
+/** Page of an unfinished repository list after receiving `next`, without duplicates. */
+export function mergeRepos<T extends { fullName: string }>(current: T[], next: T[]): T[] {
+  const seen = new Set(current.map((r) => r.fullName));
+  return [...current, ...next.filter((r) => !seen.has(r.fullName))];
+}

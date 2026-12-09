@@ -6,6 +6,7 @@ pub mod commit;
 pub mod diff;
 pub mod graph;
 pub mod history;
+pub mod integrations;
 pub mod ops;
 pub mod remote;
 pub mod repo;

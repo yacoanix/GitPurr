@@ -1,0 +1,459 @@
+//! Accounts of Git hosting providers (GitHub, GitLab, Bitbucket Cloud).
+//!
+//! Metadata lives in a JSON file in the app config directory ([`store`]); secrets only in the OS
+//! keychain. Provider API access is one [`Provider`] implementation per host kind, with pure
+//! JSON parsing so it can be tested from fixtures. The accounts are also used to authenticate
+//! network git commands ([`git_auth`]).
+
+pub mod askpass;
+pub mod bitbucket;
+pub mod git_auth;
+pub mod github;
+pub mod gitlab;
+pub mod store;
+
+use std::time::Duration;
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use crate::error::{AppError, AppResult};
+
+/// Pages scanned when the provider cannot filter by name on the server.
+const SCAN_PAGES: u32 = 5;
+pub const PAGE_SIZE: u32 = 30;
+const SCAN_PAGE_SIZE: u32 = 100;
+const HTTP_TIMEOUT: Duration = Duration::from_secs(20);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ProviderKind {
+    Github,
+    Gitlab,
+    Bitbucket,
+}
+
+impl ProviderKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ProviderKind::Github => "github",
+            ProviderKind::Gitlab => "gitlab",
+            ProviderKind::Bitbucket => "bitbucket",
+        }
+    }
+
+    pub fn default_host(self) -> &'static str {
+        match self {
+            ProviderKind::Github => "github.com",
+            ProviderKind::Gitlab => "gitlab.com",
+            ProviderKind::Bitbucket => "bitbucket.org",
+        }
+    }
+
+    pub fn implementation(self) -> &'static dyn Provider {
+        match self {
+            ProviderKind::Github => &github::GitHub,
+            ProviderKind::Gitlab => &gitlab::GitLab,
+            ProviderKind::Bitbucket => &bitbucket::Bitbucket,
+        }
+    }
+}
+
+/// How an account proves who it is. Only tokens today; OAuth would add a variant (with refresh
+/// data) without touching the account metadata.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum Secret {
+    #[serde(rename_all = "camelCase")]
+    Token {
+        token: String,
+        /// Login used for HTTP Basic auth (Bitbucket: the Atlassian e-mail).
+        auth_user: Option<String>,
+    },
+}
+
+impl Secret {
+    pub fn token(&self) -> &str {
+        match self {
+            Secret::Token { token, .. } => token,
+        }
+    }
+
+    pub fn auth_user(&self) -> Option<&str> {
+        match self {
+            Secret::Token { auth_user, .. } => auth_user.as_deref(),
+        }
+    }
+}
+
+/// A connected account. Never contains a secret.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Account {
+    pub id: String,
+    pub provider: ProviderKind,
+    pub host: String,
+    pub username: String,
+    pub display_name: String,
+    pub avatar_url: Option<String>,
+    /// Unix timestamp in seconds.
+    pub created_at: u64,
+    pub use_for_git: bool,
+    /// Default account of its provider and host.
+    pub is_default: bool,
+}
+
+/// What the "current user" endpoint tells about the token owner.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UserInfo {
+    pub username: String,
+    pub display_name: String,
+    pub avatar_url: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RepoSummary {
+    pub name: String,
+    pub full_name: String,
+    pub owner: String,
+    pub description: Option<String>,
+    pub private: bool,
+    pub clone_https: String,
+    pub clone_ssh: Option<String>,
+    pub default_branch: Option<String>,
+    pub updated_at: Option<String>,
+    pub web_url: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RepoPage {
+    pub repos: Vec<RepoSummary>,
+    pub page: u32,
+    pub has_more: bool,
+}
+
+/// A repository listing request: path below the API base plus query parameters.
+pub struct ApiRequest {
+    pub path: String,
+    pub query: Vec<(String, String)>,
+}
+
+/// One hosting provider: where its API lives, how it authenticates, and how to read its JSON.
+pub trait Provider: Sync {
+    fn kind(&self) -> ProviderKind;
+    /// Base URL of the REST API for `host`.
+    fn api_base(&self, host: &str) -> String;
+    /// Headers that authenticate a request.
+    fn auth_headers(&self, secret: &Secret) -> Vec<(String, String)>;
+    /// Path of the "current user" endpoint.
+    fn user_path(&self) -> &'static str;
+    fn parse_user(&self, json: &Value) -> AppResult<UserInfo>;
+    /// Whether [`Provider::repos_request`] filters by `query` on the server.
+    fn server_search(&self) -> bool;
+    fn repos_request(&self, user: &UserInfo, query: &str, page: u32, per_page: u32) -> ApiRequest;
+    fn parse_repos(&self, json: &Value) -> AppResult<Vec<RepoSummary>>;
+    /// Inspects the response headers of the user call for missing permissions.
+    fn check_scopes(&self, _headers: &reqwest::header::HeaderMap) -> AppResult<()> {
+        Ok(())
+    }
+    /// Whether another page follows a listing of `returned` items.
+    fn has_more(&self, _json: &Value, returned: usize, per_page: u32) -> bool {
+        returned as u32 >= per_page
+    }
+    /// Git HTTPS user name to pair with the token.
+    fn git_username(&self, account: &Account) -> String;
+    /// Page where the user creates a token.
+    fn token_url(&self, host: &str) -> String;
+}
+
+// ------------------------------------------------------------------- hosts
+
+/// Lowercased `host[:port]` of what the user typed: scheme, credentials, path and trailing
+/// dots are dropped. Empty input gives the provider default.
+pub fn normalize_host(kind: ProviderKind, input: &str) -> AppResult<String> {
+    let mut s = input.trim().to_ascii_lowercase();
+    if s.is_empty() {
+        return Ok(kind.default_host().to_string());
+    }
+    if let Some((_, rest)) = s.split_once("://") {
+        s = rest.to_string();
+    }
+    let authority = s.split(['/', '?', '#']).next().unwrap_or("");
+    let host = authority.rsplit('@').next().unwrap_or("");
+    let host = host.trim_end_matches('.');
+    let (name, port) = match host.rsplit_once(':') {
+        Some((n, p)) => (n, Some(p)),
+        None => (host, None),
+    };
+    let valid_name = !name.is_empty()
+        && !name.starts_with(['-', '.'])
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '.');
+    let valid_port = port.is_none_or(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_digit()));
+    if !valid_name || !valid_port {
+        return Err(AppError::Other(format!("invalid host: {}", input.trim())));
+    }
+    let host = host.to_string();
+    if kind == ProviderKind::Bitbucket && host != kind.default_host() {
+        return Err(AppError::Other(
+            "only Bitbucket Cloud (bitbucket.org) is supported".into(),
+        ));
+    }
+    Ok(host)
+}
+
+/// Where the user creates a token for `host`.
+pub fn token_page_url(kind: ProviderKind, host: &str) -> String {
+    kind.implementation().token_url(host)
+}
+
+/// Stable account id: `provider:host:username` in lowercase.
+pub fn account_id(kind: ProviderKind, host: &str, username: &str) -> String {
+    format!("{}:{}:{}", kind.as_str(), host, username).to_ascii_lowercase()
+}
+
+// -------------------------------------------------------------------- http
+
+fn client() -> AppResult<reqwest::blocking::Client> {
+    reqwest::blocking::Client::builder()
+        .timeout(HTTP_TIMEOUT)
+        .user_agent(concat!("GitPurr/", env!("CARGO_PKG_VERSION")))
+        .build()
+        .map_err(|_| AppError::Network("could not start the HTTP client".into()))
+}
+
+/// The raw `reqwest` error may embed the URL (and with it user typed text); it is never echoed.
+fn transport_error(host: &str, err: &reqwest::Error) -> AppError {
+    if err.is_timeout() {
+        AppError::HostUnreachable(format!("{host} did not answer in time"))
+    } else if err.is_connect() {
+        AppError::HostUnreachable(format!("cannot reach {host}"))
+    } else {
+        AppError::Network(format!("request to {host} failed"))
+    }
+}
+
+struct ApiResponse {
+    json: Value,
+    headers: reqwest::header::HeaderMap,
+}
+
+fn get(
+    provider: &dyn Provider,
+    host: &str,
+    secret: &Secret,
+    path: &str,
+    query: &[(String, String)],
+) -> AppResult<ApiResponse> {
+    let url = format!("{}{}", provider.api_base(host), path);
+    let mut req = client()?.get(&url).query(query);
+    for (k, v) in provider.auth_headers(secret) {
+        req = req.header(k, v);
+    }
+    let resp = req
+        .header("Accept", "application/json")
+        .send()
+        .map_err(|e| transport_error(host, &e))?;
+    let status = resp.status();
+    let headers = resp.headers().clone();
+    if status.is_success() {
+        let json = resp
+            .json::<Value>()
+            .map_err(|_| AppError::Network(format!("{host} sent an unexpected answer")))?;
+        return Ok(ApiResponse { json, headers });
+    }
+    Err(match status.as_u16() {
+        401 => AppError::InvalidToken("the provider rejected the token".into()),
+        403 => AppError::InsufficientScopes(
+            "the token is missing permissions or access was denied".into(),
+        ),
+        404 => AppError::HostUnreachable(format!(
+            "{host} does not look like a {} server",
+            provider.kind().as_str()
+        )),
+        429 => AppError::Network("rate limit reached, try again later".into()),
+        code => AppError::Network(format!("{host} answered with HTTP {code}")),
+    })
+}
+
+/// Calls the "current user" endpoint; the account is only worth saving when this succeeds.
+pub fn fetch_user(kind: ProviderKind, host: &str, secret: &Secret) -> AppResult<UserInfo> {
+    let provider = kind.implementation();
+    let resp = get(provider, host, secret, provider.user_path(), &[])?;
+    provider.check_scopes(&resp.headers)?;
+    provider.parse_user(&resp.json)
+}
+
+/// One page of repositories the account can see. With a `query` and no server-side search the
+/// first [`SCAN_PAGES`] pages are filtered locally and returned as a single page.
+pub fn list_repos(
+    account: &Account,
+    secret: &Secret,
+    query: &str,
+    page: u32,
+) -> AppResult<RepoPage> {
+    let provider = account.provider.implementation();
+    let host = account.host.as_str();
+    let user = UserInfo {
+        username: account.username.clone(),
+        display_name: account.display_name.clone(),
+        avatar_url: None,
+    };
+    let query = query.trim();
+    let page = page.max(1);
+    let fetch = |p: u32, per_page: u32, q: &str| -> AppResult<(Vec<RepoSummary>, bool)> {
+        let req = provider.repos_request(&user, q, p, per_page);
+        let resp = get(provider, host, secret, &req.path, &req.query)?;
+        let repos = provider.parse_repos(&resp.json)?;
+        let more = provider.has_more(&resp.json, repos.len(), per_page);
+        Ok((repos, more))
+    };
+    if query.is_empty() || provider.server_search() {
+        let (repos, has_more) = fetch(page, PAGE_SIZE, query)?;
+        return Ok(RepoPage {
+            repos,
+            page,
+            has_more,
+        });
+    }
+    let mut found = Vec::new();
+    for p in 1..=SCAN_PAGES {
+        let (repos, more) = fetch(p, SCAN_PAGE_SIZE, "")?;
+        found.extend(repos.into_iter().filter(|r| matches_query(r, query)));
+        if !more {
+            break;
+        }
+    }
+    Ok(RepoPage {
+        repos: found,
+        page: 1,
+        has_more: false,
+    })
+}
+
+pub fn matches_query(repo: &RepoSummary, query: &str) -> bool {
+    let q = query.to_lowercase();
+    repo.full_name.to_lowercase().contains(&q)
+        || repo
+            .description
+            .as_deref()
+            .is_some_and(|d| d.to_lowercase().contains(&q))
+}
+
+// ------------------------------------------------------------- json helpers
+
+pub(crate) fn str_field(v: &Value, key: &str) -> Option<String> {
+    v.get(key)
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+}
+
+pub(crate) fn require(v: &Value, key: &str) -> AppResult<String> {
+    str_field(v, key)
+        .ok_or_else(|| AppError::Network(format!("unexpected answer: missing field '{key}'")))
+}
+
+/// Removes `user@` credentials from an HTTP(S) URL.
+pub(crate) fn strip_userinfo(url: &str) -> String {
+    if let Some((scheme, rest)) = url.split_once("://") {
+        let end = rest.find('/').unwrap_or(rest.len());
+        if let Some(at) = rest[..end].rfind('@') {
+            return format!("{scheme}://{}", &rest[at + 1..]);
+        }
+    }
+    url.to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn normalizes_hosts() {
+        let gh = ProviderKind::Github;
+        assert_eq!(normalize_host(gh, "").unwrap(), "github.com");
+        assert_eq!(normalize_host(gh, "  GitHub.com ").unwrap(), "github.com");
+        assert_eq!(
+            normalize_host(gh, "https://ghe.corp.example/api/v3/").unwrap(),
+            "ghe.corp.example"
+        );
+        assert_eq!(
+            normalize_host(ProviderKind::Gitlab, "http://user:pw@git.lab:8443/x").unwrap(),
+            "git.lab:8443"
+        );
+        assert_eq!(normalize_host(gh, "ghe.example.").unwrap(), "ghe.example");
+        for bad in [
+            "bad host",
+            "a b/c",
+            "-x.com",
+            ":80",
+            "h:port",
+            "ex_ample.com",
+        ] {
+            assert!(normalize_host(gh, bad).is_err(), "{bad}");
+        }
+        assert!(normalize_host(ProviderKind::Bitbucket, "bitbucket.example.com").is_err());
+        assert_eq!(
+            normalize_host(ProviderKind::Bitbucket, "https://bitbucket.org").unwrap(),
+            "bitbucket.org"
+        );
+    }
+
+    #[test]
+    fn account_ids_are_lowercase() {
+        assert_eq!(
+            account_id(ProviderKind::Github, "github.com", "Octo"),
+            "github:github.com:octo"
+        );
+    }
+
+    #[test]
+    fn strips_userinfo() {
+        assert_eq!(
+            strip_userinfo("https://bob@bitbucket.org/ws/repo.git"),
+            "https://bitbucket.org/ws/repo.git"
+        );
+        assert_eq!(
+            strip_userinfo("https://github.com/a/b.git"),
+            "https://github.com/a/b.git"
+        );
+        assert_eq!(
+            strip_userinfo("git@github.com:a/b.git"),
+            "git@github.com:a/b.git"
+        );
+    }
+
+    #[test]
+    fn secret_serializes_with_a_type_tag() {
+        let s = Secret::Token {
+            token: "t".into(),
+            auth_user: Some("me@x.io".into()),
+        };
+        let json = serde_json::to_string(&s).unwrap();
+        assert!(json.contains("\"type\":\"token\""));
+        assert_eq!(serde_json::from_str::<Secret>(&json).unwrap(), s);
+    }
+
+    #[test]
+    fn local_query_matches_name_or_description() {
+        let repo = RepoSummary {
+            name: "api".into(),
+            full_name: "Acme/API".into(),
+            owner: "Acme".into(),
+            description: Some("Billing service".into()),
+            private: false,
+            clone_https: "https://h/a.git".into(),
+            clone_ssh: None,
+            default_branch: None,
+            updated_at: None,
+            web_url: "https://h/a".into(),
+        };
+        assert!(matches_query(&repo, "acme"));
+        assert!(matches_query(&repo, "billing"));
+        assert!(!matches_query(&repo, "zzz"));
+    }
+}

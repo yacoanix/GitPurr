@@ -5,9 +5,12 @@
   import AppearanceSection from "$lib/components/settings/AppearanceSection.svelte";
   import GeneralSection from "$lib/components/settings/GeneralSection.svelte";
   import GitSection from "$lib/components/settings/GitSection.svelte";
+  import IntegrationsSection from "$lib/components/settings/IntegrationsSection.svelte";
   import ThemeEditor from "$lib/components/settings/ThemeEditor.svelte";
 
   function onKeydown(event: KeyboardEvent): void {
+    // A nested dialog (connect account, confirm) handles its own Escape.
+    if (document.querySelectorAll('[aria-modal="true"]').length > 1) return;
     if (event.key === "Escape") {
       event.preventDefault();
       event.stopPropagation();
@@ -52,6 +55,8 @@
           <ThemeEditor />
         {:else if settingsUi.section === "git"}
           <GitSection />
+        {:else if settingsUi.section === "integrations"}
+          <IntegrationsSection />
         {:else}
           <AboutSection />
         {/if}
