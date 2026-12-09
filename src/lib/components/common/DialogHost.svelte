@@ -12,7 +12,20 @@
   import { rebaseUi } from "$lib/stores/rebase.svelte";
   import SettingsDialog from "$lib/components/layout/SettingsDialog.svelte";
   import { settingsUi } from "$lib/stores/settings.svelte";
-  import { answerChoice, answerConfirm, answerPrompt, dialogs } from "$lib/stores/dialogs.svelte";
+  import WorktreeDialog from "./WorktreeDialog.svelte";
+  import CloneDialog from "./CloneDialog.svelte";
+  import NewRepoDialog from "./NewRepoDialog.svelte";
+  import IdentityDialog from "./IdentityDialog.svelte";
+  import GitMissingScreen from "./GitMissingScreen.svelte";
+  import { repoDialogs } from "$lib/stores/repodialogs.svelte";
+  import { firstRun } from "$lib/stores/firstrun.svelte";
+  import {
+    answerChoice,
+    answerConfirm,
+    answerPrompt,
+    answerWorktree,
+    dialogs,
+  } from "$lib/stores/dialogs.svelte";
   import { dismissNotice, dismissOpError, dismissWarning, opsUi } from "$lib/stores/ops.svelte";
 </script>
 
@@ -28,6 +41,22 @@
   <RebaseEditor path={rebaseUi.path} editor={rebaseUi.editor} />
 {/if}
 
+{#if repoDialogs.clone}
+  <CloneDialog />
+{/if}
+
+{#if repoDialogs.newRepo}
+  <NewRepoDialog />
+{/if}
+
+{#if firstRun.identityOpen && !firstRun.blocking}
+  <IdentityDialog />
+{/if}
+
+{#if firstRun.blocking}
+  <GitMissingScreen />
+{/if}
+
 <ContextMenuHost />
 <DragGhost />
 
@@ -37,6 +66,16 @@
       config={dialogs.prompt.config}
       onsubmit={(result) => answerPrompt(result)}
       oncancel={() => answerPrompt(null)}
+    />
+  {/key}
+{/if}
+
+{#if dialogs.worktree}
+  {#key dialogs.worktree}
+    <WorktreeDialog
+      config={dialogs.worktree.config}
+      onsubmit={(result) => answerWorktree(result)}
+      oncancel={() => answerWorktree(null)}
     />
   {/key}
 {/if}

@@ -50,9 +50,29 @@ export interface GraphMeta {
   headSha: string | null;
 }
 
-/** Recomputes and caches the graph of a repository. */
-export function loadGraph(path: string): Promise<GraphMeta> {
-  return invoke<GraphMeta>("load_graph", { path });
+/** Which branches seed the history. `selected` hides the refs listed in `hidden`. */
+export type RefScope = "all" | "current" | "selected";
+
+/** What the graph shows; mirrors `GraphFilter` in the backend. */
+export interface GraphFilter {
+  scope: RefScope;
+  /** Full ref names (`refs/heads/x`, `refs/remotes/origin/x`) hidden in `selected` scope. */
+  hidden: string[];
+  hideRemotes: boolean;
+  /** Case-insensitive substring of the author name or email. */
+  author: string;
+  /** File or folder the commits must touch. */
+  path: string;
+}
+
+/** Recomputes and caches the graph of a repository, showing only what `filter` allows. */
+export function loadGraph(path: string, filter?: GraphFilter): Promise<GraphMeta> {
+  return invoke<GraphMeta>("load_graph", { path, filter: filter ?? null });
+}
+
+/** Full sha of the commit a sha prefix, branch or tag name points to, or `null`. */
+export function resolveCommit(path: string, query: string): Promise<string | null> {
+  return invoke<string | null>("resolve_commit", { path, query });
 }
 
 /** Rows `offset..offset + limit` of the cached graph (clamped by the backend). */

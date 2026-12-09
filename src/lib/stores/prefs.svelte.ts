@@ -37,6 +37,8 @@ export interface Prefs {
   /** Ignore whitespace changes when showing diffs. */
   diffIgnoreWhitespace: boolean;
   autoFetchMinutes: AutoFetchMinutes;
+  /** Remove remote-tracking branches that no longer exist on the remote when fetching. */
+  fetchPrune: boolean;
   pullMode: PullPref;
   /** Chosen language; `null` follows the system. */
   locale: LocalePref | null;
@@ -79,6 +81,7 @@ export function parsePrefs(raw: string | null | undefined, legacyTheme?: string 
     diffMode: "unified",
     diffIgnoreWhitespace: false,
     autoFetchMinutes: DEFAULT_AUTO_FETCH,
+    fetchPrune: false,
     pullMode: "config",
     locale: null,
     theme: THEME_CHOICES.includes(legacyTheme as ThemeChoice)
@@ -113,6 +116,7 @@ export function parsePrefs(raw: string | null | undefined, legacyTheme?: string 
       if (AUTO_FETCH_OPTIONS.includes(s.autoFetchMinutes as AutoFetchMinutes)) {
         prefs.autoFetchMinutes = s.autoFetchMinutes as AutoFetchMinutes;
       }
+      if (typeof s.fetchPrune === "boolean") prefs.fetchPrune = s.fetchPrune;
       if (PULL_PREFS.includes(s.pullMode as PullPref)) prefs.pullMode = s.pullMode as PullPref;
       if (s.locale === "en" || s.locale === "es") prefs.locale = s.locale;
       if (THEME_CHOICES.includes(s.theme as ThemeChoice)) prefs.theme = s.theme as ThemeChoice;

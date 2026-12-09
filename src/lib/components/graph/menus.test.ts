@@ -145,6 +145,8 @@ describe("remote branch and tag menus", () => {
       "fetch-remote",
       "create-branch",
       "delete-remote",
+      "toggle-visible",
+      "solo",
       "copy-name",
     ]);
     expect(find(remote, "pull-merge")?.label).toBe("Pull origin/dev into main (merge)");
@@ -154,8 +156,23 @@ describe("remote branch and tag menus", () => {
 
   it("builds the tag menu", () => {
     const tag: MenuTarget = { type: "tag", name: "v1" };
-    expect(ids(tag)).toEqual(["delete-tag", "copy-name"]);
+    expect(ids(tag)).toEqual([
+      "checkout-tag",
+      "push-tag",
+      "push-all-tags",
+      "delete-tag",
+      "delete-remote-tag",
+      "copy-name",
+    ]);
     expect(find(tag, "delete-tag")?.danger).toBe(true);
+    expect(find(tag, "delete-remote-tag")?.danger).toBe(true);
+    const locked = { ...ctx, locked: true };
+    expect(find(tag, "checkout-tag", locked)?.disabled).toBe(true);
+    expect(find(tag, "push-tag", locked)?.disabled).toBe(true);
+  });
+
+  it("offers push all tags from the section header", () => {
+    expect(ids({ type: "tags" })).toEqual(["push-all-tags"]);
   });
 
   it("uses Spanish labels when the locale changes", () => {
@@ -220,5 +237,90 @@ describe("file menu", () => {
     expect(find(file("added", null), "blame")?.disabled).toBe(true);
     expect(find(file("added", "abc"), "blame")?.disabled).toBeFalsy();
     expect(find(file("deleted", "abc"), "history")?.disabled).toBeFalsy();
+  });
+});
+
+describe("untracked file menu", () => {
+  const untracked = (filePath: string): MenuTarget => ({
+    type: "file",
+    filePath,
+    status: "added",
+    sha: null,
+    untracked: true,
+  });
+
+  it("offers the ignore entries with the concrete extension and folder", () => {
+    expect(ids(untracked("src/out/a.log"))).toEqual([
+      "history",
+      "blame",
+      "ignore-file",
+      "ignore-extension",
+      "ignore-folder",
+      "copy-path",
+    ]);
+    expect(find(untracked("src/out/a.log"), "ignore-extension")?.label).toBe("Ignore all *.log");
+    expect(find(untracked("src/out/a.log"), "ignore-folder")?.label).toBe("Ignore folder src/out/");
+  });
+
+  it("disables the entries that do not apply", () => {
+    expect(find(untracked("Makefile"), "ignore-extension")?.disabled).toBe(true);
+    expect(find(untracked("Makefile"), "ignore-folder")?.disabled).toBe(true);
+    expect(find(untracked("Makefile"), "ignore-file")?.disabled).toBeFalsy();
+    expect(find(untracked("a.txt"), "history")?.disabled).toBe(true);
+  });
+
+  it("does not offer ignoring for tracked files", () => {
+    const tracked: MenuTarget = { type: "file", filePath: "a.txt", status: "modified", sha: null };
+    expect(ids(tracked)).toEqual(["history", "blame", "copy-path"]);
+  });
+});
+
+describe("submodule menu", () => {
+  const sub = (state: "upToDate" | "uninitialized"): MenuTarget => ({
+    type: "submodule",
+    path: "libs/dep",
+    state,
+    absPath: "/r/libs/dep",
+  });
+
+  it("offers init for an uninitialized submodule and update otherwise", () => {
+    expect(ids(sub("uninitialized"))).toEqual(["init-update", "open", "copy-path"]);
+    expect(find(sub("uninitialized"), "open")?.disabled).toBe(true);
+    expect(ids(sub("upToDate"))).toEqual(["update", "open", "copy-path"]);
+    expect(find(sub("upToDate"), "open")?.disabled).toBeFalsy();
+  });
+
+  it("disables the update while an operation runs", () => {
+    expect(find(sub("upToDate"), "update", { ...ctx, locked: true })?.disabled).toBe(true);
+  });
+});
+
+describe("worktree menus", () => {
+  const wt = (over: Partial<Extract<MenuTarget, { type: "worktree" }>> = {}): MenuTarget => ({
+    type: "worktree",
+    path: "/w",
+    isMain: false,
+    isCurrent: false,
+    locked: false,
+    prunable: false,
+    ...over,
+  });
+
+  it("offers open, remove, prune and copy for a linked worktree", () => {
+    expect(ids(wt())).toEqual(["open", "remove", "prune", "copy-path"]);
+    expect(find(wt(), "remove")?.danger).toBe(true);
+    expect(find(wt(), "prune")?.disabled).toBe(true);
+    expect(find(wt({ prunable: true }), "prune")?.disabled).toBeFalsy();
+    expect(find(wt({ prunable: true }), "open")?.disabled).toBe(true);
+  });
+
+  it("cannot remove the main or the current worktree", () => {
+    expect(ids(wt({ isMain: true }))).not.toContain("remove");
+    expect(find(wt({ isCurrent: true }), "remove")?.disabled).toBe(true);
+    expect(find(wt({ isCurrent: true }), "open")?.disabled).toBe(true);
+  });
+
+  it("builds the section header menu", () => {
+    expect(ids({ type: "worktrees" })).toEqual(["add", "prune"]);
   });
 });

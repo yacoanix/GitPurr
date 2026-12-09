@@ -31,6 +31,29 @@ pub struct FileChange {
     pub additions: u32,
     pub deletions: u32,
     pub is_binary: bool,
+    /// Set when the entry is a submodule: the commit range replaces a line diff.
+    pub submodule: Option<SubmoduleChange>,
+}
+
+/// Commit range of a changed submodule pointer. `None` ids mean "absent" (added / removed).
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct SubmoduleChange {
+    pub old_sha: Option<String>,
+    pub new_sha: Option<String>,
+}
+
+/// The submodule commit range of `delta`, when it concerns a submodule (gitlink).
+pub fn submodule_change(delta: &git2::DiffDelta<'_>) -> Option<SubmoduleChange> {
+    let is_link = |f: git2::DiffFile<'_>| f.mode() == git2::FileMode::Commit;
+    if !is_link(delta.old_file()) && !is_link(delta.new_file()) {
+        return None;
+    }
+    let id = |f: git2::DiffFile<'_>| (!f.id().is_zero()).then(|| f.id().to_string());
+    Some(SubmoduleChange {
+        old_sha: id(delta.old_file()),
+        new_sha: id(delta.new_file()),
+    })
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -97,6 +120,8 @@ pub struct FileDiff {
     pub is_binary: bool,
     pub hunks: Vec<Hunk>,
     pub truncated: bool,
+    /// Set for a submodule entry: there are no hunks, only a commit range.
+    pub submodule: Option<SubmoduleChange>,
 }
 
 pub fn status_of(delta: Delta) -> FileStatus {
@@ -138,7 +163,7 @@ impl DiffSettings {
 }
 
 /// Diff between two trees (`old` may be absent), with renames detected.
-fn trees_diff<'r>(
+pub(crate) fn trees_diff<'r>(
     repo: &'r Repository,
     old_tree: Option<&git2::Tree<'r>>,
     new_tree: &git2::Tree<'r>,
@@ -175,7 +200,7 @@ pub fn find_commit<'r>(repo: &'r Repository, sha: &str) -> AppResult<git2::Commi
 }
 
 /// Changed files and totals of a diff.
-fn changes_of(diff: &Diff<'_>) -> AppResult<(Vec<FileChange>, DiffStats)> {
+pub(crate) fn changes_of(diff: &Diff<'_>) -> AppResult<(Vec<FileChange>, DiffStats)> {
     let mut files = Vec::with_capacity(diff.deltas().len());
     let mut stats = DiffStats {
         files_changed: 0,
@@ -195,6 +220,12 @@ fn changes_of(diff: &Diff<'_>) -> AppResult<(Vec<FileChange>, DiffStats)> {
             },
         };
         let status = status_of(delta.status());
+        let submodule = submodule_change(&delta);
+        let (additions, deletions) = if submodule.is_some() {
+            (0, 0)
+        } else {
+            (additions, deletions)
+        };
         let new_path = path_of(delta.new_file());
         let old_path = path_of(delta.old_file());
         let (path, old_path) = match (status, new_path, old_path) {
@@ -211,6 +242,7 @@ fn changes_of(diff: &Diff<'_>) -> AppResult<(Vec<FileChange>, DiffStats)> {
             additions,
             deletions,
             is_binary: delta.flags().is_binary(),
+            submodule,
         });
     }
     stats.files_changed = files.len() as u32;
@@ -363,10 +395,11 @@ pub fn build_file_diff(patch: &Patch<'_>) -> AppResult<FileDiff> {
     }
     .unwrap_or_default();
 
+    let submodule = submodule_change(&delta);
     let mut hunks = Vec::new();
     let mut truncated = false;
     let mut total_lines = 0usize;
-    if !is_binary {
+    if !is_binary && submodule.is_none() {
         'outer: for h in 0..patch.num_hunks() {
             let (hunk, line_count) = patch.hunk(h)?;
             let mut lines = Vec::with_capacity(line_count);
@@ -412,6 +445,7 @@ pub fn build_file_diff(patch: &Patch<'_>) -> AppResult<FileDiff> {
         is_binary,
         hunks,
         truncated,
+        submodule,
     })
 }
 

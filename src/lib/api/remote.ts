@@ -15,7 +15,14 @@ export type NetworkOp = "fetch" | "pull" | "push";
 
 /** Phase keys emitted by the backend while a network command runs. */
 export type ProgressPhase =
-  "enumerating" | "counting" | "compressing" | "receiving" | "writing" | "resolving" | "checking";
+  | "enumerating"
+  | "counting"
+  | "compressing"
+  | "receiving"
+  | "writing"
+  | "resolving"
+  | "checking"
+  | "updating";
 
 export interface ProgressEvent {
   path: string;
@@ -61,6 +68,17 @@ export const renameRemote = (path: string, old: string, newName: string) =>
 
 export const setRemoteUrl = (path: string, name: string, url: string) =>
   invoke<void>("set_remote_url", { path, name, url });
+
+/** Pushes one tag (to `origin` or the only remote when `remote` is `null`). */
+export const pushTag = (path: string, name: string, remote: string | null = null) =>
+  invoke<void>("push_tag", { path, name, remote });
+
+export const pushAllTags = (path: string, remote: string | null = null) =>
+  invoke<void>("push_all_tags", { path, remote });
+
+/** Deletes the tag on the remote; the local tag stays. */
+export const deleteRemoteTag = (path: string, name: string, remote: string | null = null) =>
+  invoke<void>("delete_remote_tag", { path, name, remote });
 
 /** Subscribes to progress of fetch / pull / push. */
 export function onProgress(handler: (event: ProgressEvent) => void): Promise<UnlistenFn> {

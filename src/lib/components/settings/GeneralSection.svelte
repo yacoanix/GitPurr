@@ -11,6 +11,7 @@
     setAutoCheckUpdates,
     setAutoFetch,
     setConfirmDestructive,
+    setFetchPrune,
     setLanguage,
     setOpenLastTabs,
     setPullPref,
@@ -49,6 +50,14 @@
       </option>
     {/each}
   </select>
+</SettingsRow>
+
+<SettingsRow label={t("settings.fetchPrune")} hint={t("settings.fetchPrune.hint")}>
+  <input
+    type="checkbox"
+    checked={prefs.fetchPrune}
+    onchange={(e) => setFetchPrune(e.currentTarget.checked)}
+  />
 </SettingsRow>
 
 <SettingsRow label={t("settings.pullMode")} hint={t("settings.pullMode.hint")}>

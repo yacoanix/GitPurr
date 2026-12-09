@@ -8,7 +8,9 @@ import {
   type FileChange,
   type FileDiff,
 } from "$lib/api/diff";
+import { getTagDetails, type TagDetails } from "$lib/api/ops";
 import { errorMessage } from "$lib/api/repo";
+import { getStashUntracked, getStashUntrackedDiff } from "$lib/api/stash";
 import { prefs } from "$lib/stores/prefs.svelte";
 
 export const DEBOUNCE_MS = 80;
@@ -59,6 +61,12 @@ export class RepoDetail {
   /** The diff view is shown on top of the graph. */
   diffOpen = $state(false);
 
+  /** Details of the tag whose pill / sidebar entry was clicked (annotated tags carry a message). */
+  tag = $state.raw<TagDetails | null>(null);
+  tagError = $state<string | null>(null);
+  /** Untracked files of the selected stash (they live in a separate commit of the stash). */
+  untracked = $state.raw<FileChange[]>([]);
+
   /** Comparison between two commits; replaces the single commit file list while set. */
   compare = $state.raw<CompareDetail | null>(null);
   compareLoading = $state(false);
@@ -70,6 +78,10 @@ export class RepoDetail {
   compareFrom = $state<string | null>(null);
   compareTo = $state<string | null>(null);
   private compareGeneration = 0;
+  private tagGeneration = 0;
+  private untrackedGeneration = 0;
+  /** Commit the shown tag points at; the tag is dropped when another commit is selected. */
+  private tagSha: string | null = null;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private generation = 0;
   private diffGeneration = 0;
@@ -82,8 +94,47 @@ export class RepoDetail {
     return this.details.count;
   }
 
+  /** Files of the compare or commit view; the untracked files of a stash come last. */
   get files(): FileChange[] {
-    return this.compare?.files ?? this.detail?.files ?? [];
+    if (this.compare) return this.compare.files;
+    const tracked = this.detail?.files ?? [];
+    return this.untracked.length > 0 ? [...tracked, ...this.untracked] : tracked;
+  }
+
+  /** Shows the details of tag `name`, which points at commit `sha`. */
+  async showTag(name: string, sha: string): Promise<void> {
+    const generation = ++this.tagGeneration;
+    this.tagSha = sha;
+    this.tagError = null;
+    if (this.tag?.name !== name) this.tag = null;
+    try {
+      const tag = await getTagDetails(this.path, name);
+      if (generation === this.tagGeneration) this.tag = tag;
+    } catch (e) {
+      if (generation === this.tagGeneration) this.tagError = errorMessage(e);
+    }
+  }
+
+  clearTag(): void {
+    this.tagGeneration++;
+    this.tagSha = null;
+    this.tag = null;
+    this.tagError = null;
+  }
+
+  /** Loads the untracked files of stash commit `sha`; pass `null` when no stash is shown. */
+  async loadUntracked(sha: string | null): Promise<void> {
+    const generation = ++this.untrackedGeneration;
+    if (sha === null) {
+      if (this.untracked.length > 0) this.untracked = [];
+      return;
+    }
+    try {
+      const files = await getStashUntracked(this.path, sha);
+      if (generation === this.untrackedGeneration) this.untracked = files;
+    } catch {
+      if (generation === this.untrackedGeneration) this.untracked = [];
+    }
   }
 
   /** The comparison (loading or loaded) is active. */
@@ -105,6 +156,9 @@ export class RepoDetail {
     if (sha === this.sha) return;
     this.sha = sha;
     this.exitCompare();
+    if (this.tagSha !== null && this.tagSha !== sha) this.clearTag();
+    this.untrackedGeneration++;
+    this.untracked = [];
     clearTimeout(this.timer);
     const generation = ++this.generation;
     this.diffGeneration++;
@@ -152,7 +206,8 @@ export class RepoDetail {
     const to = this.compareTo;
     this.selectedFile = path;
     if (open) this.diffOpen = true;
-    const key = `${from ?? ""}\0${to ?? sha}\0${path}\0${ws}`;
+    const untracked = from === null && this.untracked.some((f) => f.path === path);
+    const key = `${untracked ? "u" : ""}${from ?? ""}\0${to ?? sha}\0${path}\0${ws}`;
     const generation = ++this.diffGeneration;
     this.diffError = null;
     const cached = this.diffs.get(key);
@@ -167,7 +222,9 @@ export class RepoDetail {
       const diff =
         from !== null && to !== null
           ? await getCompareFileDiff(this.path, from, to, path, ws)
-          : await getFileDiff(this.path, sha, path, ws);
+          : untracked
+            ? await getStashUntrackedDiff(this.path, sha, path, ws)
+            : await getFileDiff(this.path, sha, path, ws);
       this.diffs.set(key, diff);
       if (generation !== this.diffGeneration) return;
       this.diff = diff;

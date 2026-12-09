@@ -4,15 +4,21 @@
   import { t } from "$lib/i18n";
   import { appInfo, type AppInfo } from "$lib/api/app";
   import { errorMessage } from "$lib/api/repo";
-  import { openExternal } from "$lib/api/system";
+  import { gitVersion, openExternal, type GitVersion } from "$lib/api/system";
   import { warn } from "$lib/stores/ops.svelte";
   import { checkUpdates, updater } from "$lib/stores/updater.svelte";
 
   const REPO_URL = "https://github.com/yacoanix/GitPurr";
 
   let info = $state<AppInfo | null>(null);
+  let git = $state<GitVersion | null>(null);
 
   onMount(async () => {
+    try {
+      git = await gitVersion();
+    } catch {
+      git = null;
+    }
     try {
       info = await appInfo();
     } catch {
@@ -51,6 +57,9 @@
       <p class="meta">{t("update.available", { version: updater.version })}</p>
     {/if}
   </div>
+  {#if git}
+    <p class="meta">{t("settings.about.git", { version: git.version })}</p>
+  {/if}
   <p>{t("settings.about.tagline")}</p>
   <p class="meta">{t("settings.about.license")}</p>
   <button class="link" onclick={openRepo}>{REPO_URL}</button>

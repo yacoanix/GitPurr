@@ -11,8 +11,15 @@ vi.mock("$lib/api/diff", () => ({
 vi.mock("$lib/api/repo", () => ({
   errorMessage: (e: unknown) => (e instanceof Error ? e.message : String(e)),
 }));
+vi.mock("$lib/api/ops", () => ({ getTagDetails: vi.fn() }));
+vi.mock("$lib/api/stash", () => ({
+  getStashUntracked: vi.fn(),
+  getStashUntrackedDiff: vi.fn(),
+}));
 
 import * as api from "$lib/api/diff";
+import * as opsApi from "$lib/api/ops";
+import * as stashApi from "$lib/api/stash";
 import { DEBOUNCE_MS, DETAIL_CACHE_SIZE, RepoDetail } from "./detail.svelte";
 import { prefs } from "./prefs.svelte";
 
@@ -215,6 +222,72 @@ describe("RepoDetail", () => {
     await d.startCompare("a", "z");
     d.request("b");
     expect(d.comparing).toBe(false);
+  });
+
+  it("shows tag details until another commit is selected", async () => {
+    const tag: opsApi.TagDetails = {
+      name: "v1",
+      annotated: true,
+      targetSha: "a",
+      taggerName: "T",
+      taggerEmail: "t@x",
+      taggerTime: 5,
+      message: "release",
+    };
+    vi.mocked(opsApi.getTagDetails).mockReset().mockResolvedValue(tag);
+    const d = new RepoDetail("/r");
+    await d.showTag("v1", "a");
+    d.request("a");
+    expect(opsApi.getTagDetails).toHaveBeenCalledWith("/r", "v1");
+    expect(d.tag).toEqual(tag);
+    d.request("b");
+    expect(d.tag).toBeNull();
+  });
+
+  it("reports tag errors and ignores stale tag responses", async () => {
+    vi.mocked(opsApi.getTagDetails).mockReset().mockRejectedValue(new Error("gone"));
+    const d = new RepoDetail("/r");
+    await d.showTag("v1", "a");
+    expect(d.tagError).toBe("gone");
+    expect(d.tag).toBeNull();
+    d.clearTag();
+    expect(d.tagError).toBeNull();
+  });
+
+  it("lists the untracked files of a stash after the tracked ones and loads their diff", async () => {
+    const untracked = detail("u", ["new.txt"]).files;
+    vi.mocked(stashApi.getStashUntracked).mockReset().mockResolvedValue(untracked);
+    vi.mocked(stashApi.getStashUntrackedDiff)
+      .mockReset()
+      .mockImplementation(async (_p, _s, file) => diff(file));
+    const d = new RepoDetail("/r");
+    d.request("s");
+    await vi.advanceTimersByTimeAsync(DEBOUNCE_MS);
+    await d.loadUntracked("s");
+    expect(d.files.map((f) => f.path)).toEqual(["a.ts", "b.ts", "new.txt"]);
+
+    await d.selectFile("new.txt");
+    expect(stashApi.getStashUntrackedDiff).toHaveBeenCalledWith("/r", "s", "new.txt", false);
+    expect(api.getFileDiff).not.toHaveBeenCalled();
+    expect(d.diff?.path).toBe("new.txt");
+
+    await d.selectFile("a.ts");
+    expect(api.getFileDiff).toHaveBeenCalledTimes(1);
+
+    await d.loadUntracked(null);
+    expect(d.files.map((f) => f.path)).toEqual(["a.ts", "b.ts"]);
+  });
+
+  it("drops the untracked files when another commit is selected", async () => {
+    vi.mocked(stashApi.getStashUntracked)
+      .mockReset()
+      .mockResolvedValue(detail("u", ["new.txt"]).files);
+    const d = new RepoDetail("/r");
+    d.request("s");
+    await d.loadUntracked("s");
+    expect(d.untracked).toHaveLength(1);
+    d.request("t");
+    expect(d.untracked).toHaveLength(0);
   });
 
   it("reports compare errors", async () => {

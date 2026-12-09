@@ -1,9 +1,13 @@
 //! Stash operations through the system git CLI (`stash@{n}` indexes come from `list_refs`).
 
-use git2::Repository;
+use git2::{Patch, Repository};
 
 use crate::error::{AppError, AppResult};
 use crate::git::cli::run_git_env;
+use crate::git::diff::{
+    DiffSettings, FileChange, FileDiff, build_file_diff, changes_of, find_commit, find_delta,
+    trees_diff,
+};
 use crate::git::ops::{NO_EDITOR, OpResult, friendly};
 use crate::git::status::conflicted_paths;
 
@@ -39,9 +43,18 @@ pub fn stash_save(
     message: Option<&str>,
     include_untracked: bool,
     keep_index: bool,
+    staged_only: bool,
 ) -> AppResult<()> {
+    if staged_only && (include_untracked || keep_index) {
+        return Err(AppError::Other(
+            "stashing only the staged changes cannot be combined with other stash options".into(),
+        ));
+    }
     let before = stash_count(path)?;
     let mut args = vec!["stash", "push"];
+    if staged_only {
+        args.push("--staged");
+    }
     if include_untracked {
         args.push("--include-untracked");
     }
@@ -52,7 +65,10 @@ pub fn stash_save(
     if let Some(m) = message {
         args.extend(["--message", m]);
     }
-    git(path, &args)?;
+    git(path, &args).map_err(|e| match e {
+        AppError::Git(m) if m.contains("No staged changes") => AppError::NothingToStash(m),
+        other => other,
+    })?;
     if stash_count(path)? == before {
         return Err(AppError::NothingToStash("no local changes to save".into()));
     }
@@ -96,6 +112,46 @@ pub fn stash_branch(path: &str, index: usize, branch_name: &str) -> AppResult<()
     git(path, &["stash", "branch", branch_name, &target])
 }
 
+/// Untracked files saved by `git stash --include-untracked`: they live in the stash's third
+/// parent, a commit whose tree holds only those files.
+fn untracked_tree<'r>(repo: &'r Repository, sha: &str) -> AppResult<Option<git2::Tree<'r>>> {
+    let commit = find_commit(repo, sha)?;
+    match commit.parent(2) {
+        Ok(parent) => Ok(Some(parent.tree()?)),
+        Err(_) => Ok(None),
+    }
+}
+
+/// Untracked files stored in the stash commit `sha` (empty when it has none). The tracked
+/// changes are the commit's regular diff.
+pub fn stash_untracked_files(path: &str, sha: &str) -> AppResult<Vec<FileChange>> {
+    let repo = Repository::open(path)?;
+    let Some(tree) = untracked_tree(&repo, sha)? else {
+        return Ok(Vec::new());
+    };
+    let diff = trees_diff(&repo, None, &tree, DiffSettings::new(Some(0), None))?;
+    Ok(changes_of(&diff)?.0)
+}
+
+/// Line diff of one untracked file of the stash commit `sha`.
+pub fn stash_untracked_diff(
+    path: &str,
+    sha: &str,
+    file_path: &str,
+    settings: DiffSettings,
+) -> AppResult<FileDiff> {
+    let repo = Repository::open(path)?;
+    let tree = untracked_tree(&repo, sha)?
+        .ok_or_else(|| AppError::Other("the stash has no untracked files".into()))?;
+    let diff = trees_diff(&repo, None, &tree, settings)?;
+    let idx = find_delta(&diff, file_path)
+        .ok_or_else(|| AppError::Other(format!("file not in the stash: {file_path}")))?;
+    let Some(patch) = Patch::from_diff(&diff, idx)? else {
+        return Err(AppError::Other(format!("no diff for: {file_path}")));
+    };
+    build_file_diff(&patch)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -130,7 +186,7 @@ mod tests {
     fn saves_with_message_and_cleans_the_worktree() {
         let fx = repo_with_commit();
         write(&fx, "a.txt", "dirty\n");
-        stash_save(fx.path_str(), Some("wip a"), false, false).unwrap();
+        stash_save(fx.path_str(), Some("wip a"), false, false, false).unwrap();
         assert_eq!(read(&fx, "a.txt"), "1\n");
         let list = stashes(&fx);
         assert_eq!(list.len(), 1);
@@ -140,11 +196,11 @@ mod tests {
     #[test]
     fn nothing_to_stash_is_a_dedicated_error() {
         let fx = repo_with_commit();
-        let err = stash_save(fx.path_str(), None, false, false).unwrap_err();
+        let err = stash_save(fx.path_str(), None, false, false, false).unwrap_err();
         assert_eq!(err.kind(), "nothingToStash");
         // Untracked files are ignored without --include-untracked.
         write(&fx, "new.txt", "x\n");
-        let err = stash_save(fx.path_str(), None, false, false).unwrap_err();
+        let err = stash_save(fx.path_str(), None, false, false, false).unwrap_err();
         assert_eq!(err.kind(), "nothingToStash");
     }
 
@@ -152,7 +208,7 @@ mod tests {
     fn includes_untracked_files_on_request() {
         let fx = repo_with_commit();
         write(&fx, "new.txt", "x\n");
-        stash_save(fx.path_str(), None, true, false).unwrap();
+        stash_save(fx.path_str(), None, true, false, false).unwrap();
         assert!(!fx.dir.path().join("new.txt").exists());
         stash_pop(fx.path_str(), 0).unwrap();
         assert_eq!(read(&fx, "new.txt"), "x\n");
@@ -163,7 +219,7 @@ mod tests {
         let fx = repo_with_commit();
         write(&fx, "a.txt", "staged\n");
         run_git(fx.path_str(), &["add", "a.txt"], None).unwrap();
-        stash_save(fx.path_str(), None, false, true).unwrap();
+        stash_save(fx.path_str(), None, false, true, false).unwrap();
         assert_eq!(read(&fx, "a.txt"), "staged\n");
         assert_eq!(stashes(&fx).len(), 1);
     }
@@ -172,7 +228,7 @@ mod tests {
     fn apply_keeps_the_stash_and_pop_removes_it() {
         let fx = repo_with_commit();
         write(&fx, "a.txt", "dirty\n");
-        stash_save(fx.path_str(), None, false, false).unwrap();
+        stash_save(fx.path_str(), None, false, false, false).unwrap();
         assert_eq!(stash_apply(fx.path_str(), 0).unwrap(), OpResult::OK);
         assert_eq!(read(&fx, "a.txt"), "dirty\n");
         assert_eq!(stashes(&fx).len(), 1);
@@ -186,9 +242,9 @@ mod tests {
     fn pop_picks_the_requested_index() {
         let fx = repo_with_commit();
         write(&fx, "a.txt", "first\n");
-        stash_save(fx.path_str(), Some("first"), false, false).unwrap();
+        stash_save(fx.path_str(), Some("first"), false, false, false).unwrap();
         write(&fx, "a.txt", "second\n");
-        stash_save(fx.path_str(), Some("second"), false, false).unwrap();
+        stash_save(fx.path_str(), Some("second"), false, false, false).unwrap();
         stash_pop(fx.path_str(), 1).unwrap();
         assert_eq!(read(&fx, "a.txt"), "first\n");
         let left = stashes(&fx);
@@ -200,7 +256,7 @@ mod tests {
     fn pop_with_conflicts_keeps_the_stash() {
         let fx = repo_with_commit();
         write(&fx, "a.txt", "stashed\n");
-        stash_save(fx.path_str(), None, false, false).unwrap();
+        stash_save(fx.path_str(), None, false, false, false).unwrap();
         fx.commit("a.txt", "committed\n", "two");
         let out = stash_pop(fx.path_str(), 0).unwrap();
         assert_eq!(out, OpResult::CONFLICTS);
@@ -211,7 +267,7 @@ mod tests {
     fn apply_over_dirty_files_is_a_dirty_worktree_error() {
         let fx = repo_with_commit();
         write(&fx, "a.txt", "stashed\n");
-        stash_save(fx.path_str(), None, false, false).unwrap();
+        stash_save(fx.path_str(), None, false, false, false).unwrap();
         write(&fx, "a.txt", "local edit\n");
         let err = stash_apply(fx.path_str(), 0).unwrap_err();
         assert_eq!(err.kind(), "dirtyWorktree", "{err:?}");
@@ -221,7 +277,7 @@ mod tests {
     fn drops_a_stash() {
         let fx = repo_with_commit();
         write(&fx, "a.txt", "dirty\n");
-        stash_save(fx.path_str(), None, false, false).unwrap();
+        stash_save(fx.path_str(), None, false, false, false).unwrap();
         stash_drop(fx.path_str(), 0).unwrap();
         assert!(stashes(&fx).is_empty());
         assert!(stash_drop(fx.path_str(), 0).is_err());
@@ -232,12 +288,87 @@ mod tests {
     fn creates_a_branch_from_a_stash() {
         let fx = repo_with_commit();
         write(&fx, "a.txt", "dirty\n");
-        stash_save(fx.path_str(), None, false, false).unwrap();
+        stash_save(fx.path_str(), None, false, false, false).unwrap();
         fx.commit("b.txt", "2\n", "two");
         stash_branch(fx.path_str(), 0, "from-stash").unwrap();
         let head = run_git(fx.path_str(), &["branch", "--show-current"], None).unwrap();
         assert_eq!(head.trim(), "from-stash");
         assert_eq!(read(&fx, "a.txt"), "dirty\n");
         assert!(stashes(&fx).is_empty());
+    }
+
+    #[test]
+    fn staged_only_leaves_unstaged_changes_in_the_worktree() {
+        let fx = repo_with_commit();
+        fx.commit("b.txt", "b\n", "two");
+        write(&fx, "a.txt", "staged\n");
+        run_git(fx.path_str(), &["add", "a.txt"], None).unwrap();
+        write(&fx, "b.txt", "unstaged\n");
+        stash_save(fx.path_str(), Some("only staged"), false, false, true).unwrap();
+        assert_eq!(read(&fx, "a.txt"), "1\n");
+        assert_eq!(read(&fx, "b.txt"), "unstaged\n");
+        let list = stashes(&fx);
+        assert_eq!(list.len(), 1);
+        assert!(list[0].contains("only staged"), "{list:?}");
+        // The stash holds just the staged file.
+        let sha = list_refs(fx.path_str()).unwrap().stashes[0].sha.clone();
+        let detail = crate::git::diff::commit_detail(fx.path_str(), &sha).unwrap();
+        let files: Vec<&str> = detail.files.iter().map(|f| f.path.as_str()).collect();
+        assert_eq!(files, ["a.txt"]);
+    }
+
+    #[test]
+    fn staged_only_cannot_be_combined_and_needs_staged_changes() {
+        let fx = repo_with_commit();
+        let p = fx.path_str();
+        assert!(stash_save(p, None, true, false, true).is_err());
+        assert!(stash_save(p, None, false, true, true).is_err());
+        write(&fx, "a.txt", "unstaged\n");
+        let err = stash_save(p, None, false, false, true).unwrap_err();
+        assert_eq!(err.kind(), "nothingToStash", "{err:?}");
+    }
+
+    #[test]
+    fn stash_detail_lists_tracked_and_untracked_parts() {
+        let fx = repo_with_commit();
+        write(&fx, "a.txt", "changed\n");
+        write(&fx, "new.txt", "brand new\n");
+        stash_save(fx.path_str(), None, true, false, false).unwrap();
+        let sha = list_refs(fx.path_str()).unwrap().stashes[0].sha.clone();
+
+        let detail = crate::git::diff::commit_detail(fx.path_str(), &sha).unwrap();
+        assert_eq!(detail.files.len(), 1);
+        assert_eq!(detail.files[0].path, "a.txt");
+
+        let untracked = stash_untracked_files(fx.path_str(), &sha).unwrap();
+        assert_eq!(untracked.len(), 1);
+        assert_eq!(untracked[0].path, "new.txt");
+        assert_eq!(untracked[0].additions, 1);
+
+        let diff = stash_untracked_diff(
+            fx.path_str(),
+            &sha,
+            "new.txt",
+            DiffSettings::new(None, None),
+        )
+        .unwrap();
+        assert_eq!(diff.hunks[0].lines[0].content, "brand new");
+    }
+
+    #[test]
+    fn stash_without_untracked_files_has_no_untracked_part() {
+        let fx = repo_with_commit();
+        write(&fx, "a.txt", "changed\n");
+        stash_save(fx.path_str(), None, false, false, false).unwrap();
+        let sha = list_refs(fx.path_str()).unwrap().stashes[0].sha.clone();
+        assert!(
+            stash_untracked_files(fx.path_str(), &sha)
+                .unwrap()
+                .is_empty()
+        );
+        assert!(
+            stash_untracked_diff(fx.path_str(), &sha, "a.txt", DiffSettings::new(None, None))
+                .is_err()
+        );
     }
 }

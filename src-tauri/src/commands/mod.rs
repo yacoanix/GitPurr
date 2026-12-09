@@ -1,6 +1,7 @@
 //! Tauri commands exposed to the frontend.
 
 pub mod app;
+pub mod clone;
 pub mod commit;
 pub mod diff;
 pub mod graph;
@@ -10,8 +11,10 @@ pub mod remote;
 pub mod repo;
 pub mod stash;
 pub mod status;
+pub mod submodule;
 pub mod system;
 pub mod watch;
+pub mod worktree;
 
 use crate::error::{AppError, AppResult};
 

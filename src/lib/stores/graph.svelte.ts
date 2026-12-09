@@ -7,6 +7,8 @@ import {
 } from "$lib/api/graph";
 import { errorMessage } from "$lib/api/repo";
 import { refreshRefs } from "$lib/stores/repos.svelte";
+import { getFilter } from "$lib/stores/graphfilter.svelte";
+import { toBackend } from "$lib/stores/graphfilter";
 
 export const PAGE_SIZE = 200;
 export const MAX_PAGES = 20;
@@ -115,7 +117,7 @@ export class RepoGraph {
     this.loading = true;
     this.error = null;
     try {
-      const meta = await loadGraph(this.path);
+      const meta = await loadGraph(this.path, toBackend(getFilter(this.path)));
       const first = meta.total > 0 ? await getGraphRows(this.path, 0, PAGE_SIZE) : [];
       if (generation !== this.generation) return;
       this.pages.clear();
@@ -157,6 +159,11 @@ export class RepoGraph {
     }
     const index = await findCommitRow(this.path, sha);
     if (this.meta?.headSha === sha) this.headIndex = index ?? null;
+  }
+
+  /** Scrolls the view back to the first row (e.g. after the filter changed). */
+  scrollToTop(): void {
+    this.reveal = { index: 0, center: false, nonce: ++this.revealNonce };
   }
 
   clearSelection(): void {

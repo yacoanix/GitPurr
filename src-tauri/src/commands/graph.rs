@@ -4,20 +4,28 @@ use std::sync::Arc;
 
 use tauri::State;
 
+use super::blocking;
 use crate::error::{AppError, AppResult};
-use crate::git::graph::{self, CommitRow, GraphCache, GraphMeta};
+use crate::git::graph::{self, CommitRow, GraphCache, GraphFilter, GraphMeta};
 
 fn join_error(e: tauri::Error) -> AppError {
     AppError::Other(e.to_string())
 }
 
-/// Recomputes the graph of `path`, caches it and returns its summary.
+/// Recomputes the graph of `path` (showing only what `filter` allows), caches it and returns
+/// its summary.
 #[tauri::command]
-pub async fn load_graph(cache: State<'_, GraphCache>, path: String) -> AppResult<GraphMeta> {
+pub async fn load_graph(
+    cache: State<'_, GraphCache>,
+    path: String,
+    filter: Option<GraphFilter>,
+) -> AppResult<GraphMeta> {
     let key = path.clone();
-    let graph = tauri::async_runtime::spawn_blocking(move || graph::build_graph(&path))
-        .await
-        .map_err(join_error)??;
+    let filter = filter.unwrap_or_default();
+    let graph =
+        tauri::async_runtime::spawn_blocking(move || graph::build_graph_filtered(&path, &filter))
+            .await
+            .map_err(join_error)??;
     let meta = graph.meta();
     cache.insert(&key, Arc::new(graph));
     Ok(meta)
@@ -45,6 +53,12 @@ pub fn find_commit_row(
     sha: String,
 ) -> AppResult<Option<u32>> {
     Ok(cache.get(&path)?.find_row(&sha))
+}
+
+/// Full id of the commit a sha prefix, branch or tag name points to (`None` when unknown).
+#[tauri::command]
+pub async fn resolve_commit(path: String, query: String) -> AppResult<Option<String>> {
+    blocking(move || graph::resolve_commit(&path, &query)).await
 }
 
 /// Drops the cached graph of `path` (called when its tab closes).

@@ -33,12 +33,21 @@ pub fn run() {
         )))
         .manage(git::graph::GraphCache::default())
         .manage(watcher::Watchers::default())
+        .manage(commands::clone::CloneJobs::default())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
             commands::app::app_info,
             commands::system::git_version,
             commands::system::git_identity,
+            commands::system::git_check,
+            commands::system::set_git_identity,
+            commands::clone::clone_repository,
+            commands::clone::cancel_clone,
+            commands::clone::init_repository,
+            commands::clone::list_init_templates,
+            commands::clone::default_branch_name,
+            commands::graph::resolve_commit,
             commands::system::reveal_in_explorer,
             commands::system::open_in_terminal,
             launch::get_launch_paths,
@@ -78,6 +87,21 @@ pub fn run() {
             commands::ops::set_upstream,
             commands::ops::create_tag,
             commands::ops::delete_tag,
+            commands::ops::get_tag_details,
+            commands::ops::add_to_gitignore,
+            commands::remote::push_tag,
+            commands::remote::push_all_tags,
+            commands::remote::delete_remote_tag,
+            commands::stash::get_stash_untracked,
+            commands::stash::get_stash_untracked_diff,
+            commands::submodule::list_submodules,
+            commands::submodule::init_update_submodule,
+            commands::submodule::update_submodule,
+            commands::submodule::get_submodule_workdir,
+            commands::worktree::list_worktrees,
+            commands::worktree::add_worktree,
+            commands::worktree::remove_worktree,
+            commands::worktree::prune_worktrees,
             commands::ops::cherry_pick,
             commands::ops::revert,
             commands::ops::reset,

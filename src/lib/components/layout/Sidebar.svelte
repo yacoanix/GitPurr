@@ -1,12 +1,22 @@
 <script lang="ts">
   import { t } from "$lib/i18n";
   import type { RemoteBranch } from "$lib/api/repo";
-  import { activeTab } from "$lib/stores/repos.svelte";
+  import { activeTab, openRepo } from "$lib/stores/repos.svelte";
   import { getGraph } from "$lib/stores/graph.svelte";
   import { dropKey } from "$lib/components/graph/dnd";
   import type { MenuTarget } from "$lib/components/graph/menus";
   import { beginDrag, consumeDragClick, drag } from "$lib/stores/dnd.svelte";
-  import { promptAddRemote, showContextMenu, showDropMenu } from "$lib/stores/menuactions";
+  import type { SubmoduleInfo, SubmoduleState } from "$lib/api/submodule";
+  import { getDetail } from "$lib/stores/detail.svelte";
+  import { getExtras } from "$lib/stores/extras.svelte";
+  import {
+    promptAddRemote,
+    promptAddWorktree,
+    promptCreateTag,
+    runMenuAction,
+    showContextMenu,
+    showDropMenu,
+  } from "$lib/stores/menuactions";
   import { getRepoOps } from "$lib/stores/ops.svelte";
   import SidebarSection from "./SidebarSection.svelte";
   import { openMenuAt } from "$lib/stores/menu.svelte";
@@ -15,6 +25,9 @@
   import { withHint } from "$lib/stores/shortcuts";
   import { runRepoAction } from "$lib/stores/menuactions";
   import { repoMenu } from "./tabs";
+  import { getFilter } from "$lib/stores/graphfilter.svelte";
+  import { isRefVisible, isRemoteKey, localKey, remoteKey } from "$lib/stores/graphfilter";
+  import { toggleBranch } from "$lib/stores/graphfilteractions";
 
   const collapsed = $derived(prefs.sidebarCollapsed);
   let dragWidth = $state<number | null>(null);
@@ -55,6 +68,17 @@
 
   const tab = $derived(activeTab());
   const refs = $derived(tab?.refs ?? null);
+  const filter = $derived(tab ? getFilter(tab.id) : null);
+  const currentKey = $derived(tab?.info.head ? localKey(tab.info.head) : null);
+
+  function visible(key: string): boolean {
+    return filter ? isRefVisible(filter, key, currentKey) : true;
+  }
+
+  function toggleVisible(event: Event, key: string): void {
+    event.stopPropagation();
+    if (tab) toggleBranch(tab.id, key, refs, currentKey);
+  }
 
   let selected = $state<string | null>(null);
 
@@ -98,7 +122,63 @@
     selected = key;
     if (tab) void getGraph(tab.id).selectSha(sha);
   }
+
+  /** Selects the tag's commit and shows the tag's own details. */
+  function selectTag(key: string, name: string, sha: string) {
+    if (tab) void getDetail(tab.id).showTag(name, sha);
+    select(key, sha);
+  }
+
+  function checkoutTag(name: string) {
+    if (tab) void runMenuAction(tab.id, { type: "tag", name }, "checkout-tag");
+  }
+
+  const extras = $derived(tab ? getExtras(tab.id) : null);
+
+  $effect(() => {
+    if (tab) void getExtras(tab.id).refresh();
+  });
+
+  function openSubmodule(sub: SubmoduleInfo) {
+    if (sub.state !== "uninitialized") void openRepo(sub.absPath);
+  }
+
+  function stateLabel(state: SubmoduleState): string {
+    return t(`submodule.state.${state}`);
+  }
 </script>
+
+{#snippet eye(key: string)}
+  {@const shown = visible(key)}
+  {@const locked = isRemoteKey(key) && !!filter?.hideRemotes}
+  <span
+    class="eye"
+    class:off={!shown}
+    class:locked
+    role="button"
+    tabindex="-1"
+    title={shown ? t("sidebar.hideBranch") : t("sidebar.showBranch")}
+    aria-label={shown ? t("sidebar.hideBranch") : t("sidebar.showBranch")}
+    aria-pressed={shown}
+    onpointerdown={(e) => e.stopPropagation()}
+    onclick={(e) => !locked && toggleVisible(e, key)}
+    onkeydown={() => {}}
+  >
+    <svg viewBox="0 0 16 16" aria-hidden="true">
+      <path
+        d="M1.5 8s2.5-4.5 6.5-4.5S14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8z"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="1.3"
+      />
+      {#if shown}
+        <circle cx="8" cy="8" r="2" fill="currentColor" />
+      {:else}
+        <path d="M2.5 13.5l11-11" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" />
+      {/if}
+    </svg>
+  </span>
+{/snippet}
 
 {#snippet empty()}
   <p class="empty">{t("sidebar.empty")}</p>
@@ -134,6 +214,7 @@
             class="item"
             class:selected={selected === key}
             class:head={branch.isHead}
+            class:dim={!visible(localKey(branch.name))}
             class:drop-over={drag.over === dropKey(branch.name)}
             data-drop-branch={branch.name}
             title={branch.upstream ? `${branch.name} → ${branch.upstream}` : branch.name}
@@ -160,6 +241,7 @@
                 ↓{branch.behind}
               </span>
             {/if}
+            {@render eye(localKey(branch.name))}
           </button>
         {:else}
           {@render empty()}
@@ -187,6 +269,7 @@
             <button
               class="item nested"
               class:selected={selected === key}
+              class:dim={!visible(remoteKey(branch.fullName))}
               title={branch.fullName}
               onclick={() => select(key, branch.sha)}
               ondblclick={() => checkout(branch.fullName, true)}
@@ -200,6 +283,7 @@
                 })}
             >
               <span class="name">{branch.name}</span>
+              {@render eye(remoteKey(branch.fullName))}
             </button>
           {/each}
         {:else}
@@ -207,14 +291,21 @@
         {/each}
       </SidebarSection>
 
-      <SidebarSection title={t("sidebar.tags")} count={refs?.tags.length ?? 0}>
+      <SidebarSection
+        title={t("sidebar.tags")}
+        count={refs?.tags.length ?? 0}
+        addLabel={t("sidebar.addTag")}
+        onadd={() => void promptCreateTag(tab.id)}
+        oncontext={(e) => menu(e, { type: "tags" })}
+      >
         {#each refs?.tags ?? [] as tag (tag.name)}
           {@const key = `tag:${tag.name}`}
           <button
             class="item"
             class:selected={selected === key}
             title={tag.name}
-            onclick={() => select(key, tag.sha)}
+            onclick={() => selectTag(key, tag.name, tag.sha)}
+            ondblclick={() => checkoutTag(tag.name)}
             oncontextmenu={(e) => menu(e, { type: "tag", name: tag.name })}
           >
             <span class="name">{tag.name}</span>
@@ -236,6 +327,68 @@
               menu(e, { type: "stash", index: stash.index, message: stash.message })}
           >
             <span class="name">{stash.message}</span>
+          </button>
+        {:else}
+          {@render empty()}
+        {/each}
+      </SidebarSection>
+
+      <SidebarSection title={t("sidebar.submodules")} count={extras?.submodules.length ?? 0}>
+        {#each extras?.submodules ?? [] as sub (sub.path)}
+          <button
+            class="item"
+            title={sub.url ? `${sub.path} (${sub.url})` : sub.path}
+            ondblclick={() => openSubmodule(sub)}
+            oncontextmenu={(e) =>
+              menu(e, {
+                type: "submodule",
+                path: sub.path,
+                state: sub.state,
+                absPath: sub.absPath,
+              })}
+          >
+            <span class="dot {sub.state}" title={stateLabel(sub.state)}></span>
+            <span class="name">{sub.path}</span>
+            <span class="badge">{stateLabel(sub.state)}</span>
+          </button>
+        {:else}
+          {@render empty()}
+        {/each}
+      </SidebarSection>
+
+      <SidebarSection
+        title={t("sidebar.worktrees")}
+        count={extras?.worktrees.length ?? 0}
+        addLabel={t("sidebar.addWorktree")}
+        onadd={() => void promptAddWorktree(tab.id)}
+        oncontext={(e) => menu(e, { type: "worktrees" })}
+      >
+        {#each extras?.worktrees ?? [] as wt (wt.path)}
+          <button
+            class="item"
+            class:head={wt.isCurrent}
+            title={wt.path}
+            ondblclick={() => !wt.isCurrent && !wt.prunable && void openRepo(wt.path)}
+            oncontextmenu={(e) =>
+              menu(e, {
+                type: "worktree",
+                path: wt.path,
+                isMain: wt.isMain,
+                isCurrent: wt.isCurrent,
+                locked: wt.locked,
+                prunable: wt.prunable,
+              })}
+          >
+            <span class="marker" class:on={wt.isCurrent} title={t("sidebar.worktree.current")}
+            ></span>
+            <span class="name">{wt.branch ?? t("sidebar.detached")}</span>
+            {#if wt.isMain}<span class="badge">{t("sidebar.worktree.main")}</span>{/if}
+            {#if wt.locked}
+              <span class="badge" title={wt.lockReason ?? ""}>{t("sidebar.worktree.locked")}</span>
+            {/if}
+            {#if wt.prunable}
+              <span class="badge behind">{t("sidebar.worktree.prunable")}</span>
+            {/if}
           </button>
         {:else}
           {@render empty()}
@@ -396,6 +549,36 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+  .item.dim .name {
+    opacity: 0.45;
+  }
+  .eye {
+    margin-left: auto;
+    display: grid;
+    place-items: center;
+    width: 18px;
+    height: 18px;
+    flex-shrink: 0;
+    border-radius: 4px;
+    color: var(--text-faint);
+    opacity: 0;
+  }
+  .eye svg {
+    width: 14px;
+    height: 14px;
+  }
+  .item:hover .eye,
+  .eye.off {
+    opacity: 1;
+  }
+  .eye:hover:not(.locked) {
+    background: var(--hover);
+    color: var(--accent);
+  }
+  .eye.locked {
+    cursor: default;
+    opacity: 0.4;
+  }
   .marker {
     flex-shrink: 0;
     width: 8px;
@@ -414,6 +597,21 @@
     background: var(--surface-3);
     font-size: calc(10px * var(--ui-scale, 1));
     line-height: 16px;
+  }
+  .dot {
+    flex-shrink: 0;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--status-added);
+  }
+  .dot.modified,
+  .dot.outOfSync {
+    background: var(--status-modified);
+  }
+  .dot.uninitialized {
+    background: transparent;
+    border: 1px solid var(--border-strong);
   }
   .badge.ahead {
     color: var(--lane-4);

@@ -60,10 +60,18 @@
   }
 
   /** Right click on a working tree file: history and blame as of HEAD. */
-  function fileMenu(file: FileChange, event: MouseEvent): void {
+  function fileMenu(file: FileChange, event: MouseEvent, side: "staged" | "unstaged"): void {
     // HEAD knows a staged rename under its old path.
     const filePath = file.status === "renamed" ? (file.oldPath ?? file.path) : file.path;
-    showContextMenu(event, path, { type: "file", filePath, status: file.status, sha: null });
+    // An unstaged addition is a file git does not know yet: it can be ignored.
+    const untracked = side === "unstaged" && file.status === "added" && !file.submodule;
+    showContextMenu(event, path, {
+      type: "file",
+      filePath,
+      status: file.status,
+      sha: null,
+      untracked,
+    });
   }
 
   function askDiscard(files: FileChange[]): void {
@@ -223,7 +231,7 @@
           checked={status.checkedUnstaged}
           onselect={(file, e) => onClick("unstaged", file, e)}
           ondblclick={stage}
-          oncontext={fileMenu}
+          oncontext={(f, e) => fileMenu(f, e, "unstaged")}
           actions={unstagedActions}
         />
       {/if}
@@ -260,7 +268,7 @@
           showToggle={false}
           onselect={(file, e) => onClick("staged", file, e)}
           ondblclick={unstage}
-          oncontext={fileMenu}
+          oncontext={(f, e) => fileMenu(f, e, "staged")}
           actions={stagedActions}
         />
       {/if}

@@ -7,13 +7,18 @@ import type { ValueValidator } from "$lib/components/common/validation";
 import { dropMenu, type DragSource } from "$lib/components/graph/dnd";
 import { buildMenu, type MenuContext, type MenuTarget } from "$lib/components/graph/menus";
 import { t } from "$lib/i18n";
-import { askConfirm, askPrompt } from "$lib/stores/dialogs.svelte";
+import { freeBranches } from "$lib/components/common/worktree";
+import { askChoice, askConfirm, askPrompt, askWorktree } from "$lib/stores/dialogs.svelte";
+import { getExtras } from "$lib/stores/extras.svelte";
 import { openMenu, openMenuAt } from "$lib/stores/menu.svelte";
 import { fetchAll, pullCurrent, pullRemoteBranch, pushBranch } from "$lib/stores/network.svelte";
 import { getRepoOps, notify, warn } from "$lib/stores/ops.svelte";
-import { repos } from "$lib/stores/repos.svelte";
+import { openRepo, repos } from "$lib/stores/repos.svelte";
 import { compareWithSelected } from "$lib/stores/compare";
 import { getHistory } from "$lib/stores/history.svelte";
+import { getFilter } from "$lib/stores/graphfilter.svelte";
+import { isRefVisible, localKey, remoteKey } from "$lib/stores/graphfilter";
+import { showOnly, toggleBranch } from "$lib/stores/graphfilteractions";
 import { openRebaseEditor, runQuickRewrite } from "$lib/stores/rewrite";
 
 function tab(path: string) {
@@ -26,6 +31,14 @@ export function menuContext(path: string): MenuContext {
     current: tab(path)?.info.head ?? null,
     locked: getRepoOps(path).locked,
     webHost: repoWebHost(path),
+    isVisible: (kind, name) => {
+      const head = tab(path)?.info.head;
+      return isRefVisible(
+        getFilter(path),
+        kind === "local" ? localKey(name) : remoteKey(name),
+        head ? localKey(head) : null,
+      );
+    },
   };
 }
 
@@ -90,6 +103,29 @@ export async function promptCreateBranch(path: string, startPoint: string): Prom
   if (result) await getRepoOps(path).createBranch(result.value.trim(), startPoint, true);
 }
 
+/**
+ * Asks for a tag name and an optional message (which makes the tag annotated) and creates it
+ * at `target` (a commit; HEAD by default).
+ */
+export async function promptCreateTag(path: string, target = "HEAD"): Promise<void> {
+  const result = await askPrompt({
+    title: t("prompt.createTag.title"),
+    label: t("prompt.tagName"),
+    confirmLabel: t("prompt.createTag.confirm"),
+    placeholder: "v1.0.0",
+    hint: t("prompt.createTag.hint"),
+    secondaryLabel: t("prompt.tagMessage"),
+    validate: tagNameValidator(path),
+  });
+  if (result) {
+    await getRepoOps(path).createTag(
+      result.value.trim(),
+      target,
+      result.secondary.trim() || undefined,
+    );
+  }
+}
+
 function remoteParts(fullName: string): { remote: string; name: string } {
   const slash = fullName.indexOf("/");
   return { remote: fullName.slice(0, slash), name: fullName.slice(slash + 1) };
@@ -110,22 +146,33 @@ async function confirmDeleteRemote(path: string, fullName: string): Promise<void
 /** Executes the context menu entry `id` chosen for `target`. */
 export async function runMenuAction(path: string, target: MenuTarget, id: string): Promise<void> {
   const ops = getRepoOps(path);
+  if (id === "toggle-visible" || id === "solo") {
+    if (target.type === "local" || target.type === "remote") {
+      const key = target.type === "local" ? localKey(target.name) : remoteKey(target.fullName);
+      const refs = tab(path)?.refs ?? null;
+      const head = tab(path)?.info.head;
+      if (id === "solo") showOnly(path, key, refs);
+      else toggleBranch(path, key, refs, head ? localKey(head) : null);
+    }
+    return;
+  }
   switch (target.type) {
     case "commit":
       return commitAction(path, target, id);
     case "file":
       return fileAction(path, target, id);
     case "tag":
-      if (id === "copy-name") return copy(target.name);
-      if (id === "delete-tag") {
-        const ok = await askConfirm({
-          title: t("confirm.deleteTag.title"),
-          message: t("confirm.deleteTag.message", { name: target.name }),
-          confirmLabel: t("confirm.deleteTag.confirm"),
-          danger: true,
-        });
-        if (ok) await ops.deleteTag(target.name);
-      }
+      return tagAction(path, target.name, id);
+    case "tags":
+      if (id === "push-all-tags") await ops.pushAllTags();
+      return;
+    case "submodule":
+      return submoduleAction(path, target, id);
+    case "worktree":
+      return worktreeAction(path, target, id);
+    case "worktrees":
+      if (id === "add") return promptAddWorktree(path);
+      if (id === "prune") await ops.pruneWorktrees();
       return;
     case "remote":
       switch (id) {
@@ -159,6 +206,113 @@ export async function runMenuAction(path: string, target: MenuTarget, id: string
     case "remoteRepo":
       return remoteRepoAction(path, target, id);
   }
+}
+
+async function tagAction(path: string, name: string, id: string): Promise<void> {
+  const ops = getRepoOps(path);
+  switch (id) {
+    case "checkout-tag": {
+      const ok = await askConfirm({
+        title: t("confirm.checkoutTag.title"),
+        message: t("confirm.checkoutTag.message", { name }),
+        confirmLabel: t("confirm.checkoutTag.confirm"),
+      });
+      if (ok) await ops.checkoutTag(name);
+      return;
+    }
+    case "push-tag":
+      await ops.pushTag(name);
+      return;
+    case "push-all-tags":
+      await ops.pushAllTags();
+      return;
+    case "delete-tag": {
+      const ok = await askConfirm({
+        title: t("confirm.deleteTag.title"),
+        message: t("confirm.deleteTag.message", { name }),
+        confirmLabel: t("confirm.deleteTag.confirm"),
+        danger: true,
+      });
+      if (ok) await ops.deleteTag(name);
+      return;
+    }
+    case "delete-remote-tag": {
+      const ok = await askConfirm({
+        title: t("confirm.deleteRemoteTag.title"),
+        message: t("confirm.deleteRemoteTag.message", { name }),
+        confirmLabel: t("confirm.deleteRemoteTag.confirm"),
+        danger: true,
+      });
+      if (ok) await ops.deleteRemoteTag(name);
+      return;
+    }
+    case "copy-name":
+      return copy(name);
+  }
+}
+
+async function submoduleAction(
+  path: string,
+  target: Extract<MenuTarget, { type: "submodule" }>,
+  id: string,
+): Promise<void> {
+  const ops = getRepoOps(path);
+  switch (id) {
+    case "init-update":
+      await ops.initUpdateSubmodule(target.path);
+      return;
+    case "update":
+      await ops.updateSubmodule(target.path);
+      return;
+    case "open":
+      await openRepo(target.absPath);
+      return;
+    case "copy-path":
+      return copy(target.path);
+  }
+}
+
+async function worktreeAction(
+  path: string,
+  target: Extract<MenuTarget, { type: "worktree" }>,
+  id: string,
+): Promise<void> {
+  const ops = getRepoOps(path);
+  switch (id) {
+    case "open":
+      await openRepo(target.path);
+      return;
+    case "remove": {
+      const choice = await askChoice({
+        title: t("confirm.removeWorktree.title"),
+        message: t("confirm.removeWorktree.message", { path: target.path }),
+        choices: [
+          { id: "remove", label: t("confirm.removeWorktree.confirm"), danger: true },
+          { id: "force", label: t("confirm.removeWorktree.force"), danger: true },
+        ],
+      });
+      if (choice === "remove" || choice === "force") {
+        await ops.removeWorktree(target.path, choice === "force");
+      }
+      return;
+    }
+    case "prune":
+      await ops.pruneWorktrees();
+      return;
+    case "copy-path":
+      return copy(target.path);
+  }
+}
+
+/** Sidebar "+" of the Worktrees section: asks for a folder and a branch. */
+export async function promptAddWorktree(path: string): Promise<void> {
+  const local = (tab(path)?.refs?.local ?? []).map((b) => b.name);
+  const result = await askWorktree({
+    branches: freeBranches(local, getExtras(path).worktrees),
+    validate: branchNameValidator(path),
+    repoPath: path,
+  });
+  if (result) await getRepoOps(path).addWorktree(result.dir, result.branch);
 }
 
 async function stashAction(
@@ -261,21 +415,60 @@ export async function promptAddRemote(path: string): Promise<void> {
   if (result) await getRepoOps(path).addRemote(result.value.trim(), result.secondary.trim());
 }
 
-/** Asks for an optional message and stashes the working changes. */
-export async function promptStash(
-  path: string,
-  options: { includeUntracked: boolean; keepIndex: boolean },
-): Promise<void> {
+/** What the stash dialog offers; `stagedOnly` excludes the other two. */
+export interface StashOptions {
+  includeUntracked: boolean;
+  keepIndex: boolean;
+  stagedOnly?: boolean;
+}
+
+/** Stash options from the dialog's toggles. */
+export function stashOptionsFrom(toggles: Record<string, boolean> | undefined): StashOptions {
+  return {
+    includeUntracked: !!toggles?.untracked,
+    keepIndex: !!toggles?.keepIndex,
+    stagedOnly: !!toggles?.staged,
+  };
+}
+
+/** Asks for an optional message and the stash options, then stashes the working changes. */
+export async function promptStash(path: string, initial: StashOptions): Promise<void> {
   const result = await askPrompt({
     title: t("prompt.stash.title"),
     label: t("prompt.stash.message"),
     placeholder: t("prompt.stash.placeholder"),
     confirmLabel: t("prompt.stash.confirm"),
     allowEmpty: true,
+    toggles: [
+      {
+        id: "untracked",
+        label: t("prompt.stash.untracked"),
+        initial: initial.includeUntracked,
+        excludes: ["staged"],
+      },
+      {
+        id: "keepIndex",
+        label: t("prompt.stash.keepIndex"),
+        initial: initial.keepIndex,
+        excludes: ["staged"],
+      },
+      {
+        id: "staged",
+        label: t("prompt.stash.staged"),
+        initial: initial.stagedOnly ?? false,
+        excludes: ["untracked", "keepIndex"],
+      },
+    ],
   });
   if (!result) return;
   const message = result.value.trim();
-  await getRepoOps(path).stashSave(message || null, options.includeUntracked, options.keepIndex);
+  const options = stashOptionsFrom(result.toggles);
+  await getRepoOps(path).stashSave(
+    message || null,
+    options.includeUntracked,
+    options.keepIndex,
+    options.stagedOnly,
+  );
 }
 
 /** Toolbar button or dropdown entry `id` pressed for repository `path`. */
@@ -326,6 +519,8 @@ export async function runToolbarAction(path: string, id: string): Promise<void> 
       return promptStash(path, { includeUntracked: true, keepIndex: false });
     case "stash-keep-index":
       return promptStash(path, { includeUntracked: false, keepIndex: true });
+    case "stash-staged":
+      return promptStash(path, { includeUntracked: false, keepIndex: false, stagedOnly: true });
     case "pop":
       await ops.stashPop(0);
       return;
@@ -350,20 +545,8 @@ async function commitAction(
       return;
     case "create-branch":
       return promptCreateBranch(path, target.sha);
-    case "create-tag": {
-      const result = await askPrompt({
-        title: t("prompt.createTag.title"),
-        label: t("prompt.tagName"),
-        confirmLabel: t("prompt.createTag.confirm"),
-        placeholder: "v1.0.0",
-        secondaryLabel: t("prompt.tagMessage"),
-        validate: tagNameValidator(path),
-      });
-      if (result) {
-        await ops.createTag(result.value.trim(), target.sha, result.secondary.trim() || undefined);
-      }
-      return;
-    }
+    case "create-tag":
+      return promptCreateTag(path, target.sha);
     case "cherry-pick":
       await ops.cherryPick(target.sha);
       return;
@@ -433,6 +616,12 @@ function fileAction(
       return void getHistory(path).openHistory(target.filePath, target.sha);
     case "blame":
       return void getHistory(path).openBlame(target.filePath, target.sha);
+    case "ignore-file":
+      return void getRepoOps(path).ignore("file", target.filePath);
+    case "ignore-extension":
+      return void getRepoOps(path).ignore("extension", target.filePath);
+    case "ignore-folder":
+      return void getRepoOps(path).ignore("folder", target.filePath);
     case "copy-path":
       return copy(target.filePath);
   }

@@ -1,5 +1,6 @@
 import type { ChoiceConfig } from "$lib/components/common/choice";
 import type { PromptConfig, PromptResult } from "$lib/components/common/prompt";
+import type { WorktreeConfig, WorktreeResult } from "$lib/components/common/worktree";
 
 export interface ConfirmConfig {
   title: string;
@@ -23,14 +24,39 @@ interface ChoiceRequest {
   resolve: (id: string | null) => void;
 }
 
+interface WorktreeRequest {
+  config: WorktreeConfig;
+  resolve: (result: WorktreeResult | null) => void;
+}
+
 interface DialogState {
   prompt: PromptRequest | null;
   confirm: ConfirmRequest | null;
   choice: ChoiceRequest | null;
+  worktree: WorktreeRequest | null;
 }
 
 /** Dialogs requested by stores and actions; rendered by `DialogHost.svelte`. */
-export const dialogs: DialogState = $state({ prompt: null, confirm: null, choice: null });
+export const dialogs: DialogState = $state({
+  prompt: null,
+  confirm: null,
+  choice: null,
+  worktree: null,
+});
+
+/** Shows the "add worktree" dialog; resolves with the folder and branch or `null`. */
+export function askWorktree(config: WorktreeConfig): Promise<WorktreeResult | null> {
+  dialogs.worktree?.resolve(null);
+  return new Promise((resolve) => {
+    dialogs.worktree = { config, resolve };
+  });
+}
+
+export function answerWorktree(result: WorktreeResult | null): void {
+  const request = dialogs.worktree;
+  dialogs.worktree = null;
+  request?.resolve(result);
+}
 
 /** Shows an input dialog; resolves with the entered values or `null` when cancelled. */
 export function askPrompt(config: PromptConfig): Promise<PromptResult | null> {

@@ -162,18 +162,45 @@ pub fn checkout_branch(path: &str, name: &str) -> AppResult<()> {
     git(path, &["switch", name])
 }
 
-/// Switches to the local branch tracking `remote_ref` (`origin/feature`), creating it when absent.
+/// Local branch whose upstream is `remote_ref`, if any (preferring one named like the remote).
+fn tracking_branch(repo: &Repository, remote_ref: &str, preferred: &str) -> Option<String> {
+    let mut found: Vec<String> = Vec::new();
+    for entry in repo.branches(Some(BranchType::Local)).ok()? {
+        let Ok((branch, _)) = entry else { continue };
+        let Ok(Some(name)) = branch.name().map(|n| n.map(str::to_string)) else {
+            continue;
+        };
+        let upstream = branch
+            .upstream()
+            .ok()
+            .and_then(|u| u.name().ok().flatten().map(str::to_string));
+        if upstream.as_deref() == Some(remote_ref) {
+            found.push(name);
+        }
+    }
+    found
+        .iter()
+        .find(|n| n.as_str() == preferred)
+        .or(found.first())
+        .cloned()
+}
+
+/// Switches to the local branch tracking `remote_ref` (`origin/feature`): an existing one that
+/// tracks it, else one with the same name, else a new tracking branch.
 pub fn checkout_remote_branch(path: &str, remote_ref: &str) -> AppResult<()> {
     let repo = Repository::open(path)?;
     let (_, name) = remote_ref
         .split_once('/')
         .ok_or_else(|| AppError::Other(format!("not a remote branch: {remote_ref}")))?;
-    let local_exists = repo.find_branch(name, BranchType::Local).is_ok();
+    let existing = tracking_branch(&repo, remote_ref, name).or_else(|| {
+        repo.find_branch(name, BranchType::Local)
+            .is_ok()
+            .then(|| name.to_string())
+    });
     drop(repo);
-    if local_exists {
-        checkout_branch(path, name)
-    } else {
-        git(path, &["switch", "--track", remote_ref])
+    match existing {
+        Some(local) => checkout_branch(path, &local),
+        None => git(path, &["switch", "--track", remote_ref]),
     }
 }
 
@@ -683,6 +710,22 @@ mod tests {
     }
 
     #[test]
+    fn checkout_remote_branch_reuses_a_differently_named_tracking_branch() {
+        let fx = Fixture::new();
+        let first = commit(&fx, "a.txt", "1\n", "one");
+        g(&fx, &["update-ref", "refs/remotes/origin/feature", &first]);
+        g(
+            &fx,
+            &["remote", "add", "origin", "https://example.invalid/x.git"],
+        );
+        g(&fx, &["branch", "mine", &first]);
+        set_upstream(fx.path_str(), "mine", "origin/feature").unwrap();
+        checkout_remote_branch(fx.path_str(), "origin/feature").unwrap();
+        assert_eq!(head_branch(&fx), "mine");
+        assert!(!branches(&fx).contains(&"feature".to_string()));
+    }
+
+    #[test]
     fn checkout_blocked_by_local_changes_is_a_dirty_worktree_error() {
         let fx = Fixture::new();
         commit(&fx, "a.txt", "1\n", "one");
@@ -756,6 +799,17 @@ mod tests {
         delete_tag(fx.path_str(), "v1").unwrap();
         delete_tag(fx.path_str(), "v2").unwrap();
         assert!(g(&fx, &["tag"]).trim().is_empty());
+    }
+
+    #[test]
+    fn checks_out_a_tag_detached() {
+        let fx = Fixture::new();
+        let first = commit(&fx, "a.txt", "1\n", "one");
+        create_tag(fx.path_str(), "v1", &first, Some("one")).unwrap();
+        commit(&fx, "a.txt", "2\n", "two");
+        checkout_commit(fx.path_str(), "refs/tags/v1").unwrap();
+        assert_eq!(head_branch(&fx), "");
+        assert_eq!(g(&fx, &["rev-parse", "HEAD"]).trim(), first);
     }
 
     #[test]

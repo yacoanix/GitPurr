@@ -123,6 +123,11 @@ export function setAutoCheckUpdates(value: boolean): void {
   savePrefs();
 }
 
+export function setFetchPrune(value: boolean): void {
+  prefs.fetchPrune = value;
+  savePrefs();
+}
+
 export function setDiffMode(mode: DiffMode): void {
   prefs.diffMode = mode;
   savePrefs();

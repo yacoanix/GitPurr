@@ -45,7 +45,7 @@ export interface FetchOptions {
 export async function fetchAll(path: string, options: FetchOptions = {}): Promise<RunOutcome> {
   const remote = options.remote ?? null;
   const outcome = await getRepoOps(path).run(
-    () => api.fetchRemote(path, remote, options.prune ?? false),
+    () => api.fetchRemote(path, remote, options.prune ?? prefs.fetchPrune),
     {
       label: t("ops.label.fetch"),
       success: t("ops.done.fetch", { name: remote ?? t("toolbar.fetch.all") }),
@@ -116,7 +116,7 @@ export async function pushBranch(path: string, options: PushOptions = {}): Promi
 export function pullRemoteBranch(path: string, remote: string, fullName: string) {
   return getRepoOps(path).run(
     async () => {
-      await api.fetchRemote(path, remote, false);
+      await api.fetchRemote(path, remote, prefs.fetchPrune);
       markFetched(path);
       return mergeApi(path, fullName, "ff");
     },
@@ -135,7 +135,7 @@ export function pullRemoteBranch(path: string, remote: string, fullName: string)
 export async function autoFetch(path: string): Promise<boolean | null> {
   if (getRepoOps(path).busy) return null;
   try {
-    await api.fetchRemote(path, null, false);
+    await api.fetchRemote(path, null, prefs.fetchPrune);
     markFetched(path);
     return true;
   } catch {

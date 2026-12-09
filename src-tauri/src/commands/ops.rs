@@ -2,11 +2,13 @@
 
 use super::blocking;
 use crate::error::AppResult;
+use crate::git::gitignore::{self, IgnoreKind};
 use crate::git::journal::{self, JournalKindResult, UndoInfo};
 use crate::git::ops::{
     self, ConflictVersions, FastForward, NameCheck, OpResult, OperationState, ResetMode, Side,
 };
 use crate::git::rewrite::{self, QuickAction, RebasePlan, RewriteScope, TodoEntry};
+use crate::git::tags::{self, TagDetails};
 
 #[tauri::command]
 pub async fn get_rebase_plan(path: String, base: Option<String>) -> AppResult<RebasePlan> {
@@ -113,6 +115,17 @@ pub async fn create_tag(
 #[tauri::command]
 pub async fn delete_tag(path: String, name: String) -> AppResult<()> {
     blocking(move || ops::delete_tag(&path, &name)).await
+}
+
+#[tauri::command]
+pub async fn get_tag_details(path: String, name: String) -> AppResult<TagDetails> {
+    blocking(move || tags::get_tag_details(&path, &name)).await
+}
+
+/// Appends a pattern for `file` to `.gitignore`; returns the pattern written.
+#[tauri::command]
+pub async fn add_to_gitignore(path: String, kind: IgnoreKind, file: String) -> AppResult<String> {
+    blocking(move || gitignore::add_to_gitignore(&path, kind, &file)).await
 }
 
 #[tauri::command]
