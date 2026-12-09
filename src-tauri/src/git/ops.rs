@@ -12,7 +12,8 @@ use crate::git::graph::lossy;
 use crate::git::status::conflicted_paths;
 
 /// Never open an editor: the app has no terminal.
-const NO_EDITOR: [(&str, &str); 2] = [("GIT_EDITOR", "true"), ("GIT_SEQUENCE_EDITOR", "true")];
+pub(crate) const NO_EDITOR: [(&str, &str); 2] =
+    [("GIT_EDITOR", "true"), ("GIT_SEQUENCE_EDITOR", "true")];
 
 /// Outcome of an operation that may stop on conflicts.
 #[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
@@ -28,10 +29,10 @@ pub struct OpResult {
 }
 
 impl OpResult {
-    const OK: OpResult = OpResult {
+    pub(crate) const OK: OpResult = OpResult {
         status: OpStatus::Ok,
     };
-    const CONFLICTS: OpResult = OpResult {
+    pub(crate) const CONFLICTS: OpResult = OpResult {
         status: OpStatus::Conflicts,
     };
 }
@@ -103,7 +104,7 @@ pub struct NameCheck {
 }
 
 /// Maps well-known git failures to dedicated error kinds.
-fn friendly(err: AppError) -> AppError {
+pub(crate) fn friendly(err: AppError) -> AppError {
     let AppError::Git(msg) = err else {
         return err;
     };
@@ -123,7 +124,7 @@ fn friendly(err: AppError) -> AppError {
     }
 }
 
-fn git(path: &str, args: &[&str]) -> AppResult<()> {
+pub(crate) fn git(path: &str, args: &[&str]) -> AppResult<()> {
     run_git_env(path, args, None, &NO_EDITOR)
         .map(|_| ())
         .map_err(friendly)
@@ -288,7 +289,7 @@ fn operation_kind_in(git_dir: &Path) -> OperationKind {
     }
 }
 
-fn operation_kind(path: &str) -> AppResult<OperationKind> {
+pub(crate) fn operation_kind(path: &str) -> AppResult<OperationKind> {
     let repo = Repository::open(path)?;
     Ok(operation_kind_in(repo.path()))
 }

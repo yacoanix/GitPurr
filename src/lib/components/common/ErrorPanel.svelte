@@ -1,5 +1,6 @@
 <script lang="ts">
   import { t } from "$lib/i18n";
+  import { errorHintKey } from "$lib/stores/neterrors";
 
   interface Props {
     title: string;
@@ -11,7 +12,8 @@
 
   let { title, message, kind, ondismiss }: Props = $props();
 
-  const hint = $derived(kind === "dirtyWorktree" ? t("ops.error.dirty") : null);
+  const hintKey = $derived(errorHintKey(kind));
+  const hint = $derived(hintKey ? t(hintKey) : null);
 
   function onKeydown(event: KeyboardEvent): void {
     if (event.key === "Escape") {

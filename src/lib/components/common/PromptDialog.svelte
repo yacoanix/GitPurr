@@ -34,9 +34,14 @@
   });
 
   const options = $derived(config.options ?? null);
-  const canSubmit = $derived(
-    options ? value !== "" : validator ? validation.status === "valid" : value.trim() !== "",
+  const mainReady = $derived(
+    options
+      ? value !== ""
+      : validator
+        ? validation.status === "valid"
+        : config.allowEmpty || value.trim() !== "",
   );
+  const canSubmit = $derived(mainReady && (!config.secondaryRequired || secondary.trim() !== ""));
 
   function oninput(): void {
     validator?.input(value);
@@ -103,7 +108,11 @@
     {#if config.secondaryLabel}
       <label class="field">
         <span>{config.secondaryLabel}</span>
-        <textarea bind:value={secondary} rows="3"></textarea>
+        {#if config.secondarySingleLine}
+          <input bind:value={secondary} spellcheck="false" autocomplete="off" />
+        {:else}
+          <textarea bind:value={secondary} rows="3"></textarea>
+        {/if}
       </label>
     {/if}
     <div class="actions">

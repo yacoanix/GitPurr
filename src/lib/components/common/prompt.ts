@@ -16,6 +16,12 @@ export interface PromptConfig {
   options?: string[];
   /** Optional multi-line second field (e.g. the message of an annotated tag). */
   secondaryLabel?: string;
+  /** Render the second field as a single-line input instead of a textarea. */
+  secondarySingleLine?: boolean;
+  /** The second field must not be empty. */
+  secondaryRequired?: boolean;
+  /** The main value may be left empty (e.g. an optional message). */
+  allowEmpty?: boolean;
 }
 
 export interface PromptResult {

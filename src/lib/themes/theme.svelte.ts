@@ -24,6 +24,12 @@ export function initTheme(): void {
   apply(isTheme(stored) ? stored : "dark");
 }
 
+/** Applies and remembers a theme chosen in the settings. */
+export function setTheme(next: Theme): void {
+  apply(next);
+  localStorage.setItem(STORAGE_KEY, next);
+}
+
 export function toggleTheme(): void {
   const next: Theme = current === "dark" ? "light" : "dark";
   apply(next);

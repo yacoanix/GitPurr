@@ -43,6 +43,10 @@
       };
     }
     if (pill.tagName) return { type: "tag", name: pill.tagName };
+    if (pill.stash) {
+      const index = /^stash@\{(\d+)\}$/.exec(pill.label)?.[1];
+      if (index !== undefined) return { type: "stash", index: Number(index), message: "" };
+    }
     return null;
   }
 

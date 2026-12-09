@@ -5,17 +5,25 @@
     title: string;
     count: number;
     children: Snippet;
+    /** Tooltip of the optional "+" button in the header. */
+    addLabel?: string;
+    onadd?: () => void;
   }
-  let { title, count, children }: Props = $props();
+  let { title, count, children, addLabel, onadd }: Props = $props();
   let collapsed = $state(false);
 </script>
 
 <section>
-  <button class="header" aria-expanded={!collapsed} onclick={() => (collapsed = !collapsed)}>
-    <span class="chevron" class:collapsed aria-hidden="true">▾</span>
-    <span class="title">{title}</span>
-    <span class="count">{count}</span>
-  </button>
+  <div class="head">
+    <button class="header" aria-expanded={!collapsed} onclick={() => (collapsed = !collapsed)}>
+      <span class="chevron" class:collapsed aria-hidden="true">▾</span>
+      <span class="title">{title}</span>
+      <span class="count">{count}</span>
+    </button>
+    {#if onadd}
+      <button class="add" title={addLabel} aria-label={addLabel} onclick={onadd}>+</button>
+    {/if}
+  </div>
   {#if !collapsed}
     <div class="body">{@render children()}</div>
   {/if}
@@ -25,11 +33,36 @@
   section {
     margin-bottom: 4px;
   }
+  .head {
+    display: flex;
+    align-items: center;
+  }
+  .add {
+    flex-shrink: 0;
+    width: 22px;
+    height: 22px;
+    margin-right: 8px;
+    padding: 0;
+    border: 1px solid transparent;
+    border-radius: 5px;
+    background: transparent;
+    color: var(--text-muted);
+    font: inherit;
+    font-size: 16px;
+    line-height: 1;
+    cursor: pointer;
+  }
+  .add:hover {
+    background: var(--hover);
+    border-color: var(--border-strong);
+    color: var(--text);
+  }
   .header {
+    flex: 1;
+    min-width: 0;
     display: flex;
     align-items: center;
     gap: 6px;
-    width: 100%;
     padding: 6px 12px;
     border: none;
     background: transparent;
