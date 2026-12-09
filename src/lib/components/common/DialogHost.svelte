@@ -17,6 +17,9 @@
   import NewRepoDialog from "./NewRepoDialog.svelte";
   import IdentityDialog from "./IdentityDialog.svelte";
   import GitMissingScreen from "./GitMissingScreen.svelte";
+  import PullRequestDialog from "./PullRequestDialog.svelte";
+  import CreatePullRequestDialog from "./CreatePullRequestDialog.svelte";
+  import { closeCreatePr, closePrDetail, prUi } from "$lib/stores/prdialogs.svelte";
   import { repoDialogs } from "$lib/stores/repodialogs.svelte";
   import { firstRun } from "$lib/stores/firstrun.svelte";
   import {
@@ -59,6 +62,22 @@
 
 <ContextMenuHost />
 <DragGhost />
+
+{#if prUi.detail}
+  {#key prUi.detail}
+    <PullRequestDialog path={prUi.detail.path} pr={prUi.detail.pr} onclose={closePrDetail} />
+  {/key}
+{/if}
+
+{#if prUi.create}
+  {#key prUi.create}
+    <CreatePullRequestDialog
+      path={prUi.create.path}
+      source={prUi.create.source}
+      onclose={closeCreatePr}
+    />
+  {/key}
+{/if}
 
 {#if dialogs.prompt}
   {#key dialogs.prompt}

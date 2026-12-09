@@ -19,6 +19,7 @@
   } from "$lib/stores/menuactions";
   import { getRepoOps } from "$lib/stores/ops.svelte";
   import SidebarSection from "./SidebarSection.svelte";
+  import PullRequestsSection from "./PullRequestsSection.svelte";
   import { openMenuAt } from "$lib/stores/menu.svelte";
   import { toggleSidebar, setSidebarWidth } from "$lib/stores/layout";
   import { clampSidebarWidth, prefs } from "$lib/stores/prefs.svelte";
@@ -290,6 +291,8 @@
           {@render empty()}
         {/each}
       </SidebarSection>
+
+      <PullRequestsSection path={tab.id} />
 
       <SidebarSection
         title={t("sidebar.tags")}

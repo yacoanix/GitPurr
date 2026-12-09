@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { RefLabel } from "$lib/api/graph";
-import { fitPills, groupRefs } from "./refs";
+import { fitPills, groupRefs, pillWidth, prBadgeWidth } from "./refs";
 import { DEFAULT_WIDTHS, MAX_WIDTH, clampWidth, loadWidths } from "./columns";
 
 const ref = (name: string, kind: RefLabel["kind"], isCurrent = false): RefLabel => ({
@@ -41,6 +41,13 @@ describe("fitPills", () => {
     expect(fit.shown.length + fit.hidden.length).toBe(4);
     expect(fit.hidden.length).toBeGreaterThan(0);
     expect(fitPills(pills, 10).shown).toHaveLength(1);
+  });
+
+  it("counts the width of extra badges", () => {
+    const total = 4 * (pillWidth(pills[0]) + 4);
+    expect(fitPills(pills, total).hidden).toHaveLength(0);
+    const fit = fitPills(pills, total, () => prBadgeWidth(123));
+    expect(fit.hidden.length).toBeGreaterThan(0);
   });
 });
 

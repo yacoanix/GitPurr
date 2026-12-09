@@ -20,6 +20,9 @@ import { getFilter } from "$lib/stores/graphfilter.svelte";
 import { isRefVisible, localKey, remoteKey } from "$lib/stores/graphfilter";
 import { showOnly, toggleBranch } from "$lib/stores/graphfilteractions";
 import { openRebaseEditor, runQuickRewrite } from "$lib/stores/rewrite";
+import { openCreatePr, openPrDetail } from "$lib/stores/prdialogs.svelte";
+import { getPullRequests } from "$lib/stores/pullrequests.svelte";
+import { nounKey } from "$lib/stores/pullrequests";
 
 function tab(path: string) {
   return repos.tabs.find((tb) => tb.id === path) ?? null;
@@ -31,6 +34,7 @@ export function menuContext(path: string): MenuContext {
     current: tab(path)?.info.head ?? null,
     locked: getRepoOps(path).locked,
     webHost: repoWebHost(path),
+    pullRequests: pullRequestMenu(path),
     isVisible: (kind, name) => {
       const head = tab(path)?.info.head;
       return isRefVisible(
@@ -39,6 +43,18 @@ export function menuContext(path: string): MenuContext {
         head ? localKey(head) : null,
       );
     },
+  };
+}
+
+/** Hosting data for the pull request entries of the branch menu; `null` without hosting. */
+function pullRequestMenu(path: string): MenuContext["pullRequests"] {
+  const store = getPullRequests(path);
+  const hosting = store.hosting;
+  if (!hosting) return null;
+  return {
+    remote: hosting.remote,
+    noun: t(nounKey(hosting.provider)),
+    existing: (branch) => store.bySource.get(branch)?.number ?? null,
   };
 }
 
@@ -679,6 +695,14 @@ async function localAction(
     case "pull":
       await pullCurrent(path);
       return;
+    case "create-pr":
+      openCreatePr(path, target.name);
+      return;
+    case "open-pr": {
+      const pr = getPullRequests(path).bySource.get(target.name);
+      if (pr) openPrDetail(path, pr);
+      return;
+    }
     case "delete":
       await ops.deleteBranch(target.name);
       return;

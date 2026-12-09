@@ -8,6 +8,7 @@ pub mod graph;
 pub mod history;
 pub mod integrations;
 pub mod ops;
+pub mod pullrequest;
 pub mod remote;
 pub mod repo;
 pub mod stash;

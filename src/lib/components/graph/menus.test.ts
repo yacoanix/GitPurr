@@ -324,3 +324,35 @@ describe("worktree menus", () => {
     expect(ids({ type: "worktrees" })).toEqual(["add", "prune"]);
   });
 });
+
+describe("pull request entries of the local branch menu", () => {
+  const tracked: MenuTarget = {
+    type: "local",
+    name: "feature",
+    isCurrent: false,
+    remoteRef: "origin/feature",
+  };
+  const withPrs = (existing: number | null): MenuContext => ({
+    ...ctx,
+    pullRequests: { remote: "origin", noun: "pull request", existing: () => existing },
+  });
+
+  it("offers creating one for a branch that tracks the hosting remote", () => {
+    expect(find(tracked, "create-pr", withPrs(null))?.label).toBe("Create pull request...");
+    expect(find(tracked, "open-pr", withPrs(null))).toBeUndefined();
+  });
+
+  it("offers opening the existing one instead", () => {
+    expect(find(tracked, "open-pr", withPrs(12))?.label).toBe("Open pull request #12");
+    expect(find(tracked, "create-pr", withPrs(12))).toBeUndefined();
+  });
+
+  it("stays out of the way without hosting or without an upstream on it", () => {
+    expect(ids(tracked)).not.toContain("create-pr");
+    const other: MenuTarget = { ...tracked, remoteRef: "upstream/feature" } as MenuTarget;
+    expect(ids(other, withPrs(null))).not.toContain("create-pr");
+    const none: MenuTarget = { ...tracked, remoteRef: null } as MenuTarget;
+    expect(ids(none, withPrs(null))).not.toContain("create-pr");
+    expect(ids(tracked, { ...ctx, pullRequests: null })).not.toContain("create-pr");
+  });
+});

@@ -24,7 +24,7 @@ struct ProgressEvent {
 }
 
 /// Builds a sink that emits throttled `op://progress` events.
-fn emitter(app: AppHandle, path: String, op: &'static str) -> impl FnMut(Progress) {
+pub(super) fn emitter(app: AppHandle, path: String, op: &'static str) -> impl FnMut(Progress) {
     let mut throttle = Throttle::new(PROGRESS_INTERVAL);
     move |p: Progress| {
         if throttle.allow(Instant::now(), &p) {

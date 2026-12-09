@@ -1,8 +1,10 @@
 //! Bitbucket Cloud (REST 2.0, HTTP Basic with the Atlassian e-mail and an API token).
 
 use base64::Engine as _;
-use serde_json::Value;
+use serde_json::{Value, json};
 
+use super::hosting::HostingInfo;
+use super::pullrequest::{self, NewPullRequest, PrFilter, PrState, PrUser, PullRequest};
 use super::{
     Account, ApiRequest, Provider, ProviderKind, RepoSummary, Secret, UserInfo, require, str_field,
     strip_userinfo,
@@ -126,6 +128,115 @@ impl Provider for Bitbucket {
 
     fn token_url(&self, _host: &str) -> String {
         "https://id.atlassian.com/manage-profile/security/api-tokens".to_string()
+    }
+
+    fn pr_list_request(
+        &self,
+        repo: &HostingInfo,
+        filter: PrFilter,
+        page: u32,
+        per_page: u32,
+    ) -> ApiRequest {
+        let states: &[&str] = match filter {
+            PrFilter::Open => &["OPEN"],
+            PrFilter::Closed => &["DECLINED", "SUPERSEDED"],
+            PrFilter::Merged => &["MERGED"],
+            PrFilter::All => &["OPEN", "MERGED", "DECLINED", "SUPERSEDED"],
+        };
+        let mut query: Vec<(&str, String)> =
+            states.iter().map(|s| ("state", (*s).to_string())).collect();
+        query.push(("sort", "-updated_on".into()));
+        query.push(("pagelen", per_page.to_string()));
+        query.push(("page", page.to_string()));
+        pullrequest::request(format!("{}/pullrequests", self.repo_path(repo)), query)
+    }
+
+    fn pr_items<'a>(&self, json: &'a Value) -> AppResult<&'a [Value]> {
+        json.get("values")
+            .and_then(Value::as_array)
+            .map(Vec::as_slice)
+            .ok_or_else(|| AppError::Network("unexpected answer: pull requests".into()))
+    }
+
+    fn pr_detail_path(&self, repo: &HostingInfo, number: u64) -> String {
+        format!("{}/pullrequests/{number}", self.repo_path(repo))
+    }
+
+    fn pr_create_request(&self, repo: &HostingInfo, new: &NewPullRequest) -> (String, Value) {
+        (
+            format!("{}/pullrequests", self.repo_path(repo)),
+            json!({
+                "title": new.title.trim(),
+                "description": new.body,
+                "draft": new.draft,
+                "source": {"branch": {"name": new.source}},
+                "destination": {"branch": {"name": new.target}},
+            }),
+        )
+    }
+
+    fn parse_pr(&self, json: &Value) -> AppResult<PullRequest> {
+        let number = json
+            .get("id")
+            .and_then(Value::as_u64)
+            .ok_or_else(|| AppError::Network("unexpected answer: missing field 'id'".into()))?;
+        let state = match str_field(json, "state").as_deref() {
+            Some("MERGED") => PrState::Merged,
+            Some("DECLINED" | "SUPERSEDED") => PrState::Closed,
+            _ => PrState::Open,
+        };
+        let pointer = |p: &str| json.pointer(p).and_then(Value::as_str).map(str::to_string);
+        let source_repo = pointer("/source/repository/full_name");
+        let target_repo = pointer("/destination/repository/full_name");
+        let author = json.get("author").and_then(|u| {
+            let display_name = str_field(u, "display_name");
+            let username = str_field(u, "nickname").or_else(|| display_name.clone())?;
+            Some(PrUser {
+                display_name: display_name.unwrap_or_else(|| username.clone()),
+                avatar_url: u
+                    .pointer("/links/avatar/href")
+                    .and_then(Value::as_str)
+                    .map(str::to_string),
+                username,
+            })
+        });
+        Ok(PullRequest {
+            number,
+            title: require(json, "title")?,
+            body: str_field(json, "description"),
+            state,
+            draft: json.get("draft").and_then(Value::as_bool).unwrap_or(false),
+            author,
+            source_branch: pointer("/source/branch/name")
+                .ok_or_else(|| AppError::Network("unexpected answer: missing source".into()))?,
+            target_branch: pointer("/destination/branch/name")
+                .ok_or_else(|| AppError::Network("unexpected answer: missing target".into()))?,
+            same_repo: source_repo.is_some() && source_repo == target_repo,
+            source_clone_url: source_repo
+                .as_ref()
+                .map(|full| format!("https://bitbucket.org/{full}.git")),
+            source_repo,
+            created_at: str_field(json, "created_on"),
+            updated_at: str_field(json, "updated_on"),
+            web_url: pointer("/links/html/href")
+                .ok_or_else(|| AppError::Network("pull request without web URL".into()))?,
+        })
+    }
+
+    fn repo_path(&self, repo: &HostingInfo) -> String {
+        format!("/repositories/{}", repo.path)
+    }
+
+    fn parse_default_branch(&self, json: &Value) -> Option<String> {
+        json.pointer("/mainbranch/name")
+            .and_then(Value::as_str)
+            .map(str::to_string)
+    }
+
+    fn error_message(&self, json: &Value) -> Option<String> {
+        json.pointer("/error/message")
+            .and_then(Value::as_str)
+            .map(str::to_string)
     }
 }
 

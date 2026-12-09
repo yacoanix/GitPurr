@@ -99,7 +99,16 @@ fn stream(
     progress: ProgressSink,
 ) -> AppResult<String> {
     // A connected account for the HTTPS remote supplies the credentials of this command only.
-    let auth = git_auth::for_repo(path, args);
+    stream_with(path, args, env, git_auth::for_repo(path, args), progress)
+}
+
+fn stream_with(
+    path: &str,
+    args: &[&str],
+    env: &[(&str, &str)],
+    auth: Option<GitAuth>,
+    progress: ProgressSink,
+) -> AppResult<String> {
     let mut full_args: Vec<&str> = Vec::new();
     let mut full_env: Vec<(&str, &str)> = env.to_vec();
     if let Some(a) = &auth {
@@ -179,6 +188,37 @@ pub fn fetch(
         None => args.push("--all"),
     }
     stream(path, &args, &[], progress)
+        .map(|_| ())
+        .map_err(classify)
+}
+
+/// Fetches `src_ref` from `source` (a remote name or an HTTPS URL). With a `dest` ref the fetch
+/// is forced into it (`+src:dest`); without one the result is only left in `FETCH_HEAD`.
+pub fn fetch_ref(
+    path: &str,
+    source: &str,
+    src_ref: &str,
+    dest: Option<&str>,
+    progress: ProgressSink,
+) -> AppResult<()> {
+    let spec = match dest {
+        Some(d) => format!("+{src_ref}:{d}"),
+        None => src_ref.to_string(),
+    };
+    let args = [
+        "fetch",
+        "--progress",
+        "--no-tags",
+        "--",
+        source,
+        spec.as_str(),
+    ];
+    let auth = if source.contains("://") {
+        git_auth::for_url(source)
+    } else {
+        git_auth::for_repo(path, &args)
+    };
+    stream_with(path, &args, &[], auth, progress)
         .map(|_| ())
         .map_err(classify)
 }

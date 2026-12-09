@@ -5,6 +5,7 @@ import type { FileStatus } from "$lib/api/diff";
 import type { SubmoduleState } from "$lib/api/submodule";
 import { ignoreOptions } from "./ignore";
 import type { WebHost } from "./remoteurl";
+import { branchOnRemote } from "$lib/stores/pullrequests";
 
 const HOST_LABELS: Record<WebHost, string> = {
   github: "GitHub",
@@ -66,6 +67,15 @@ export interface MenuContext {
   locked: boolean;
   /** Known hosting service of the remote, to offer "Open on ...". */
   webHost?: WebHost | null;
+  /** Pull requests of the hosting repository, when the repository has one. */
+  pullRequests?: {
+    /** Remote the hosting repository was found through. */
+    remote: string;
+    /** Translated "pull request" / "merge request". */
+    noun: string;
+    /** Number of the open pull request coming from `branch`. */
+    existing: (branch: string) => number | null;
+  } | null;
   /** Whether the graph currently shows the branch (local name or `origin/name`). */
   isVisible?: (kind: "local" | "remote", name: string) => boolean;
 }
@@ -199,6 +209,27 @@ function visibilityItems(ctx: MenuContext, kind: "local" | "remote", name: strin
   ];
 }
 
+/** Create / open pull request of a branch that tracks a branch of the hosting remote. */
+function pullRequestItems(
+  target: Extract<MenuTarget, { type: "local" }>,
+  ctx: MenuContext,
+): MenuItem[] {
+  const prs = ctx.pullRequests;
+  if (!prs || !target.remoteRef || branchOnRemote(target.remoteRef, prs.remote) === null) {
+    return [];
+  }
+  const number = prs.existing(target.name);
+  return [
+    number === null
+      ? { id: "create-pr", label: t("menu.createPullRequest", { noun: prs.noun }), separator: true }
+      : {
+          id: "open-pr",
+          label: t("menu.openPullRequest", { noun: prs.noun, number }),
+          separator: true,
+        },
+  ];
+}
+
 function localMenu(target: Extract<MenuTarget, { type: "local" }>, ctx: MenuContext): MenuItem[] {
   const off = ctx.locked;
   const items: MenuItem[] = [
@@ -221,6 +252,7 @@ function localMenu(target: Extract<MenuTarget, { type: "local" }>, ctx: MenuCont
           },
         ]
       : []),
+    ...pullRequestItems(target, ctx),
     { id: "create-branch", label: t("menu.createBranchFrom"), disabled: off, separator: true },
     { id: "rename", label: t("menu.rename"), disabled: off },
     { id: "set-upstream", label: t("menu.setUpstream"), disabled: off },
