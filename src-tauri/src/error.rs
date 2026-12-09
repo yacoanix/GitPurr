@@ -34,6 +34,9 @@ pub enum AppError {
     /// `git stash` found nothing to save.
     #[error("{0}")]
     NothingToStash(String),
+    /// The user cancelled a long-running command.
+    #[error("{0}")]
+    Cancelled(String),
 }
 
 impl AppError {
@@ -51,6 +54,7 @@ impl AppError {
             AppError::Auth(_) => "auth",
             AppError::Timeout(_) => "timeout",
             AppError::NothingToStash(_) => "nothingToStash",
+            AppError::Cancelled(_) => "cancelled",
         }
     }
 }

@@ -11,6 +11,9 @@ import {
   showWelcome,
 } from "$lib/stores/repos.svelte";
 import { dialogs } from "$lib/stores/dialogs.svelte";
+import { openClone, openNewRepo, repoDialogs } from "$lib/stores/repodialogs.svelte";
+import { firstRun } from "$lib/stores/firstrun.svelte";
+import { promptGoTo, runGoToHead } from "$lib/stores/goto";
 import { rebaseUi } from "$lib/stores/rebase.svelte";
 import { menuState } from "$lib/stores/menu.svelte";
 import { createBranchFromHead, runToolbarAction } from "$lib/stores/menuactions";
@@ -57,6 +60,18 @@ export function runShortcut(match: Match): boolean {
   switch (id) {
     case "openRepo":
       void pickAndOpenRepo();
+      return true;
+    case "cloneRepo":
+      openClone();
+      return true;
+    case "newRepo":
+      openNewRepo();
+      return true;
+    case "goHead":
+      if (tab && !repos.welcomeOpen) void runGoToHead(tab.id);
+      return true;
+    case "goTo":
+      if (tab && !repos.welcomeOpen) void promptGoTo(tab.id);
       return true;
     case "newTab":
       showWelcome();
@@ -133,6 +148,10 @@ export function handleKeydown(event: KeyboardEvent): void {
     dialogs.prompt ||
     dialogs.confirm ||
     dialogs.choice ||
+    repoDialogs.clone ||
+    repoDialogs.newRepo ||
+    firstRun.blocking ||
+    firstRun.identityOpen ||
     rebaseUi.editor ||
     opsUi.error ||
     menuState.current

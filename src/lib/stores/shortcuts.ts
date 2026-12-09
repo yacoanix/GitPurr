@@ -5,6 +5,10 @@ export type ShortcutGroup = "general" | "navigation" | "repository" | "view";
 
 export type ShortcutId =
   | "openRepo"
+  | "cloneRepo"
+  | "newRepo"
+  | "goHead"
+  | "goTo"
   | "newTab"
   | "closeTab"
   | "nextTab"
@@ -49,6 +53,8 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
 
 export const SHORTCUTS: readonly Shortcut[] = [
   { id: "openRepo", group: "general", combos: ["Mod+O"], label: "shortcut.openRepo" },
+  { id: "cloneRepo", group: "general", combos: ["Mod+Shift+C"], label: "shortcut.cloneRepo" },
+  { id: "newRepo", group: "general", combos: ["Mod+Shift+N"], label: "shortcut.newRepo" },
   {
     id: "refresh",
     group: "general",
@@ -88,6 +94,19 @@ export const SHORTCUTS: readonly Shortcut[] = [
     combos: ["Mod+F"],
     label: "shortcut.search",
     external: true,
+  },
+  {
+    id: "goHead",
+    group: "navigation",
+    combos: ["Mod+Shift+H"],
+    label: "shortcut.goHead",
+  },
+  {
+    id: "goTo",
+    group: "navigation",
+    combos: ["Mod+G"],
+    label: "shortcut.goTo",
+    allowInInput: true,
   },
   { id: "fetch", group: "repository", combos: ["Mod+Shift+F"], label: "shortcut.fetch" },
   { id: "pull", group: "repository", combos: ["Mod+Shift+L"], label: "shortcut.pull" },

@@ -5,6 +5,7 @@ use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
@@ -134,6 +135,23 @@ fn read_lines(mut reader: impl Read, mut f: impl FnMut(String) -> bool) {
     }
 }
 
+/// Kills the process and, on Windows, the helpers it spawned (`git-remote-https`, ...), so
+/// nothing keeps the files it was writing open.
+fn kill_tree(child: &mut std::process::Child) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        let _ = Command::new("taskkill")
+            .args(["/PID", &child.id().to_string(), "/T", "/F"])
+            .creation_flags(0x0800_0000)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
 /// Runs a long, possibly networked git command. Every stderr line is handed to `on_line`,
 /// which returns `true` when it consumed the line (progress) so it is left out of the
 /// error message. After `timeout` the process is killed and `AppError::Timeout` returned.
@@ -143,6 +161,19 @@ pub fn run_git_streaming(
     args: &[&str],
     env: &[(&str, &str)],
     timeout: Option<Duration>,
+    on_line: &mut dyn FnMut(&str) -> bool,
+) -> AppResult<String> {
+    run_git_cancellable(repo, args, env, timeout, None, on_line)
+}
+
+/// Like [`run_git_streaming`], and kills the process with `AppError::Cancelled` as soon as the
+/// `cancel` flag is set.
+pub fn run_git_cancellable(
+    repo: &str,
+    args: &[&str],
+    env: &[(&str, &str)],
+    timeout: Option<Duration>,
+    cancel: Option<&AtomicBool>,
     on_line: &mut dyn FnMut(&str) -> bool,
 ) -> AppResult<String> {
     let mut cmd = command(repo)?;
@@ -172,7 +203,12 @@ pub fn run_git_streaming(
     let expired = || deadline.is_some_and(|d| Instant::now() >= d);
     let mut kept: Vec<String> = Vec::new();
     let mut timed_out = false;
+    let mut cancelled = false;
     loop {
+        if cancel.is_some_and(|c| c.load(Ordering::SeqCst)) {
+            cancelled = true;
+            break;
+        }
         match rx.recv_timeout(Duration::from_millis(50)) {
             Ok(line) => {
                 if !on_line(&line) {
@@ -188,15 +224,20 @@ pub fn run_git_streaming(
         }
     }
     let mut status = None;
-    while !timed_out {
+    while !timed_out && !cancelled {
         match child.try_wait()? {
             Some(s) => {
                 status = Some(s);
                 break;
             }
+            None if cancel.is_some_and(|c| c.load(Ordering::SeqCst)) => cancelled = true,
             None if expired() => timed_out = true,
             None => std::thread::sleep(Duration::from_millis(20)),
         }
+    }
+    if cancelled {
+        kill_tree(&mut child);
+        return Err(AppError::Cancelled("cancelled".into()));
     }
     if timed_out {
         let _ = child.kill();

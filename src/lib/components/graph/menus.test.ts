@@ -145,6 +145,8 @@ describe("remote branch and tag menus", () => {
       "fetch-remote",
       "create-branch",
       "delete-remote",
+      "toggle-visible",
+      "solo",
       "copy-name",
     ]);
     expect(find(remote, "pull-merge")?.label).toBe("Pull origin/dev into main (merge)");

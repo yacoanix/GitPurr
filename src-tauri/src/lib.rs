@@ -33,12 +33,21 @@ pub fn run() {
         )))
         .manage(git::graph::GraphCache::default())
         .manage(watcher::Watchers::default())
+        .manage(commands::clone::CloneJobs::default())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
             commands::app::app_info,
             commands::system::git_version,
             commands::system::git_identity,
+            commands::system::git_check,
+            commands::system::set_git_identity,
+            commands::clone::clone_repository,
+            commands::clone::cancel_clone,
+            commands::clone::init_repository,
+            commands::clone::list_init_templates,
+            commands::clone::default_branch_name,
+            commands::graph::resolve_commit,
             commands::system::reveal_in_explorer,
             commands::system::open_in_terminal,
             launch::get_launch_paths,

@@ -24,6 +24,7 @@
   import { initRepoEvents } from "$lib/stores/watch";
   import StatusBar from "$lib/components/layout/StatusBar.svelte";
   import UpdateBanner from "$lib/components/common/UpdateBanner.svelte";
+  import { runStartupChecks } from "$lib/stores/firstrun.svelte";
   import { scheduleStartupCheck } from "$lib/stores/updater.svelte";
   import { handleKeydown } from "$lib/stores/appactions";
   import { isWelcomeView } from "$lib/stores/repos.svelte";
@@ -33,6 +34,7 @@
   onMount(() => {
     initTheme();
     setLocale(prefs.locale ?? i18n.locale);
+    void runStartupChecks();
     void restoreTabs().then(openLaunchPaths);
     const stopEvents = initRepoEvents();
     const cancelUpdateCheck = scheduleStartupCheck(import.meta.env.DEV);

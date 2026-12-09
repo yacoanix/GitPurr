@@ -26,7 +26,7 @@ pub struct Progress {
     pub percent: u8,
 }
 
-const PHASES: [(&str, &str); 7] = [
+const PHASES: [(&str, &str); 9] = [
     ("enumerating", "enumerating"),
     ("counting", "counting"),
     ("compressing", "compressing"),
@@ -34,6 +34,8 @@ const PHASES: [(&str, &str); 7] = [
     ("writing", "writing"),
     ("resolving", "resolving"),
     ("checking", "checking"),
+    ("updating", "updating"),
+    ("filtering", "checking"),
 ];
 
 /// Parses a stderr line of `fetch`/`pull`/`push --progress`. `None` for any other line.

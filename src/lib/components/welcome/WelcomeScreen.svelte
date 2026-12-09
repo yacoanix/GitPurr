@@ -6,6 +6,7 @@
   import { openRepo } from "$lib/stores/repos.svelte";
   import { pickAndOpenRepo } from "$lib/stores/appactions";
   import { withHint } from "$lib/stores/shortcuts";
+  import { openClone, openNewRepo } from "$lib/stores/repodialogs.svelte";
 
   let recents = $state<RecentRepo[]>([]);
 
@@ -40,6 +41,14 @@
     <button class="primary" onclick={pickFolder} title={withHint(t("welcome.open"), "openRepo")}>
       {t("welcome.open")}
     </button>
+    <div class="secondary">
+      <button class="ghost" onclick={openClone} title={withHint(t("welcome.clone"), "cloneRepo")}>
+        {t("welcome.clone")}
+      </button>
+      <button class="ghost" onclick={openNewRepo} title={withHint(t("welcome.new"), "newRepo")}>
+        {t("welcome.new")}
+      </button>
+    </div>
     <span class="drag">{t("welcome.dragHint")}</span>
   </div>
 
@@ -120,6 +129,24 @@
   }
   .primary:active {
     transform: translateY(1px);
+  }
+  .secondary {
+    display: flex;
+    gap: 8px;
+    margin-top: 10px;
+  }
+  .ghost {
+    height: 32px;
+    padding: 0 16px;
+    border: 1px solid var(--border-strong);
+    border-radius: 8px;
+    background: transparent;
+    color: var(--text);
+    font: inherit;
+    cursor: pointer;
+  }
+  .ghost:hover {
+    background: var(--hover);
   }
   .drag {
     margin-top: 10px;

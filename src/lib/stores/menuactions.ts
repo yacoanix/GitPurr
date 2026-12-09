@@ -16,6 +16,9 @@ import { getRepoOps, notify, warn } from "$lib/stores/ops.svelte";
 import { openRepo, repos } from "$lib/stores/repos.svelte";
 import { compareWithSelected } from "$lib/stores/compare";
 import { getHistory } from "$lib/stores/history.svelte";
+import { getFilter } from "$lib/stores/graphfilter.svelte";
+import { isRefVisible, localKey, remoteKey } from "$lib/stores/graphfilter";
+import { showOnly, toggleBranch } from "$lib/stores/graphfilteractions";
 import { openRebaseEditor, runQuickRewrite } from "$lib/stores/rewrite";
 
 function tab(path: string) {
@@ -28,6 +31,14 @@ export function menuContext(path: string): MenuContext {
     current: tab(path)?.info.head ?? null,
     locked: getRepoOps(path).locked,
     webHost: repoWebHost(path),
+    isVisible: (kind, name) => {
+      const head = tab(path)?.info.head;
+      return isRefVisible(
+        getFilter(path),
+        kind === "local" ? localKey(name) : remoteKey(name),
+        head ? localKey(head) : null,
+      );
+    },
   };
 }
 
@@ -135,6 +146,16 @@ async function confirmDeleteRemote(path: string, fullName: string): Promise<void
 /** Executes the context menu entry `id` chosen for `target`. */
 export async function runMenuAction(path: string, target: MenuTarget, id: string): Promise<void> {
   const ops = getRepoOps(path);
+  if (id === "toggle-visible" || id === "solo") {
+    if (target.type === "local" || target.type === "remote") {
+      const key = target.type === "local" ? localKey(target.name) : remoteKey(target.fullName);
+      const refs = tab(path)?.refs ?? null;
+      const head = tab(path)?.info.head;
+      if (id === "solo") showOnly(path, key, refs);
+      else toggleBranch(path, key, refs, head ? localKey(head) : null);
+    }
+    return;
+  }
   switch (target.type) {
     case "commit":
       return commitAction(path, target, id);

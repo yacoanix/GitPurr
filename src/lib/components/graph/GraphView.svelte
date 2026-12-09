@@ -31,6 +31,10 @@
   import WipRow from "./WipRow.svelte";
   import { displayTotal, navigate, toCommitIndex, toDisplayIndex } from "./wip";
   import SearchBar from "./SearchBar.svelte";
+  import GraphFilterBar from "./GraphFilterBar.svelte";
+  import { getFilter } from "$lib/stores/graphfilter.svelte";
+  import { isFilterActive } from "$lib/stores/graphfilter";
+  import { resetFilter } from "$lib/stores/graphfilteractions";
   import EmptyState from "$lib/components/common/EmptyState.svelte";
 
   let { path }: { path: string } = $props();
@@ -43,6 +47,7 @@
   const hasWip = $derived(wipStatus.hasChanges);
   const draft = $derived(getRepoCommit(path));
   const rowsTotal = $derived(displayTotal(total, hasWip));
+  const filtered = $derived(isFilterActive(getFilter(path)));
   const maxColumns = $derived(graph.meta?.maxColumns ?? 1);
 
   let widths = $state<ColumnWidths>(loadWidths(globalThis.localStorage));
@@ -343,6 +348,8 @@
     </button>
   </div>
 
+  <GraphFilterBar {path} />
+
   <div class="header">
     <div class="h">
       {t("graph.col.refs")}
@@ -389,6 +396,11 @@
           <span class="sk-line" style:width="{35 + ((i * 37) % 45)}%"></span>
         </div>
       {/each}
+    </div>
+  {:else if total === 0 && filtered}
+    <div class="state">
+      <EmptyState kind="search" title={t("filter.empty")} hint={t("filter.empty.hint")} />
+      <button class="retry" onclick={() => resetFilter(path)}>{t("filter.reset")}</button>
     </div>
   {:else if total === 0 && !hasWip}
     <div class="state">

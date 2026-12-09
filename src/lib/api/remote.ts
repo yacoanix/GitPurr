@@ -15,7 +15,14 @@ export type NetworkOp = "fetch" | "pull" | "push";
 
 /** Phase keys emitted by the backend while a network command runs. */
 export type ProgressPhase =
-  "enumerating" | "counting" | "compressing" | "receiving" | "writing" | "resolving" | "checking";
+  | "enumerating"
+  | "counting"
+  | "compressing"
+  | "receiving"
+  | "writing"
+  | "resolving"
+  | "checking"
+  | "updating";
 
 export interface ProgressEvent {
   path: string;
