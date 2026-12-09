@@ -8,7 +8,8 @@ export interface ColumnWidths {
 export type ResizableColumn = keyof ColumnWidths;
 
 export const COLUMNS_KEY = "gitpurr.graph.columns";
-export const DEFAULT_WIDTHS: ColumnWidths = { ref: 200, author: 150, date: 140, sha: 80 };
+// Keep fixed columns compact so the flexible message column gets most of the space.
+export const DEFAULT_WIDTHS: ColumnWidths = { ref: 170, author: 120, date: 100, sha: 72 };
 export const MIN_WIDTHS: ColumnWidths = { ref: 80, author: 70, date: 70, sha: 56 };
 export const MAX_WIDTH = 600;
 

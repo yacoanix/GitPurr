@@ -33,6 +33,8 @@ pnpm install
 pnpm tauri dev
 ```
 
+Repositories can be opened from the command line: `gitpurr <path>` (or `gitpurr .`) opens the repo in a tab; if GitPurr is already running, the path is forwarded to that window.
+
 See [CONTRIBUTING.md](CONTRIBUTING.md) for the branch model and commit conventions.
 
 ## License
