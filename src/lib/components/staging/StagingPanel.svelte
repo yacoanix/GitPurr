@@ -5,6 +5,7 @@
   import FileList from "$lib/components/diff/FileList.svelte";
   import { actionTargets, applyClick, orderedPaths } from "$lib/components/diff/multiselect";
   import { prefs } from "$lib/stores/prefs.svelte";
+  import { showContextMenu } from "$lib/stores/menuactions";
   import { getRepoOps } from "$lib/stores/ops.svelte";
   import { getRepoStatus } from "$lib/stores/status.svelte";
   import CommitBox from "./CommitBox.svelte";
@@ -56,6 +57,13 @@
 
   function unstage(file: string): void {
     void status.unstage(targets("staged", file));
+  }
+
+  /** Right click on a working tree file: history and blame as of HEAD. */
+  function fileMenu(file: FileChange, event: MouseEvent): void {
+    // HEAD knows a staged rename under its old path.
+    const filePath = file.status === "renamed" ? (file.oldPath ?? file.path) : file.path;
+    showContextMenu(event, path, { type: "file", filePath, status: file.status, sha: null });
   }
 
   function askDiscard(files: FileChange[]): void {
@@ -215,6 +223,7 @@
           checked={status.checkedUnstaged}
           onselect={(file, e) => onClick("unstaged", file, e)}
           ondblclick={stage}
+          oncontext={fileMenu}
           actions={unstagedActions}
         />
       {/if}
@@ -251,6 +260,7 @@
           showToggle={false}
           onselect={(file, e) => onClick("staged", file, e)}
           ondblclick={unstage}
+          oncontext={fileMenu}
           actions={stagedActions}
         />
       {/if}

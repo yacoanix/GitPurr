@@ -1,6 +1,7 @@
 import type { MenuItem } from "$lib/components/common/menu";
 import { t } from "$lib/i18n";
 import { shortcutHint } from "$lib/stores/shortcuts";
+import type { FileStatus } from "$lib/api/diff";
 import type { WebHost } from "./remoteurl";
 
 const HOST_LABELS: Record<WebHost, string> = {
@@ -11,7 +12,16 @@ const HOST_LABELS: Record<WebHost, string> = {
 
 /** What was right-clicked. */
 export type MenuTarget =
-  | { type: "commit"; sha: string; summary: string; isStash: boolean }
+  | {
+      type: "commit";
+      sha: string;
+      summary: string;
+      isStash: boolean;
+      /** Commit that was selected before this one was right-clicked, to compare against. */
+      compareBase?: string | null;
+    }
+  /** A file of a commit (`sha`) or of the working tree (`sha` is `null`). */
+  | { type: "file"; filePath: string; status: FileStatus; sha: string | null }
   | {
       type: "local";
       name: string;
@@ -45,6 +55,16 @@ function commitMenu(target: Extract<MenuTarget, { type: "commit" }>, ctx: MenuCo
   ];
   if (target.isStash) return copy.map((item) => ({ ...item, separator: false }));
   const off = ctx.locked;
+  const compare: MenuItem[] =
+    target.compareBase && target.compareBase !== target.sha
+      ? [
+          {
+            id: "compare",
+            label: t("menu.compareWithSelected", { sha: target.compareBase.slice(0, 7) }),
+            separator: true,
+          },
+        ]
+      : [];
   return [
     { id: "checkout-commit", label: t("menu.checkoutCommit"), disabled: off },
     { id: "create-branch", label: t("menu.createBranchHere"), disabled: off },
@@ -61,7 +81,18 @@ function commitMenu(target: Extract<MenuTarget, { type: "commit" }>, ctx: MenuCo
         { id: "reset-hard", label: t("menu.reset.hard"), danger: true },
       ],
     },
+    ...compare,
     ...copy,
+  ];
+}
+
+function fileMenu(target: Extract<MenuTarget, { type: "file" }>): MenuItem[] {
+  // A file that is not in the commit (or at HEAD) cannot be blamed.
+  const noBlame = target.status === "deleted" || (target.sha === null && target.status === "added");
+  return [
+    { id: "history", label: t("menu.fileHistory") },
+    { id: "blame", label: t("menu.fileBlame"), disabled: noBlame },
+    { id: "copy-path", label: t("menu.copyPath"), separator: true },
   ];
 }
 
@@ -190,6 +221,8 @@ export function buildMenu(target: MenuTarget, ctx: MenuContext): MenuItem[] {
   switch (target.type) {
     case "commit":
       return commitMenu(target, ctx);
+    case "file":
+      return fileMenu(target);
     case "local":
       return localMenu(target, ctx);
     case "remote":

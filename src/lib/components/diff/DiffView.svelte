@@ -110,7 +110,11 @@
   }
 
   const wordRanges = $derived(diff ? createWordRanges(diff.hunks) : () => []);
-  const markedCache = $derived.by(() => new Map<DiffLine, string>());
+  const markedCache = $derived.by(() => {
+    void diff;
+    void language;
+    return new Map<DiffLine, string>();
+  });
 
   /** Highlighted HTML of a diff line, with the changed words marked. */
   function lineHtml(line: DiffLine): string {

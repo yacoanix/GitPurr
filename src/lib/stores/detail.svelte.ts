@@ -67,8 +67,8 @@ export class RepoDetail {
   private details = new Lru<CommitDetail>(DETAIL_CACHE_SIZE);
   private diffs = new Lru<FileDiff>(DIFF_CACHE_SIZE);
   private sha: string | null = null;
-  private compareFrom: string | null = null;
-  private compareTo: string | null = null;
+  compareFrom = $state<string | null>(null);
+  compareTo = $state<string | null>(null);
   private compareGeneration = 0;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private generation = 0;

@@ -6,6 +6,7 @@
   import { formatAbsolute, formatDate } from "./format";
   import { consumeDragClick } from "$lib/stores/dnd.svelte";
   import { showContextMenu } from "$lib/stores/menuactions";
+  import { getGraph } from "$lib/stores/graph.svelte";
   import RefPills from "./RefPills.svelte";
 
   interface Props {
@@ -16,7 +17,7 @@
     match?: boolean;
     refWidth: number;
     now: number;
-    onselect: (index: number) => void;
+    onselect: (index: number, event?: MouseEvent) => void;
   }
 
   let { path, row, index, selected, match = false, refWidth, now, onselect }: Props = $props();
@@ -30,15 +31,18 @@
   class:placeholder={!row}
   style:top="{index * rowMetrics.height}px"
   style:height="{rowMetrics.height}px"
-  onclick={() => !consumeDragClick() && onselect(index)}
+  onclick={(e) => !consumeDragClick() && onselect(index, e)}
   oncontextmenu={(e) => {
     if (!row) return;
+    // Right click selects the row; remember what was selected to offer a comparison.
+    const compareBase = getGraph(path).selectedSha;
     onselect(index);
     showContextMenu(e, path, {
       type: "commit",
       sha: row.sha,
       summary: row.summary,
       isStash: row.isStash,
+      compareBase,
     });
   }}
 >

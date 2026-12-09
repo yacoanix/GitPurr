@@ -23,6 +23,7 @@
   } from "./columns";
   import { MESSAGE_MIN } from "./columns";
   import { OVERSCAN } from "./constants";
+  import { compareWithSelected } from "$lib/stores/compare";
   import { rowMetrics } from "./rowheight.svelte";
   import { prefs } from "$lib/stores/prefs.svelte";
   import { drawGraph, readPalette, type Palette } from "./draw";
@@ -249,8 +250,21 @@
     else void graph.selectIndex(commitIndex, reveal);
   }
 
-  function select(display: number): void {
-    selectDisplay(display);
+  /** Ctrl/Cmd+click on another commit compares it with the selected one. */
+  function compareClick(display: number): boolean {
+    const commitIndex = toCommitIndex(display, hasWip);
+    const base = graph.selectedSha;
+    if (commitIndex === null || !base) return false;
+    const target = graph.rowAt(commitIndex);
+    if (!target || target.sha === base) return false;
+    void compareWithSelected(path, base, target.sha);
+    return true;
+  }
+
+  function select(display: number, event?: MouseEvent): void {
+    if (!(event && (event.ctrlKey || event.metaKey) && compareClick(display))) {
+      selectDisplay(display);
+    }
     viewport?.focus({ preventScroll: true });
   }
 

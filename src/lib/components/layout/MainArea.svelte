@@ -3,10 +3,13 @@
   import GraphView from "$lib/components/graph/GraphView.svelte";
   import DiffView from "$lib/components/diff/DiffView.svelte";
   import ConflictView from "$lib/components/diff/ConflictView.svelte";
+  import HistoryView from "$lib/components/diff/HistoryView.svelte";
+  import BlameView from "$lib/components/diff/BlameView.svelte";
   import OperationBanner from "./OperationBanner.svelte";
   import { getRepoOps, pruneOps } from "$lib/stores/ops.svelte";
   import { getDetail, pruneDetails } from "$lib/stores/detail.svelte";
   import { getGraph, pruneGraphs } from "$lib/stores/graph.svelte";
+  import { getHistory, pruneHistories } from "$lib/stores/history.svelte";
   import { pruneCommits } from "$lib/stores/commit.svelte";
   import { getRepoStatus, pruneStatuses } from "$lib/stores/status.svelte";
   import { pruneSearches } from "$lib/stores/search.svelte";
@@ -18,6 +21,7 @@
     const open = repos.tabs.map((tb) => tb.id);
     pruneGraphs(open);
     pruneDetails(open);
+    pruneHistories(open);
     pruneSearches(open);
     pruneStatuses(open);
     pruneCommits(open);
@@ -29,6 +33,8 @@
   );
 
   const conflictOpen = $derived(tab ? getRepoOps(tab.id).conflictFile !== null : false);
+
+  const historyMode = $derived(tab ? getHistory(tab.id).mode : null);
 
   // The working diff and the conflict view only make sense while the WIP row is selected.
   $effect(() => {
@@ -47,10 +53,14 @@
       <div class="col">
         <OperationBanner path={tab.id} />
         <div class="stack">
-          <div class="layer" class:hidden={diffOpen || conflictOpen}>
+          <div class="layer" class:hidden={diffOpen || conflictOpen || historyMode !== null}>
             <GraphView path={tab.id} />
           </div>
-          {#if conflictOpen}
+          {#if historyMode === "history"}
+            <HistoryView path={tab.id} />
+          {:else if historyMode === "blame"}
+            <BlameView path={tab.id} />
+          {:else if conflictOpen}
             <ConflictView path={tab.id} />
           {:else if diffOpen}
             <DiffView path={tab.id} />
