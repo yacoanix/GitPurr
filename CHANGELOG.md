@@ -3,6 +3,17 @@
 All notable changes to this project are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/) and the project uses [SemVer](https://semver.org/).
 
+## [0.7.0-beta.1] - 2026-12-09
+
+### Features
+
+- **diff**: File history, blame, commit comparison and word diff (#18)
+- **branches**: Visual interactive rebase, quick history edits and undo (#20)
+
+### Bug Fixes
+
+- **ci**: Use public download urls in the update feed (#19)
+
 ## [0.5.0-beta.1] - 2026-12-09
 
 ### Features
