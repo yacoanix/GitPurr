@@ -2,8 +2,13 @@
   import { t, i18n, setLocale } from "$lib/i18n";
   import { theme, toggleTheme } from "$lib/themes/theme.svelte";
   import logo from "$lib/assets/logo.svg";
+  import { activeTab } from "$lib/stores/repos.svelte";
+  import { createBranchFromHead } from "$lib/stores/menuactions";
+  import { getRepoOps } from "$lib/stores/ops.svelte";
 
-  const actions = ["fetch", "pull", "push", "branch", "stash"] as const;
+  const tab = $derived(activeTab());
+  const ops = $derived(tab ? getRepoOps(tab.id) : null);
+  const busy = $derived(ops?.busy ?? false);
 
   function toggleLocale() {
     setLocale(i18n.locale === "en" ? "es" : "en");
@@ -16,9 +21,22 @@
     <span>{t("app.name")}</span>
   </div>
   <div class="actions">
-    {#each actions as action (action)}
-      <button class="btn" disabled>{t(`toolbar.${action}`)}</button>
-    {/each}
+    <button class="btn" disabled>{t("toolbar.fetch")}</button>
+    <button class="btn" disabled>{t("toolbar.pull")}</button>
+    <button class="btn" disabled>{t("toolbar.push")}</button>
+    <button
+      class="btn"
+      disabled={!tab || (ops?.locked ?? true)}
+      title={t("toolbar.branch.title")}
+      onclick={() => tab && void createBranchFromHead(tab.id)}
+    >
+      {t("toolbar.branch")}
+    </button>
+    <button class="btn" disabled>{t("toolbar.stash")}</button>
+    {#if busy}
+      <span class="spinner" role="status" aria-label={t("ops.running")} title={t("ops.running")}
+      ></span>
+    {/if}
   </div>
   <div class="spacer"></div>
   <button class="btn" onclick={toggleTheme} title={t("toolbar.theme")}>
@@ -51,6 +69,23 @@
   .actions {
     display: flex;
     gap: 6px;
+  }
+  .actions {
+    align-items: center;
+  }
+  .spinner {
+    width: 16px;
+    height: 16px;
+    margin-left: 4px;
+    border: 2px solid var(--border-strong);
+    border-top-color: var(--accent);
+    border-radius: 50%;
+    animation: spin 0.8s linear infinite;
+  }
+  @keyframes spin {
+    to {
+      transform: rotate(360deg);
+    }
   }
   .spacer {
     flex: 1;

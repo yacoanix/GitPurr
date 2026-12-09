@@ -11,6 +11,12 @@ export interface RefPill {
   stash: boolean;
   head: boolean;
   current: boolean;
+  /** Local branch name when the pill stands for one. */
+  localName: string | null;
+  /** Full remote branch name (`origin/main`) when the pill includes one. */
+  remoteRef: string | null;
+  /** Tag name for tag pills. */
+  tagName: string | null;
   /** Full text for tooltips. */
   title: string;
 }
@@ -30,6 +36,9 @@ export function groupRefs(refs: RefLabel[]): RefPill[] {
         stash: false,
         head: false,
         current: ref.isCurrent,
+        localName: ref.name,
+        remoteRef: null,
+        tagName: null,
         title: ref.name,
       };
       locals.set(ref.name, pill);
@@ -45,6 +54,7 @@ export function groupRefs(refs: RefLabel[]): RefPill[] {
       const local = locals.get(branch);
       if (local && local.remote === null) {
         local.remote = remote;
+        local.remoteRef = ref.name;
         local.title = `${local.title} · ${ref.name}`;
         continue;
       }
@@ -57,6 +67,9 @@ export function groupRefs(refs: RefLabel[]): RefPill[] {
         stash: false,
         head: false,
         current: false,
+        localName: null,
+        remoteRef: ref.name,
+        tagName: null,
         title: ref.name,
       });
       continue;
@@ -70,6 +83,9 @@ export function groupRefs(refs: RefLabel[]): RefPill[] {
       stash: ref.kind === "stash",
       head: ref.kind === "head",
       current: ref.isCurrent,
+      localName: null,
+      remoteRef: null,
+      tagName: ref.kind === "tag" ? ref.name : null,
       title: ref.name,
     });
   }

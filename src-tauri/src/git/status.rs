@@ -112,7 +112,7 @@ fn changes(
     Ok(files)
 }
 
-fn conflicted_paths(repo: &Repository) -> AppResult<BTreeSet<String>> {
+pub fn conflicted_paths(repo: &Repository) -> AppResult<BTreeSet<String>> {
     let index = repo.index()?;
     let mut set = BTreeSet::new();
     if !index.has_conflicts() {

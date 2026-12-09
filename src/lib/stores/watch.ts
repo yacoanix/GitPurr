@@ -1,5 +1,6 @@
 import { onRepoChanged } from "$lib/api/status";
 import { activeTab } from "$lib/stores/repos.svelte";
+import { handleOpsChanged } from "$lib/stores/ops.svelte";
 import { handleRepoChanged, refreshStatus } from "$lib/stores/status.svelte";
 
 /**
@@ -9,7 +10,10 @@ import { handleRepoChanged, refreshStatus } from "$lib/stores/status.svelte";
 export function initRepoEvents(): () => void {
   let disposed = false;
   let unlisten: (() => void) | undefined;
-  void onRepoChanged(handleRepoChanged)
+  void onRepoChanged((event) => {
+    handleRepoChanged(event);
+    handleOpsChanged(event);
+  })
     .then((fn) => {
       if (disposed) fn();
       else unlisten = fn;

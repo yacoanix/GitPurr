@@ -5,12 +5,14 @@
   import FileList from "$lib/components/diff/FileList.svelte";
   import { actionTargets, applyClick, orderedPaths } from "$lib/components/diff/multiselect";
   import { prefs } from "$lib/stores/prefs.svelte";
+  import { getRepoOps } from "$lib/stores/ops.svelte";
   import { getRepoStatus } from "$lib/stores/status.svelte";
   import CommitBox from "./CommitBox.svelte";
 
   let { path }: { path: string } = $props();
 
   const status = $derived(getRepoStatus(path));
+  const ops = $derived(getRepoOps(path));
   const unstaged = $derived(status.unstaged);
   const staged = $derived(status.staged);
   const sel = $derived(status.selection);
@@ -138,9 +140,35 @@
         <p class="note">{t("staging.conflictedNote")}</p>
         <ul>
           {#each status.conflicted as file (file)}
-            <li title={file}>
+            <li title={file} class:open={ops.conflictFile === file}>
               <span class="cbadge">!</span>
-              <span class="cpath">{file}</span>
+              <button class="cpath" onclick={() => void ops.openConflict(file)}>{file}</button>
+              <span class="cactions">
+                <button
+                  class="cbtn"
+                  disabled={ops.busy}
+                  title={t("conflict.useOurs")}
+                  onclick={() => void ops.resolveWith(file, "ours")}
+                >
+                  {t("conflict.ours.short")}
+                </button>
+                <button
+                  class="cbtn"
+                  disabled={ops.busy}
+                  title={t("conflict.useTheirs")}
+                  onclick={() => void ops.resolveWith(file, "theirs")}
+                >
+                  {t("conflict.theirs.short")}
+                </button>
+                <button
+                  class="cbtn"
+                  disabled={ops.busy}
+                  title={t("conflict.markResolved")}
+                  onclick={() => void ops.markResolved([file])}
+                >
+                  ✓
+                </button>
+              </span>
             </li>
           {/each}
         </ul>
@@ -371,7 +399,41 @@
     font-size: 11px;
     font-weight: 700;
   }
+  .conflicts li.open {
+    background: var(--surface-3);
+    border-radius: 4px;
+  }
+  .cactions {
+    flex-shrink: 0;
+    display: flex;
+    gap: 3px;
+  }
+  .cbtn {
+    padding: 1px 7px;
+    border: 1px solid var(--border-strong);
+    border-radius: 5px;
+    background: transparent;
+    color: var(--accent);
+    font: inherit;
+    font-size: 11px;
+    cursor: pointer;
+  }
+  .cbtn:hover:not(:disabled) {
+    background: var(--hover);
+  }
+  .cbtn:disabled {
+    opacity: 0.4;
+    cursor: default;
+  }
   .cpath {
+    flex: 1;
+    padding: 0;
+    border: none;
+    background: transparent;
+    color: var(--text);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;

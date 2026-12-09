@@ -1,0 +1,438 @@
+import * as api from "$lib/api/ops";
+import {
+  IDLE_STATE,
+  type ConflictSide,
+  type ConflictVersions,
+  type FastForward,
+  type OperationState,
+  type OpResult,
+  type ResetMode,
+} from "$lib/api/ops";
+import { errorMessage } from "$lib/api/repo";
+import type { RepoChangedEvent } from "$lib/api/status";
+import { t, type MessageKey } from "$lib/i18n";
+import { askConfirm } from "$lib/stores/dialogs.svelte";
+import { loadGraphFor } from "$lib/stores/graph.svelte";
+import { getRepoStatus } from "$lib/stores/status.svelte";
+
+/** Wait after the last watcher event before re-reading the operation state. */
+export const STATE_DEBOUNCE_MS = 200;
+
+export interface OpError {
+  kind: string;
+  message: string;
+}
+
+/** Failure of the last operation, shown in the error panel until dismissed. */
+export interface OpErrorInfo extends OpError {
+  title: string;
+}
+
+interface GlobalState {
+  /** Short success / info message (toast). */
+  notice: string | null;
+  error: OpErrorInfo | null;
+}
+
+export const opsUi: GlobalState = $state({ notice: null, error: null });
+
+export function notify(message: string): void {
+  opsUi.notice = message;
+}
+
+export function dismissNotice(): void {
+  opsUi.notice = null;
+}
+
+export function dismissOpError(): void {
+  opsUi.error = null;
+}
+
+export function toOpError(e: unknown): OpError {
+  if (e && typeof e === "object" && "kind" in e && "message" in e) {
+    const { kind, message } = e as { kind: unknown; message: unknown };
+    return { kind: String(kind), message: String(message) };
+  }
+  return { kind: "other", message: errorMessage(e) };
+}
+
+export interface RunOptions {
+  /** Translated name of the operation, used in the error title. */
+  label: string;
+  /** Toast shown when the operation succeeds. */
+  success?: string;
+  /** Error kinds the caller handles itself (no error panel). */
+  silentKinds?: string[];
+}
+
+export interface RunOutcome {
+  ok: boolean;
+  conflicts: boolean;
+  error: OpError | null;
+}
+
+const NOT_RUN: RunOutcome = { ok: false, conflicts: false, error: null };
+
+function isOpResult(value: unknown): value is OpResult {
+  return !!value && typeof value === "object" && "status" in value;
+}
+
+/** What a drag & drop menu entry does: optionally switch branch, then merge or rebase. */
+export interface DropPlan {
+  /** Branch to check out first, `null` when it is already the current one. */
+  checkout: string | null;
+  action: "merge" | "rebase";
+  /** Ref merged into / rebased onto the (then) current branch. */
+  ref: string;
+}
+
+/** Branch / commit operations and the operation in progress of one repository. */
+export class RepoOps {
+  readonly path: string;
+  /** An operation is running. */
+  busy = $state(false);
+  state = $state.raw<OperationState>(IDLE_STATE);
+
+  /** File shown in the conflict view. */
+  conflictFile = $state<string | null>(null);
+  conflict = $state.raw<ConflictVersions | null>(null);
+  conflictLoading = $state(false);
+  conflictError = $state<string | null>(null);
+
+  private stateTimer: ReturnType<typeof setTimeout> | undefined;
+  private conflictGeneration = 0;
+
+  constructor(path: string) {
+    this.path = path;
+  }
+
+  /** A merge, rebase, cherry-pick or revert is waiting to be finished. */
+  get inProgress(): boolean {
+    return this.state.kind !== "none";
+  }
+
+  /** Actions that change history or the checkout must stay disabled. */
+  get locked(): boolean {
+    return this.busy || this.inProgress;
+  }
+
+  async refreshState(): Promise<void> {
+    clearTimeout(this.stateTimer);
+    try {
+      this.state = await api.getOperationState(this.path);
+    } catch {
+      this.state = IDLE_STATE;
+    }
+    await this.syncConflictView();
+  }
+
+  scheduleStateRefresh(delay = STATE_DEBOUNCE_MS): void {
+    clearTimeout(this.stateTimer);
+    this.stateTimer = setTimeout(() => void this.refreshState(), delay);
+  }
+
+  dispose(): void {
+    clearTimeout(this.stateTimer);
+  }
+
+  /** Reloads refs, graph, working status and operation state after a change. */
+  async refreshAll(): Promise<void> {
+    await Promise.all([
+      loadGraphFor(this.path).catch(() => {}),
+      getRepoStatus(this.path).refresh(),
+      this.refreshState(),
+    ]);
+  }
+
+  /**
+   * Runs one operation with the busy flag, a toast on success, the error panel on
+   * failure, and a refresh of everything that may have changed.
+   */
+  async run(op: () => Promise<unknown>, options: RunOptions): Promise<RunOutcome> {
+    if (this.busy) return NOT_RUN;
+    this.busy = true;
+    opsUi.error = null;
+    try {
+      const result = await op();
+      const conflicts = isOpResult(result) && result.status === "conflicts";
+      if (conflicts) notify(t("ops.conflicts"));
+      else if (options.success) notify(options.success);
+      return { ok: true, conflicts, error: null };
+    } catch (e) {
+      const error = toOpError(e);
+      if (!options.silentKinds?.includes(error.kind)) {
+        opsUi.error = { ...error, title: t("ops.failed", { op: options.label }) };
+      }
+      return { ok: false, conflicts: false, error };
+    } finally {
+      await this.refreshAll();
+      this.busy = false;
+    }
+  }
+
+  private label(key: MessageKey): string {
+    return t(key);
+  }
+
+  // -- branches ------------------------------------------------------------
+
+  checkout(name: string): Promise<RunOutcome> {
+    return this.run(() => api.checkoutBranch(this.path, name), {
+      label: this.label("ops.label.checkout"),
+      success: t("ops.done.checkout", { name }),
+    });
+  }
+
+  checkoutRemote(remoteRef: string): Promise<RunOutcome> {
+    return this.run(() => api.checkoutRemoteBranch(this.path, remoteRef), {
+      label: this.label("ops.label.checkout"),
+      success: t("ops.done.checkout", { name: remoteRef }),
+    });
+  }
+
+  checkoutCommit(sha: string): Promise<RunOutcome> {
+    return this.run(() => api.checkoutCommit(this.path, sha), {
+      label: this.label("ops.label.checkout"),
+      success: t("ops.done.checkoutCommit", { sha: sha.slice(0, 7) }),
+    });
+  }
+
+  createBranch(name: string, startPoint: string, checkout: boolean): Promise<RunOutcome> {
+    return this.run(() => api.createBranch(this.path, name, startPoint, checkout), {
+      label: this.label("ops.label.createBranch"),
+      success: t("ops.done.createBranch", { name }),
+    });
+  }
+
+  renameBranch(old: string, newName: string): Promise<RunOutcome> {
+    return this.run(() => api.renameBranch(this.path, old, newName), {
+      label: this.label("ops.label.rename"),
+      success: t("ops.done.rename", { old, name: newName }),
+    });
+  }
+
+  /** Deletes a local branch; offers to force when it is not fully merged. */
+  async deleteBranch(name: string): Promise<RunOutcome> {
+    const label = this.label("ops.label.delete");
+    const outcome = await this.run(() => api.deleteBranch(this.path, name, false), {
+      label,
+      success: t("ops.done.deleteBranch", { name }),
+      silentKinds: ["notFullyMerged"],
+    });
+    if (outcome.error?.kind !== "notFullyMerged") return outcome;
+    const force = await askConfirm({
+      title: t("ops.forceDelete.title"),
+      message: t("ops.forceDelete.message", { name }),
+      confirmLabel: t("ops.forceDelete.confirm"),
+      danger: true,
+    });
+    if (!force) return outcome;
+    return this.run(() => api.deleteBranch(this.path, name, true), {
+      label,
+      success: t("ops.done.deleteBranch", { name }),
+    });
+  }
+
+  deleteRemoteBranch(remote: string, name: string): Promise<RunOutcome> {
+    return this.run(() => api.deleteRemoteBranch(this.path, remote, name), {
+      label: this.label("ops.label.deleteRemote"),
+      success: t("ops.done.deleteRemote", { name: `${remote}/${name}` }),
+    });
+  }
+
+  setUpstream(branch: string, upstream: string): Promise<RunOutcome> {
+    return this.run(() => api.setUpstream(this.path, branch, upstream), {
+      label: this.label("ops.label.upstream"),
+      success: t("ops.done.upstream", { branch, upstream }),
+    });
+  }
+
+  // -- tags ----------------------------------------------------------------
+
+  createTag(name: string, sha: string, message?: string): Promise<RunOutcome> {
+    return this.run(() => api.createTag(this.path, name, sha, message), {
+      label: this.label("ops.label.tag"),
+      success: t("ops.done.tag", { name }),
+    });
+  }
+
+  deleteTag(name: string): Promise<RunOutcome> {
+    return this.run(() => api.deleteTag(this.path, name), {
+      label: this.label("ops.label.deleteTag"),
+      success: t("ops.done.deleteTag", { name }),
+    });
+  }
+
+  // -- commits -------------------------------------------------------------
+
+  cherryPick(sha: string): Promise<RunOutcome> {
+    return this.run(() => api.cherryPick(this.path, sha), {
+      label: this.label("ops.label.cherryPick"),
+      success: t("ops.done.cherryPick", { sha: sha.slice(0, 7) }),
+    });
+  }
+
+  revert(sha: string): Promise<RunOutcome> {
+    return this.run(() => api.revert(this.path, sha), {
+      label: this.label("ops.label.revert"),
+      success: t("ops.done.revert", { sha: sha.slice(0, 7) }),
+    });
+  }
+
+  reset(sha: string, mode: ResetMode): Promise<RunOutcome> {
+    return this.run(() => api.reset(this.path, sha, mode), {
+      label: this.label("ops.label.reset"),
+      success: t("ops.done.reset", { sha: sha.slice(0, 7), mode }),
+    });
+  }
+
+  // -- merge and rebase ----------------------------------------------------
+
+  merge(ref: string, ff: FastForward = "ff"): Promise<RunOutcome> {
+    return this.execute({ checkout: null, action: "merge", ref }, ff);
+  }
+
+  rebase(onto: string): Promise<RunOutcome> {
+    return this.execute({ checkout: null, action: "rebase", ref: onto });
+  }
+
+  /** Runs a merge or rebase, checking out the needed branch first. */
+  execute(plan: DropPlan, ff: FastForward = "ff"): Promise<RunOutcome> {
+    const merging = plan.action === "merge";
+    return this.run(
+      async () => {
+        if (plan.checkout) await api.checkoutBranch(this.path, plan.checkout);
+        return merging ? api.merge(this.path, plan.ref, ff) : api.rebase(this.path, plan.ref);
+      },
+      {
+        label: this.label(merging ? "ops.label.merge" : "ops.label.rebase"),
+        success: t(merging ? "ops.done.merge" : "ops.done.rebase", { name: plan.ref }),
+      },
+    );
+  }
+
+  // -- operation in progress ----------------------------------------------
+
+  continueOperation(): Promise<RunOutcome> {
+    return this.run(() => api.continueOperation(this.path), {
+      label: this.label("ops.label.continue"),
+      success: t("ops.done.continue"),
+    });
+  }
+
+  skipOperation(): Promise<RunOutcome> {
+    return this.run(() => api.skipOperation(this.path), {
+      label: this.label("ops.label.skip"),
+      success: t("ops.done.skip"),
+    });
+  }
+
+  abortOperation(): Promise<RunOutcome> {
+    return this.run(() => api.abortOperation(this.path), {
+      label: this.label("ops.label.abort"),
+      success: t("ops.done.abort"),
+    });
+  }
+
+  // -- conflicts -----------------------------------------------------------
+
+  markResolved(paths: string[]): Promise<RunOutcome> {
+    return this.run(() => api.markResolved(this.path, paths), {
+      label: this.label("ops.label.resolve"),
+      success: t("ops.done.resolved", { count: paths.length }),
+    });
+  }
+
+  resolveWith(file: string, side: ConflictSide): Promise<RunOutcome> {
+    return this.run(() => api.resolveWith(this.path, file, side), {
+      label: this.label("ops.label.resolve"),
+      success: t("ops.done.resolved", { count: 1 }),
+    });
+  }
+
+  /** Opens the conflict view for `file`. */
+  async openConflict(file: string): Promise<void> {
+    this.conflictFile = file;
+    await this.loadConflict();
+  }
+
+  closeConflict(): void {
+    this.conflictGeneration++;
+    this.conflictFile = null;
+    this.conflict = null;
+    this.conflictError = null;
+    this.conflictLoading = false;
+  }
+
+  private async loadConflict(): Promise<void> {
+    const file = this.conflictFile;
+    if (!file) return;
+    const generation = ++this.conflictGeneration;
+    this.conflictLoading = this.conflict === null;
+    this.conflictError = null;
+    try {
+      const versions = await api.getConflictVersions(this.path, file);
+      if (generation !== this.conflictGeneration) return;
+      this.conflict = versions;
+    } catch (e) {
+      if (generation !== this.conflictGeneration) return;
+      this.conflict = null;
+      this.conflictError = errorMessage(e);
+    } finally {
+      if (generation === this.conflictGeneration) this.conflictLoading = false;
+    }
+  }
+
+  /** Keeps the conflict view in sync: closes it when its file is no longer conflicted. */
+  private async syncConflictView(): Promise<void> {
+    const file = this.conflictFile;
+    if (!file) return;
+    if (!this.state.conflictedFiles.includes(file)) {
+      this.closeConflict();
+      return;
+    }
+    await this.loadConflict();
+  }
+}
+
+// eslint-disable-next-line svelte/prefer-svelte-reactivity
+const opsByRepo = new Map<string, RepoOps>();
+
+export function getRepoOps(path: string): RepoOps {
+  let ops = opsByRepo.get(path);
+  if (!ops) {
+    ops = new RepoOps(path);
+    opsByRepo.set(path, ops);
+  }
+  return ops;
+}
+
+/** Loads the operation state the first time a tab is shown. */
+export function ensureOps(path: string): void {
+  const had = opsByRepo.has(path);
+  const ops = getRepoOps(path);
+  if (!had) void ops.refreshState();
+}
+
+/** Reacts to a file watcher notification. */
+export function handleOpsChanged(event: RepoChangedEvent): void {
+  opsByRepo.get(event.path)?.scheduleStateRefresh();
+}
+
+/** Drops state of repositories that are no longer open. */
+export function pruneOps(openPaths: string[]): void {
+  for (const path of [...opsByRepo.keys()]) {
+    if (!openPaths.includes(path)) {
+      opsByRepo.get(path)?.dispose();
+      opsByRepo.delete(path);
+    }
+  }
+}
+
+/** Test helper. */
+export function resetOps(): void {
+  for (const ops of opsByRepo.values()) ops.dispose();
+  opsByRepo.clear();
+  opsUi.notice = null;
+  opsUi.error = null;
+}

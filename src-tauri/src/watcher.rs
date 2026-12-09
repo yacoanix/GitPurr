@@ -49,7 +49,10 @@ pub fn classify(rel: &str) -> Option<ChangeKind> {
     if let Some(inside) = rel.strip_prefix(".git/") {
         return match inside {
             "index" => Some(ChangeKind::Index),
-            "HEAD" => Some(ChangeKind::Head),
+            "HEAD" | "MERGE_HEAD" | "CHERRY_PICK_HEAD" | "REVERT_HEAD" => Some(ChangeKind::Head),
+            _ if inside.starts_with("rebase-merge/") || inside.starts_with("rebase-apply/") => {
+                Some(ChangeKind::Head)
+            }
             "packed-refs" => Some(ChangeKind::Refs),
             _ if inside.starts_with("refs/") => Some(ChangeKind::Refs),
             _ => None,
@@ -212,6 +215,8 @@ mod tests {
         assert_eq!(classify("src/main.rs"), Some(ChangeKind::Workdir));
         assert_eq!(classify(".git/index"), Some(ChangeKind::Index));
         assert_eq!(classify(".git/HEAD"), Some(ChangeKind::Head));
+        assert_eq!(classify(".git/MERGE_HEAD"), Some(ChangeKind::Head));
+        assert_eq!(classify(".git/rebase-merge/done"), Some(ChangeKind::Head));
         assert_eq!(classify(".git/refs/heads/main"), Some(ChangeKind::Refs));
         assert_eq!(classify(".git/packed-refs"), Some(ChangeKind::Refs));
         assert_eq!(classify(".git/objects/ab/cdef"), None);
