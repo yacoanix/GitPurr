@@ -2,9 +2,58 @@
 
 use super::blocking;
 use crate::error::AppResult;
+use crate::git::journal::{self, JournalKindResult, UndoInfo};
 use crate::git::ops::{
     self, ConflictVersions, FastForward, NameCheck, OpResult, OperationState, ResetMode, Side,
 };
+use crate::git::rewrite::{self, QuickAction, RebasePlan, RewriteScope, TodoEntry};
+
+#[tauri::command]
+pub async fn get_rebase_plan(path: String, base: Option<String>) -> AppResult<RebasePlan> {
+    blocking(move || rewrite::get_rebase_plan(&path, base.as_deref())).await
+}
+
+#[tauri::command]
+pub async fn rebase_interactive(
+    path: String,
+    base: Option<String>,
+    entries: Vec<TodoEntry>,
+    autostash: bool,
+) -> AppResult<OpResult> {
+    blocking(move || rewrite::rebase_interactive(&path, base.as_deref(), &entries, autostash)).await
+}
+
+#[tauri::command]
+pub async fn quick_rewrite(
+    path: String,
+    sha: String,
+    action: QuickAction,
+    message: Option<String>,
+    autostash: bool,
+) -> AppResult<OpResult> {
+    blocking(move || rewrite::quick_rewrite(&path, &sha, action, message.as_deref(), autostash))
+        .await
+}
+
+#[tauri::command]
+pub async fn get_rewrite_scope(path: String, sha: String) -> AppResult<RewriteScope> {
+    blocking(move || rewrite::get_rewrite_scope(&path, &sha)).await
+}
+
+#[tauri::command]
+pub async fn get_undo_info(path: String) -> AppResult<UndoInfo> {
+    blocking(move || journal::get_undo_info(&path)).await
+}
+
+#[tauri::command]
+pub async fn undo_last(path: String, force: bool) -> AppResult<JournalKindResult> {
+    blocking(move || journal::undo_last(&path, force)).await
+}
+
+#[tauri::command]
+pub async fn redo_last(path: String, force: bool) -> AppResult<JournalKindResult> {
+    blocking(move || journal::redo_last(&path, force)).await
+}
 
 #[tauri::command]
 pub async fn checkout_branch(path: String, name: String) -> AppResult<()> {

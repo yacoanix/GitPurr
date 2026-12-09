@@ -9,6 +9,7 @@ use serde::Serialize;
 use crate::error::{AppError, AppResult};
 use crate::git::cli::{run_git, run_git_env, run_git_paths};
 use crate::git::graph::lossy;
+use crate::git::journal::{self, JournalKind};
 use crate::git::status::conflicted_paths;
 
 /// Never open an editor: the app has no terminal.
@@ -133,8 +134,17 @@ pub(crate) fn git(path: &str, args: &[&str]) -> AppResult<()> {
 /// Runs an operation that may stop with conflicts. A failure that leaves a new
 /// merge/rebase/cherry-pick/revert in progress is reported as `Conflicts`.
 fn git_sequencer(path: &str, args: &[&str]) -> AppResult<OpResult> {
+    git_sequencer_env(path, args, &NO_EDITOR)
+}
+
+/// [`git_sequencer`] with a custom environment (e.g. a scripted sequence editor).
+pub(crate) fn git_sequencer_env(
+    path: &str,
+    args: &[&str],
+    env: &[(&str, &str)],
+) -> AppResult<OpResult> {
     let was_idle = operation_kind(path)? == OperationKind::None;
-    match run_git_env(path, args, None, &NO_EDITOR) {
+    match run_git_env(path, args, None, env) {
         Ok(_) => Ok(OpResult::OK),
         Err(e) => {
             if was_idle && operation_kind(path)? != OperationKind::None {
@@ -232,19 +242,25 @@ fn is_merge_commit(path: &str, sha: &str) -> AppResult<bool> {
 }
 
 pub fn cherry_pick(path: &str, sha: &str) -> AppResult<OpResult> {
-    if is_merge_commit(path, sha)? {
-        git_sequencer(path, &["cherry-pick", "-m", "1", sha])
-    } else {
-        git_sequencer(path, &["cherry-pick", sha])
-    }
+    let merge = is_merge_commit(path, sha)?;
+    journal::tracked(path, JournalKind::CherryPick, || {
+        if merge {
+            git_sequencer(path, &["cherry-pick", "-m", "1", sha])
+        } else {
+            git_sequencer(path, &["cherry-pick", sha])
+        }
+    })
 }
 
 pub fn revert(path: &str, sha: &str) -> AppResult<OpResult> {
-    if is_merge_commit(path, sha)? {
-        git_sequencer(path, &["revert", "--no-edit", "-m", "1", sha])
-    } else {
-        git_sequencer(path, &["revert", "--no-edit", sha])
-    }
+    let merge = is_merge_commit(path, sha)?;
+    journal::tracked(path, JournalKind::Revert, || {
+        if merge {
+            git_sequencer(path, &["revert", "--no-edit", "-m", "1", sha])
+        } else {
+            git_sequencer(path, &["revert", "--no-edit", sha])
+        }
+    })
 }
 
 pub fn reset(path: &str, sha: &str, mode: ResetMode) -> AppResult<()> {
@@ -253,7 +269,9 @@ pub fn reset(path: &str, sha: &str, mode: ResetMode) -> AppResult<()> {
         ResetMode::Mixed => "--mixed",
         ResetMode::Hard => "--hard",
     };
-    git(path, &["reset", flag, sha])
+    journal::tracked(path, JournalKind::Reset, || {
+        git(path, &["reset", flag, sha])
+    })
 }
 
 // ------------------------------------------------------- merge and rebase
@@ -265,12 +283,16 @@ pub fn merge(path: &str, target: &str, ff: FastForward) -> AppResult<OpResult> {
         FastForward::NoFf => "--no-ff",
         FastForward::FfOnly => "--ff-only",
     };
-    git_sequencer(path, &["merge", "--no-edit", flag, target])
+    journal::tracked(path, JournalKind::Merge, || {
+        git_sequencer(path, &["merge", "--no-edit", flag, target])
+    })
 }
 
 /// Rebases the current branch onto `onto` (non-interactive).
 pub fn rebase(path: &str, onto: &str) -> AppResult<OpResult> {
-    git_sequencer(path, &["rebase", onto])
+    journal::tracked(path, JournalKind::Rebase, || {
+        git_sequencer(path, &["rebase", onto])
+    })
 }
 
 // -------------------------------------------------------- sequencer state
@@ -397,7 +419,10 @@ fn sequencer_command(kind: OperationKind) -> AppResult<&'static str> {
 pub fn continue_operation(path: &str) -> AppResult<OpResult> {
     let cmd = sequencer_command(operation_kind(path)?)?;
     match run_git_env(path, &[cmd, "--continue"], None, &NO_EDITOR) {
-        Ok(_) => Ok(OpResult::OK),
+        Ok(_) => {
+            journal::settle(path);
+            Ok(OpResult::OK)
+        }
         Err(e) => {
             let state = get_operation_state(path)?;
             if state.kind != OperationKind::None && !state.conflicted_files.is_empty() {
@@ -411,7 +436,9 @@ pub fn continue_operation(path: &str) -> AppResult<OpResult> {
 
 pub fn abort_operation(path: &str) -> AppResult<()> {
     let cmd = sequencer_command(operation_kind(path)?)?;
-    git(path, &[cmd, "--abort"])
+    git(path, &[cmd, "--abort"])?;
+    journal::discard_pending(path);
+    Ok(())
 }
 
 /// Skips the current step (rebase, cherry-pick sequence or revert sequence).
@@ -422,7 +449,10 @@ pub fn skip_operation(path: &str) -> AppResult<OpResult> {
     }
     let cmd = sequencer_command(kind)?;
     match run_git_env(path, &[cmd, "--skip"], None, &NO_EDITOR) {
-        Ok(_) => Ok(OpResult::OK),
+        Ok(_) => {
+            journal::settle(path);
+            Ok(OpResult::OK)
+        }
         Err(e) => {
             let state = get_operation_state(path)?;
             if state.kind != OperationKind::None && !state.conflicted_files.is_empty() {

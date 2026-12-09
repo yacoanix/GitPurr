@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { t } from "$lib/i18n";
+  import { t, type MessageKey } from "$lib/i18n";
+  import { IDLE_UNDO } from "$lib/api/ops";
   import logo from "$lib/assets/logo.svg";
   import type { MenuItem } from "$lib/components/common/menu";
   import { activeTab, isWelcomeView } from "$lib/stores/repos.svelte";
@@ -43,6 +44,18 @@
   function run(id: string): void {
     if (tab) void runToolbarAction(tab.id, id);
   }
+
+  const undoInfo = $derived(ops?.undoInfo ?? IDLE_UNDO);
+  const undoTitle = $derived(
+    undoInfo.undo
+      ? t("toolbar.undo.title", { what: t(`undo.kind.${undoInfo.undo.kind}` as MessageKey) })
+      : t("toolbar.undo.none"),
+  );
+  const redoTitle = $derived(
+    undoInfo.redo
+      ? t("toolbar.redo.title", { what: t(`undo.kind.${undoInfo.redo.kind}` as MessageKey) })
+      : t("toolbar.redo"),
+  );
 
   function dropdown(anchor: DOMRect, items: MenuItem[]): void {
     openMenu(anchor.left, anchor.bottom + 2, items, run);
@@ -124,6 +137,30 @@
     />
   </svg>
 {/snippet}
+{#snippet undoIcon()}
+  <svg viewBox="0 0 16 16">
+    <path
+      d="M5.5 3 2.5 6l3 3M3 6h6.5a3.5 3.5 0 0 1 0 7H6"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="1.5"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+    />
+  </svg>
+{/snippet}
+{#snippet redoIcon()}
+  <svg viewBox="0 0 16 16">
+    <path
+      d="M10.5 3 13.5 6l-3 3M13 6H6.5a3.5 3.5 0 0 0 0 7H10"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="1.5"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+    />
+  </svg>
+{/snippet}
 {#snippet gearIcon()}
   <svg viewBox="0 0 16 16">
     <circle cx="8" cy="8" r="2.2" fill="none" stroke="currentColor" stroke-width="1.4" /><path
@@ -189,6 +226,22 @@
       onclick={() => run("stash")}
       onmenu={(a) => dropdown(a, stashMenu(unavailable || locked))}
     />
+    <SplitButton
+      label={t("toolbar.undo")}
+      title={withHint(undoTitle, "undo")}
+      icon={undoIcon}
+      disabled={locked || !undoInfo.undo}
+      onclick={() => run("undo")}
+    />
+    {#if undoInfo.redo}
+      <SplitButton
+        label={t("toolbar.redo")}
+        title={withHint(redoTitle, "redo")}
+        icon={redoIcon}
+        disabled={locked}
+        onclick={() => run("redo")}
+      />
+    {/if}
     <SplitButton
       label={t("toolbar.pop")}
       title={withHint(t("toolbar.pop.title"), "popStash")}

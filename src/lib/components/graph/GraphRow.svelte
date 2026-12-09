@@ -42,6 +42,7 @@
       sha: row.sha,
       summary: row.summary,
       isStash: row.isStash,
+      isMerge: row.isMerge,
       compareBase,
     });
   }}

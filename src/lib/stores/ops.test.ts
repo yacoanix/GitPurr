@@ -12,6 +12,11 @@ vi.mock("$lib/api/ops", async (importOriginal) => {
     getConflictVersions: vi.fn(),
     continueOperation: vi.fn(),
     abortOperation: vi.fn(),
+    getUndoInfo: vi.fn(),
+    undoLast: vi.fn(),
+    redoLast: vi.fn(),
+    rebaseInteractive: vi.fn(),
+    quickRewrite: vi.fn(),
   };
 });
 vi.mock("$lib/api/repo", () => ({
@@ -50,6 +55,11 @@ beforeEach(() => {
   vi.mocked(api.deleteBranch).mockReset().mockResolvedValue();
   vi.mocked(api.continueOperation).mockReset().mockResolvedValue({ status: "ok" });
   vi.mocked(api.abortOperation).mockReset().mockResolvedValue();
+  vi.mocked(api.getUndoInfo).mockReset().mockResolvedValue(api.IDLE_UNDO);
+  vi.mocked(api.undoLast).mockReset().mockResolvedValue({ kind: "commit" });
+  vi.mocked(api.redoLast).mockReset().mockResolvedValue({ kind: "commit" });
+  vi.mocked(api.rebaseInteractive).mockReset().mockResolvedValue({ status: "ok" });
+  vi.mocked(api.quickRewrite).mockReset().mockResolvedValue({ status: "ok" });
   vi.mocked(api.getConflictVersions).mockReset();
   vi.mocked(askConfirm).mockReset();
 });
@@ -213,5 +223,105 @@ describe("deleteBranch", () => {
     await getRepoOps("/r").deleteBranch("wip");
     expect(askConfirm).not.toHaveBeenCalled();
     expect(opsUi.error?.message).toBe("nope");
+  });
+});
+
+describe("history editing", () => {
+  it("runs the interactive rebase and the quick actions", async () => {
+    const ops = getRepoOps("/r");
+    const entries: api.TodoEntry[] = [{ sha: "a".repeat(40), action: "pick", message: null }];
+    const out = await ops.rebaseInteractive("b".repeat(40), entries, true);
+    expect(out.ok).toBe(true);
+    expect(api.rebaseInteractive).toHaveBeenCalledWith("/r", "b".repeat(40), entries, true);
+    await ops.quickRewrite("c".repeat(40), "drop", null, false);
+    expect(api.quickRewrite).toHaveBeenCalledWith("/r", "c".repeat(40), "drop", null, false);
+  });
+
+  it("surfaces a failed rebase in the error panel", async () => {
+    vi.mocked(api.rebaseInteractive).mockRejectedValue({ kind: "git", message: "boom" });
+    const out = await getRepoOps("/r").rebaseInteractive(null, [], false);
+    expect(out.ok).toBe(false);
+    expect(opsUi.error?.message).toBe("boom");
+  });
+});
+
+describe("undo and redo", () => {
+  const step = (keep: boolean): api.JournalEntryInfo => ({
+    kind: "rebase",
+    branch: "main",
+    target: "t".repeat(40),
+    keep,
+  });
+
+  it("loads the undo info with the operation state", async () => {
+    vi.mocked(api.getUndoInfo).mockResolvedValue({ undo: step(true), redo: null, dirty: false });
+    const ops = getRepoOps("/r");
+    await ops.refreshState();
+    expect(ops.undoInfo.undo?.kind).toBe("rebase");
+  });
+
+  it("does nothing without an undo step", async () => {
+    const out = await getRepoOps("/r").undo();
+    expect(out.ok).toBe(false);
+    expect(api.undoLast).not.toHaveBeenCalled();
+  });
+
+  it("undoes, then offers a Redo button in the toast", async () => {
+    vi.mocked(api.getUndoInfo).mockResolvedValue({ undo: step(true), redo: null, dirty: false });
+    const ops = getRepoOps("/r");
+    await ops.refreshUndo();
+    const out = await ops.undo();
+    expect(out.ok).toBe(true);
+    expect(api.undoLast).toHaveBeenCalledWith("/r", false);
+    expect(opsUi.noticeAction?.label).toBe("Redo");
+    vi.mocked(api.getUndoInfo).mockResolvedValue({ undo: null, redo: step(true), dirty: false });
+    await ops.refreshUndo();
+    opsUi.noticeAction?.run();
+    await vi.waitFor(() => expect(api.redoLast).toHaveBeenCalledWith("/r", false));
+  });
+
+  it("asks before undoing over uncommitted changes and respects a refusal", async () => {
+    vi.mocked(api.getUndoInfo).mockResolvedValue({ undo: step(true), redo: null, dirty: true });
+    const ops = getRepoOps("/r");
+    await ops.refreshUndo();
+    vi.mocked(askConfirm).mockResolvedValue(false);
+    const out = await ops.undo();
+    expect(out.ok).toBe(false);
+    expect(askConfirm).toHaveBeenCalledOnce();
+    expect(api.undoLast).not.toHaveBeenCalled();
+  });
+
+  it("does not ask for soft undos even when the tree is dirty", async () => {
+    vi.mocked(api.getUndoInfo).mockResolvedValue({ undo: step(false), redo: null, dirty: true });
+    const ops = getRepoOps("/r");
+    await ops.refreshUndo();
+    await ops.undo();
+    expect(askConfirm).not.toHaveBeenCalled();
+    expect(api.undoLast).toHaveBeenCalledWith("/r", false);
+  });
+
+  it("offers a hard undo when the changes collide, and forces it once confirmed", async () => {
+    vi.mocked(api.getUndoInfo).mockResolvedValue({ undo: step(true), redo: null, dirty: false });
+    const ops = getRepoOps("/r");
+    await ops.refreshUndo();
+    vi.mocked(api.undoLast)
+      .mockRejectedValueOnce({ kind: "dirtyWorktree", message: "collides" })
+      .mockResolvedValueOnce({ kind: "rebase" });
+    vi.mocked(askConfirm).mockResolvedValue(true);
+    const out = await ops.undo();
+    expect(out.ok).toBe(true);
+    expect(opsUi.error).toBeNull();
+    expect(vi.mocked(api.undoLast).mock.calls.map((c) => c[1])).toEqual([false, true]);
+  });
+
+  it("keeps the changes when the hard undo is declined", async () => {
+    vi.mocked(api.getUndoInfo).mockResolvedValue({ undo: step(true), redo: null, dirty: false });
+    const ops = getRepoOps("/r");
+    await ops.refreshUndo();
+    vi.mocked(api.undoLast).mockRejectedValue({ kind: "dirtyWorktree", message: "collides" });
+    vi.mocked(askConfirm).mockResolvedValue(false);
+    const out = await ops.undo();
+    expect(out.ok).toBe(false);
+    expect(api.undoLast).toHaveBeenCalledTimes(1);
   });
 });
