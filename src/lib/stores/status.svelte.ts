@@ -16,6 +16,7 @@ import {
   type WorkingStatus,
 } from "$lib/api/status";
 import { getGraph, loadGraphFor } from "$lib/stores/graph.svelte";
+import { prefs } from "$lib/stores/prefs.svelte";
 import { repos } from "$lib/stores/repos.svelte";
 
 /** Wait after the last watcher event before re-reading the status. */
@@ -193,7 +194,12 @@ export class RepoStatus {
     this.diffLoading = this.diff === null || this.diff.path !== sel.path;
     this.diffError = null;
     try {
-      const diff = await getWorkingDiff(this.path, sel.path, sel.staged);
+      const diff = await getWorkingDiff(
+        this.path,
+        sel.path,
+        sel.staged,
+        prefs.diffIgnoreWhitespace,
+      );
       if (generation !== this.diffGeneration) return;
       this.diff = diff;
     } catch (e) {
@@ -204,6 +210,11 @@ export class RepoStatus {
     } finally {
       if (generation === this.diffGeneration) this.diffLoading = false;
     }
+  }
+
+  /** Reloads the open diff, e.g. after the whitespace option changed. */
+  async reloadDiff(): Promise<void> {
+    if (this.selection) await this.loadDiff();
   }
 
   closeDiff(): void {

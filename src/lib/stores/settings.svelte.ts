@@ -5,6 +5,7 @@ import {
   savePrefs,
   type AutoFetchMinutes,
   type DateFormat,
+  type DiffMode,
   type PullPref,
   type ThemeChoice,
 } from "$lib/stores/prefs.svelte";
@@ -119,5 +120,15 @@ export function setDiffFont(id: string): void {
 
 export function setAutoCheckUpdates(value: boolean): void {
   prefs.autoCheckUpdates = value;
+  savePrefs();
+}
+
+export function setDiffMode(mode: DiffMode): void {
+  prefs.diffMode = mode;
+  savePrefs();
+}
+
+export function setDiffIgnoreWhitespace(value: boolean): void {
+  prefs.diffIgnoreWhitespace = value;
   savePrefs();
 }

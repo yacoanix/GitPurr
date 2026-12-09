@@ -499,5 +499,13 @@
   "update.failed": "No se pudo buscar actualizaciones: {message}",
   "update.installFailed": "No se pudo instalar la actualización: {message}",
   "settings.autoCheckUpdates": "Buscar actualizaciones automáticamente",
-  "settings.autoCheckUpdates.hint": "Busca una versión nueva unos segundos después de iniciar."
+  "settings.autoCheckUpdates.hint": "Busca una versión nueva unos segundos después de iniciar.",
+  "diff.ignoreWhitespace": "Ignorar espacios",
+  "diff.ignoreWhitespace.title": "Ocultar los cambios que solo difieren en espacios en blanco",
+  "diff.emptyWhitespace": "No hay cambios aparte de espacios en blanco.",
+  "diff.whitespaceNoStage": "Preparar hunks y líneas no está disponible mientras se ignoran los espacios.",
+  "settings.diffMode": "Vista de diff",
+  "settings.diffMode.hint": "Unificada muestra una columna; dividida muestra antes y después lado a lado.",
+  "settings.diffIgnoreWhitespace": "Ignorar espacios en los diffs",
+  "settings.diffIgnoreWhitespace.hint": "También disponible como interruptor en la barra del diff."
 }

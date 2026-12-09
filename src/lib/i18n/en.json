@@ -499,5 +499,13 @@
   "update.failed": "Could not check for updates: {message}",
   "update.installFailed": "Could not install the update: {message}",
   "settings.autoCheckUpdates": "Check for updates automatically",
-  "settings.autoCheckUpdates.hint": "Look for a new version a few seconds after startup."
+  "settings.autoCheckUpdates.hint": "Look for a new version a few seconds after startup.",
+  "diff.ignoreWhitespace": "Ignore whitespace",
+  "diff.ignoreWhitespace.title": "Hide changes that only differ in whitespace",
+  "diff.emptyWhitespace": "No changes besides whitespace.",
+  "diff.whitespaceNoStage": "Staging hunks and lines is unavailable while whitespace is ignored.",
+  "settings.diffMode": "Diff view",
+  "settings.diffMode.hint": "Unified shows one column; split shows old and new side by side.",
+  "settings.diffIgnoreWhitespace": "Ignore whitespace in diffs",
+  "settings.diffIgnoreWhitespace.hint": "Also available as a toggle in the diff toolbar."
 }

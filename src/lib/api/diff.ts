@@ -72,9 +72,51 @@ export function getFileDiff(
   path: string,
   sha: string,
   filePath: string,
+  ignoreWhitespace = false,
   contextLines?: number,
 ): Promise<FileDiff> {
-  return invoke<FileDiff>("get_file_diff", { path, sha, filePath, contextLines });
+  return invoke<FileDiff>("get_file_diff", { path, sha, filePath, contextLines, ignoreWhitespace });
+}
+
+export interface CommitBrief {
+  sha: string;
+  shortSha: string;
+  summary: string;
+  authorName: string;
+  /** Unix seconds. */
+  authorTime: number;
+}
+
+/** Files changed between two commits (`from` is the base, `to` the target). */
+export interface CompareDetail {
+  from: CommitBrief;
+  to: CommitBrief;
+  files: FileChange[];
+  stats: DiffStats;
+}
+
+/** Files changed between two commits. */
+export function getCompareDetail(path: string, from: string, to: string): Promise<CompareDetail> {
+  return invoke<CompareDetail>("get_compare_detail", { path, from, to });
+}
+
+/** Line diff of one file between two commits. */
+export function getCompareFileDiff(
+  path: string,
+  from: string,
+  to: string,
+  filePath: string,
+  ignoreWhitespace = false,
+  contextLines?: number,
+): Promise<FileDiff> {
+  return invoke<FileDiff>("get_compare_file_diff", {
+    path,
+    from,
+    to,
+    filePath,
+    contextLines,
+    ignoreWhitespace,
+  });
 }
 
 /** Row indices (graph order) of the commits matching `query`. */

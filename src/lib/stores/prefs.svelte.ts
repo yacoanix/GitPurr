@@ -15,6 +15,7 @@ export type DateFormat = "relative" | "absolute";
 
 export const THEME_CHOICES: readonly ThemeChoice[] = ["dark", "light", "system", "custom"];
 export const DATE_FORMATS: readonly DateFormat[] = ["relative", "absolute"];
+export const DIFF_MODES: readonly DiffMode[] = ["unified", "split"];
 /** Key used before the theme moved into the preferences. */
 export const LEGACY_THEME_KEY = "gitpurr.theme";
 
@@ -33,6 +34,8 @@ export interface Prefs {
   detailWidth: number;
   fileView: FileView;
   diffMode: DiffMode;
+  /** Ignore whitespace changes when showing diffs. */
+  diffIgnoreWhitespace: boolean;
   autoFetchMinutes: AutoFetchMinutes;
   pullMode: PullPref;
   /** Chosen language; `null` follows the system. */
@@ -74,6 +77,7 @@ export function parsePrefs(raw: string | null | undefined, legacyTheme?: string 
     detailWidth: DETAIL_DEFAULT_WIDTH,
     fileView: "list",
     diffMode: "unified",
+    diffIgnoreWhitespace: false,
     autoFetchMinutes: DEFAULT_AUTO_FETCH,
     pullMode: "config",
     locale: null,
@@ -103,6 +107,9 @@ export function parsePrefs(raw: string | null | undefined, legacyTheme?: string 
       }
       if (s.fileView === "list" || s.fileView === "tree") prefs.fileView = s.fileView;
       if (s.diffMode === "unified" || s.diffMode === "split") prefs.diffMode = s.diffMode;
+      if (typeof s.diffIgnoreWhitespace === "boolean") {
+        prefs.diffIgnoreWhitespace = s.diffIgnoreWhitespace;
+      }
       if (AUTO_FETCH_OPTIONS.includes(s.autoFetchMinutes as AutoFetchMinutes)) {
         prefs.autoFetchMinutes = s.autoFetchMinutes as AutoFetchMinutes;
       }

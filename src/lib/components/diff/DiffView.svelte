@@ -6,8 +6,11 @@
   import { getDetail } from "$lib/stores/detail.svelte";
   import { prefs, savePrefs, type DiffMode } from "$lib/stores/prefs.svelte";
   import { getRepoStatus } from "$lib/stores/status.svelte";
+  import { untrack } from "svelte";
   import { highlightLine, languageFor, MAX_HIGHLIGHT_LINES } from "./highlight";
   import { splitRows, unifiedRows } from "./rows";
+  import type { DiffSource } from "./source";
+  import { createWordRanges, markRanges } from "./worddiff";
   import {
     EMPTY_SELECTION,
     buildLineIndex,
@@ -27,21 +30,29 @@
   const OVERSCAN = 30;
   const CACHE_LIMIT = 20000;
 
-  let { path }: { path: string } = $props();
+  let { path, source }: { path: string; source?: DiffSource } = $props();
 
   const store = $derived(getDetail(path));
   const wstatus = $derived(getRepoStatus(path));
   /** Showing the diff of a working tree file (stage / unstage / discard available). */
-  const working = $derived(wstatus.diffOpen);
+  const working = $derived(!source && wstatus.diffOpen);
+  const embedded = $derived(!!source);
+  const ignoreWs = $derived(prefs.diffIgnoreWhitespace);
   const staged = $derived(wstatus.selection?.staged ?? false);
-  const diff = $derived(working ? wstatus.diff : store.diff);
-  const change = $derived(working ? wstatus.selectedChange : store.selectedFileChange);
-  const loading = $derived(working ? wstatus.diffLoading : store.diffLoading);
-  const errorText = $derived(working ? wstatus.diffError : store.diffError);
+  const diff = $derived(source ? source.diff : working ? wstatus.diff : store.diff);
+  const change = $derived(
+    source ? source.change : working ? wstatus.selectedChange : store.selectedFileChange,
+  );
+  const loading = $derived(
+    source ? source.loading : working ? wstatus.diffLoading : store.diffLoading,
+  );
+  const errorText = $derived(source ? source.error : working ? wstatus.diffError : store.diffError);
   const fileKey = $derived(
-    working
-      ? `w\0${wstatus.selection?.staged}\0${wstatus.selection?.path}`
-      : `c\0${store.selectedFile}`,
+    source
+      ? `s\0${source.key}`
+      : working
+        ? `w\0${wstatus.selection?.staged}\0${wstatus.selection?.path}`
+        : `c\0${store.selectedFile}`,
   );
   const fileIndex = $derived(working ? wstatus.fileIndex : store.fileIndex);
   const fileTotal = $derived(working ? wstatus.sideFiles.length : store.files.length);
@@ -50,6 +61,7 @@
   /** Hunks can be edited for plain added, modified and deleted text files. */
   const editable = $derived(
     working &&
+      !ignoreWs &&
       !!diff &&
       !diff.isBinary &&
       !diff.truncated &&
@@ -97,6 +109,21 @@
     return out;
   }
 
+  const wordRanges = $derived(diff ? createWordRanges(diff.hunks) : () => []);
+  const markedCache = $derived.by(() => new Map<DiffLine, string>());
+
+  /** Highlighted HTML of a diff line, with the changed words marked. */
+  function lineHtml(line: DiffLine): string {
+    const ranges = wordRanges(line);
+    if (ranges.length === 0) return html(line.content);
+    let out = markedCache.get(line);
+    if (out === undefined) {
+      out = markRanges(highlightLine(line.content, language), ranges);
+      markedCache.set(line, out);
+    }
+    return out;
+  }
+
   // Back to the top (and no line selection) only when another file is shown, not on refreshes.
   $effect(() => {
     void fileKey;
@@ -117,6 +144,24 @@
     savePrefs();
   }
 
+  function toggleWhitespace(): void {
+    prefs.diffIgnoreWhitespace = !prefs.diffIgnoreWhitespace;
+    savePrefs();
+  }
+
+  // Reload the diff when the whitespace option changes (here or in the settings).
+  let wsSeen = untrack(() => prefs.diffIgnoreWhitespace);
+  $effect(() => {
+    const ws = prefs.diffIgnoreWhitespace;
+    if (ws === wsSeen) return;
+    wsSeen = ws;
+    untrack(() => {
+      if (source) source.reload();
+      else if (working) void wstatus.reloadDiff();
+      else void store.reloadDiff();
+    });
+  });
+
   function close(): void {
     if (working) wstatus.closeDiff();
     else store.closeDiff();
@@ -127,7 +172,7 @@
   }
 
   function onKeydown(event: KeyboardEvent): void {
-    if (pendingDiscard || event.defaultPrevented) return;
+    if (embedded || pendingDiscard || event.defaultPrevented) return;
     if (event.key === "Escape") {
       event.preventDefault();
       close();
@@ -193,7 +238,7 @@
 <!-- highlight.js escapes the text it returns, so the HTML is safe. -->
 <!-- eslint-disable svelte/no-at-html-tags -->
 <!-- prettier-ignore -->
-{#snippet code(content: string)}{@html html(content)}{/snippet}
+{#snippet code(line: DiffLine)}{@html lineHtml(line)}{/snippet}
 <!-- eslint-enable svelte/no-at-html-tags -->
 
 {#snippet gutter(no: number | null, line: DiffLine)}
@@ -224,27 +269,29 @@
   {#if line}
     {@render gutter(side === "old" ? line.oldNo : line.newNo, line)}
     <!-- prettier-ignore -->
-    <span class="c {line.kind}" class:fill={line.kind !== "context"} class:sel={lineSelected(line)}>{@render code(line.content)}</span>
+    <span class="c {line.kind}" class:fill={line.kind !== "context"} class:sel={lineSelected(line)}>{@render code(line)}</span>
   {:else}
     <span class="g"></span>
     <span class="c empty"></span>
   {/if}
 {/snippet}
 
-<section class="diff" aria-label={t("diff.title")}>
+<section class="diff" class:embedded aria-label={t("diff.title")}>
   <header>
-    <button class="icon" title={t("diff.close")} aria-label={t("diff.close")} onclick={close}>
-      <svg viewBox="0 0 16 16" aria-hidden="true">
-        <path
-          d="M10 3L5 8l5 5"
-          stroke="currentColor"
-          stroke-width="1.7"
-          fill="none"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-        />
-      </svg>
-    </button>
+    {#if !embedded}
+      <button class="icon" title={t("diff.close")} aria-label={t("diff.close")} onclick={close}>
+        <svg viewBox="0 0 16 16" aria-hidden="true">
+          <path
+            d="M10 3L5 8l5 5"
+            stroke="currentColor"
+            stroke-width="1.7"
+            fill="none"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          />
+        </svg>
+      </button>
+    {/if}
     {#if change}<StatusBadge status={change.status} />{/if}
     <span class="file" title={diff?.path}>
       {#if diff?.oldPath}<span class="dir">{diff.oldPath} → </span>{/if}
@@ -257,42 +304,53 @@
       </span>
     {/if}
     <span class="spacer"></span>
-    <span class="pos">{position}</span>
+    {#if !embedded}
+      <span class="pos">{position}</span>
+      <button
+        class="icon"
+        title={t("diff.prevFile")}
+        aria-label={t("diff.prevFile")}
+        disabled={!canPrev}
+        onclick={() => step(-1)}
+      >
+        <svg viewBox="0 0 16 16" aria-hidden="true">
+          <path
+            d="M4 10l4-4 4 4"
+            stroke="currentColor"
+            stroke-width="1.7"
+            fill="none"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          />
+        </svg>
+      </button>
+      <button
+        class="icon"
+        title={t("diff.nextFile")}
+        aria-label={t("diff.nextFile")}
+        disabled={!canNext}
+        onclick={() => step(1)}
+      >
+        <svg viewBox="0 0 16 16" aria-hidden="true">
+          <path
+            d="M4 6l4 4 4-4"
+            stroke="currentColor"
+            stroke-width="1.7"
+            fill="none"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          />
+        </svg>
+      </button>
+    {/if}
     <button
-      class="icon"
-      title={t("diff.prevFile")}
-      aria-label={t("diff.prevFile")}
-      disabled={!canPrev}
-      onclick={() => step(-1)}
+      class="ws"
+      class:active={ignoreWs}
+      aria-pressed={ignoreWs}
+      title={t("diff.ignoreWhitespace.title")}
+      onclick={toggleWhitespace}
     >
-      <svg viewBox="0 0 16 16" aria-hidden="true">
-        <path
-          d="M4 10l4-4 4 4"
-          stroke="currentColor"
-          stroke-width="1.7"
-          fill="none"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-        />
-      </svg>
-    </button>
-    <button
-      class="icon"
-      title={t("diff.nextFile")}
-      aria-label={t("diff.nextFile")}
-      disabled={!canNext}
-      onclick={() => step(1)}
-    >
-      <svg viewBox="0 0 16 16" aria-hidden="true">
-        <path
-          d="M4 6l4 4 4-4"
-          stroke="currentColor"
-          stroke-width="1.7"
-          fill="none"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-        />
-      </svg>
+      {t("diff.ignoreWhitespace")}
     </button>
     <div class="modes" role="group">
       <button
@@ -319,7 +377,9 @@
   {:else if diff.isBinary}
     <div class="state">{t("diff.binary")}</div>
   {:else if diff.hunks.length === 0}
-    <div class="state">{t("diff.empty")}</div>
+    <div class="state">
+      {ignoreWs ? t("diff.emptyWhitespace") : t("diff.empty")}
+    </div>
   {:else}
     <div
       class="viewport"
@@ -340,7 +400,7 @@
                 <!-- prettier-ignore -->
                 <span class="m">{row.line.kind === "add" ? "+" : row.line.kind === "del" ? "-" : ""}</span>
                 <!-- prettier-ignore -->
-                <span class="c">{#if row.line.kind === "meta"}{row.line.content}{:else}{@render code(row.line.content)}{/if}</span>
+                <span class="c">{#if row.line.kind === "meta"}{row.line.content}{:else}{@render code(row.line)}{/if}</span>
               </div>
             {/if}
           {/each}
@@ -366,6 +426,10 @@
         {t("diff.truncated", { count: numberFormat.format(shownLines) })}
       </div>
     {/if}
+  {/if}
+
+  {#if working && ignoreWs}
+    <div class="notice">{t("diff.whitespaceNoStage")}</div>
   {/if}
 
   {#if editable && lineSel.hunk !== null && selectedLines.length > 0}
@@ -476,6 +540,43 @@
   .pos {
     font-size: calc(12px * var(--ui-scale, 1));
     color: var(--text-faint);
+  }
+  .ws {
+    padding: 3px 10px;
+    border: 1px solid var(--border-strong);
+    border-radius: 6px;
+    background: transparent;
+    color: var(--text-muted);
+    font: inherit;
+    font-size: calc(12px * var(--ui-scale, 1));
+    white-space: nowrap;
+    cursor: pointer;
+  }
+  .ws:hover {
+    background: var(--hover);
+  }
+  .ws.active {
+    background: var(--surface-3);
+    color: var(--accent);
+  }
+  .diff.embedded {
+    position: relative;
+    inset: auto;
+    z-index: auto;
+    flex: 1;
+    min-width: 0;
+  }
+  .viewport :global(.wd) {
+    border-radius: 2px;
+    color: inherit;
+  }
+  .row.u.add .c :global(.wd),
+  .c.add :global(.wd) {
+    background: color-mix(in srgb, var(--diff-add-fg) 38%, transparent);
+  }
+  .row.u.del .c :global(.wd),
+  .c.del :global(.wd) {
+    background: color-mix(in srgb, var(--diff-del-fg) 38%, transparent);
   }
   .modes {
     display: flex;

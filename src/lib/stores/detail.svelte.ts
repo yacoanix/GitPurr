@@ -1,11 +1,15 @@
 import {
   getCommitDetail,
+  getCompareDetail,
+  getCompareFileDiff,
   getFileDiff,
   type CommitDetail,
+  type CompareDetail,
   type FileChange,
   type FileDiff,
 } from "$lib/api/diff";
 import { errorMessage } from "$lib/api/repo";
+import { prefs } from "$lib/stores/prefs.svelte";
 
 export const DEBOUNCE_MS = 80;
 export const DETAIL_CACHE_SIZE = 50;
@@ -55,9 +59,17 @@ export class RepoDetail {
   /** The diff view is shown on top of the graph. */
   diffOpen = $state(false);
 
+  /** Comparison between two commits; replaces the single commit file list while set. */
+  compare = $state.raw<CompareDetail | null>(null);
+  compareLoading = $state(false);
+  compareError = $state<string | null>(null);
+
   private details = new Lru<CommitDetail>(DETAIL_CACHE_SIZE);
   private diffs = new Lru<FileDiff>(DIFF_CACHE_SIZE);
   private sha: string | null = null;
+  private compareFrom: string | null = null;
+  private compareTo: string | null = null;
+  private compareGeneration = 0;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private generation = 0;
   private diffGeneration = 0;
@@ -71,7 +83,12 @@ export class RepoDetail {
   }
 
   get files(): FileChange[] {
-    return this.detail?.files ?? [];
+    return this.compare?.files ?? this.detail?.files ?? [];
+  }
+
+  /** The comparison (loading or loaded) is active. */
+  get comparing(): boolean {
+    return this.compareFrom !== null;
   }
 
   get selectedFileChange(): FileChange | null {
@@ -87,6 +104,7 @@ export class RepoDetail {
   request(sha: string | null): void {
     if (sha === this.sha) return;
     this.sha = sha;
+    this.exitCompare();
     clearTimeout(this.timer);
     const generation = ++this.generation;
     this.diffGeneration++;
@@ -129,9 +147,12 @@ export class RepoDetail {
   async selectFile(path: string, open = true): Promise<void> {
     const sha = this.sha;
     if (!sha) return;
+    const ws = prefs.diffIgnoreWhitespace;
+    const from = this.compareFrom;
+    const to = this.compareTo;
     this.selectedFile = path;
     if (open) this.diffOpen = true;
-    const key = `${sha}\0${path}`;
+    const key = `${from ?? ""}\0${to ?? sha}\0${path}\0${ws}`;
     const generation = ++this.diffGeneration;
     this.diffError = null;
     const cached = this.diffs.get(key);
@@ -143,7 +164,10 @@ export class RepoDetail {
     this.diff = null;
     this.diffLoading = true;
     try {
-      const diff = await getFileDiff(this.path, sha, path);
+      const diff =
+        from !== null && to !== null
+          ? await getCompareFileDiff(this.path, from, to, path, ws)
+          : await getFileDiff(this.path, sha, path, ws);
       this.diffs.set(key, diff);
       if (generation !== this.diffGeneration) return;
       this.diff = diff;
@@ -164,7 +188,54 @@ export class RepoDetail {
     await this.selectFile(files[next].path);
   }
 
+  /** Reloads the diff of the selected file (the whitespace option changed). */
+  async reloadDiff(): Promise<void> {
+    if (this.selectedFile) await this.selectFile(this.selectedFile, false);
+  }
+
   closeDiff(): void {
+    this.diffOpen = false;
+  }
+
+  /** Shows the changes between `from` (base) and `to`, keeping the current selection. */
+  async startCompare(from: string, to: string): Promise<void> {
+    if (from === to) return;
+    if (this.sha !== from) this.request(from);
+    const generation = ++this.compareGeneration;
+    this.resetFileSelection();
+    this.compareFrom = from;
+    this.compareTo = to;
+    this.compare = null;
+    this.compareError = null;
+    this.compareLoading = true;
+    try {
+      const compare = await getCompareDetail(this.path, from, to);
+      if (generation === this.compareGeneration) this.compare = compare;
+    } catch (e) {
+      if (generation === this.compareGeneration) this.compareError = errorMessage(e);
+    } finally {
+      if (generation === this.compareGeneration) this.compareLoading = false;
+    }
+  }
+
+  /** Leaves compare mode, back to the single commit view. */
+  exitCompare(): void {
+    if (this.compareFrom === null) return;
+    this.compareGeneration++;
+    this.compareFrom = null;
+    this.compareTo = null;
+    this.compare = null;
+    this.compareError = null;
+    this.compareLoading = false;
+    this.resetFileSelection();
+  }
+
+  private resetFileSelection(): void {
+    this.diffGeneration++;
+    this.selectedFile = null;
+    this.diff = null;
+    this.diffLoading = false;
+    this.diffError = null;
     this.diffOpen = false;
   }
 }
