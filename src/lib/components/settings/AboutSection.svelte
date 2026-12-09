@@ -6,6 +6,7 @@
   import { errorMessage } from "$lib/api/repo";
   import { openExternal } from "$lib/api/system";
   import { warn } from "$lib/stores/ops.svelte";
+  import { checkUpdates, updater } from "$lib/stores/updater.svelte";
 
   const REPO_URL = "https://github.com/yacoanix/GitPurr";
 
@@ -34,6 +35,22 @@
   <p class="version">
     {info ? t("status.version", { version: info.version }) : t("status.loading")}
   </p>
+  <div class="update">
+    <button
+      class="check"
+      disabled={updater.phase !== "idle"}
+      onclick={() => void checkUpdates(false)}
+    >
+      {updater.phase === "checking" ? t("update.checking") : t("update.check")}
+    </button>
+    {#if updater.error}
+      <p class="meta">{t("update.failed", { message: updater.error })}</p>
+    {:else if updater.result === "up-to-date"}
+      <p class="meta">{t("update.upToDate")}</p>
+    {:else if updater.result === "available" && updater.version}
+      <p class="meta">{t("update.available", { version: updater.version })}</p>
+    {/if}
+  </div>
   <p>{t("settings.about.tagline")}</p>
   <p class="meta">{t("settings.about.license")}</p>
   <button class="link" onclick={openRepo}>{REPO_URL}</button>
@@ -61,6 +78,30 @@
   .version,
   .meta {
     color: var(--text-muted);
+  }
+  .update {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    margin: 6px 0;
+  }
+  .check {
+    padding: 4px 12px;
+    border: 1px solid var(--border-strong);
+    border-radius: 6px;
+    background: transparent;
+    color: var(--text);
+    font: inherit;
+    font-size: calc(13px * var(--ui-scale, 1));
+    cursor: pointer;
+  }
+  .check:hover:not(:disabled) {
+    background: var(--hover);
+  }
+  .check:disabled {
+    opacity: 0.6;
+    cursor: default;
   }
   .credits {
     max-width: 380px;

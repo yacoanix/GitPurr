@@ -93,6 +93,7 @@ describe("prefs", () => {
       diffFont: "default",
       openLastTabs: true,
       confirmDestructive: true,
+      autoCheckUpdates: true,
       sidebarWidth: 240,
       sidebarCollapsed: false,
       detailCollapsed: false,

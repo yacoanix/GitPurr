@@ -486,5 +486,18 @@
   "status.op.revert": "Reverting",
   "toolbar.sidebar": "Toggle sidebar",
   "toolbar.detail": "Toggle details panel",
-  "toolbar.shortcuts": "Keyboard shortcuts"
+  "toolbar.shortcuts": "Keyboard shortcuts",
+  "update.available": "GitPurr {version} is available",
+  "update.install": "Install and restart",
+  "update.later": "Later",
+  "update.downloading": "Downloading update… {percent}%",
+  "update.downloadingUnknown": "Downloading update…",
+  "update.installing": "Installing and restarting…",
+  "update.check": "Check for updates",
+  "update.checking": "Checking…",
+  "update.upToDate": "You're up to date",
+  "update.failed": "Could not check for updates: {message}",
+  "update.installFailed": "Could not install the update: {message}",
+  "settings.autoCheckUpdates": "Check for updates automatically",
+  "settings.autoCheckUpdates.hint": "Look for a new version a few seconds after startup."
 }

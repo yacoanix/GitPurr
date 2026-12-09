@@ -22,6 +22,11 @@ pub fn run() {
         let _ = app.emit("app://open-paths", paths);
     }));
 
+    #[cfg(desktop)]
+    let builder = builder
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init());
+
     builder
         .manage(launch::LaunchPaths(std::sync::Mutex::new(
             launch::from_env(),

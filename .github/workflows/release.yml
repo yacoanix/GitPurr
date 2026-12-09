@@ -58,14 +58,18 @@ jobs:
       - uses: tauri-apps/tauri-action@v1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
         with:
           tagName: ${{ github.ref_name }}
           releaseName: GitPurr ${{ github.ref_name }}
           releaseBody: ${{ needs.notes.outputs.body }}
           releaseDraft: true
           prerelease: ${{ contains(github.ref_name, '-') }}
-          # MSI only accepts numeric versions, so pre-releases ship the NSIS installer only
-          args: ${{ runner.os == 'Windows' && contains(github.ref_name, '-') && '--bundles nsis' || '' }}
+          includeUpdaterJson: true
+          # The overlay turns on signed updater artifacts only for releases (CI builds have no key).
+          # MSI only accepts numeric versions, so pre-releases ship the NSIS installer only.
+          args: --config src-tauri/tauri.release.conf.json ${{ runner.os == 'Windows' && contains(github.ref_name, '-') && '--bundles nsis' || '' }}
 
   publish:
     needs: build
@@ -75,3 +79,18 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft=false
+      - name: Publish update feed
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          # The app reads a fixed URL: GitHub's "latest" release skips pre-releases,
+          # so latest.json is mirrored to a rolling `updater` release.
+          mkdir feed
+          gh release download "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --pattern latest.json --dir feed
+          if ! gh release view updater --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create updater --repo "$GITHUB_REPOSITORY" \
+              --title "Updater feed" \
+              --notes "Machine-read update feed (latest.json) used by the in-app updater. Do not download." \
+              --prerelease --latest=false --target "$GITHUB_SHA"
+          fi
+          gh release upload updater feed/latest.json --repo "$GITHUB_REPOSITORY" --clobber

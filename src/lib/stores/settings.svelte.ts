@@ -116,3 +116,8 @@ export function setDiffFont(id: string): void {
   savePrefs();
   applyAppearance();
 }
+
+export function setAutoCheckUpdates(value: boolean): void {
+  prefs.autoCheckUpdates = value;
+  savePrefs();
+}
