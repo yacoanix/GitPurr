@@ -3,6 +3,15 @@
 All notable changes to this project are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/) and the project uses [SemVer](https://semver.org/).
 
+## [0.4.0-beta.1] - 2026-12-09
+
+### Features
+
+- **staging**: Stage, discard and commit changes with live refresh (#10)
+- **branches**: Mouse-driven branch ops, drag and drop and conflicts (#11)
+- **remotes**: Fetch, pull, push, stash and auto-fetch (#12)
+- **core**: Open repositories from the command line (#13)
+
 ## [0.1.0-beta.1] - 2026-12-08
 
 ### Features
@@ -19,4 +28,5 @@ The format follows [Keep a Changelog](https://keepachangelog.com/) and the proje
 - Initial project scaffolding
 - Ignore local Claude Code files (#3)
 - Add release workflow and update actions (#6)
+- Drop body and footer line length limits in commitlint
 
