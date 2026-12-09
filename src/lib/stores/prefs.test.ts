@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { clampDetailWidth, parsePrefs, prefs, savePrefs } from "./prefs.svelte";
+import { defaultCustom } from "$lib/themes/custom";
+import { clampDetailWidth, clampSidebarWidth, parsePrefs, prefs, savePrefs } from "./prefs.svelte";
 
 function memoryStorage(): Storage {
   const data = new Map<string, string>();
@@ -28,7 +29,7 @@ describe("prefs", () => {
   });
 
   it("parses valid values and ignores invalid ones", () => {
-    expect(parsePrefs('{"detailWidth":420,"fileView":"tree","diffMode":"split"}')).toEqual({
+    expect(parsePrefs('{"detailWidth":420,"fileView":"tree","diffMode":"split"}')).toMatchObject({
       detailWidth: 420,
       fileView: "tree",
       diffMode: "split",
@@ -36,13 +37,10 @@ describe("prefs", () => {
       pullMode: "config",
       locale: null,
     });
-    expect(parsePrefs('{"detailWidth":"x","fileView":"nope"}')).toEqual({
+    expect(parsePrefs('{"detailWidth":"x","fileView":"nope"}')).toMatchObject({
       detailWidth: 360,
       fileView: "list",
       diffMode: "unified",
-      autoFetchMinutes: 10,
-      pullMode: "config",
-      locale: null,
     });
     expect(parsePrefs("not json").fileView).toBe("list");
     expect(parsePrefs(null).detailWidth).toBe(360);
@@ -73,5 +71,56 @@ describe("prefs", () => {
       pullMode: "merge",
       locale: "es",
     });
+  });
+
+  it("fills the new settings with defaults when migrating the old prefs shape", () => {
+    const old =
+      '{"detailWidth":400,"fileView":"tree","diffMode":"split","autoFetchMinutes":5,"pullMode":"rebase","locale":"es"}';
+    expect(parsePrefs(old)).toEqual({
+      detailWidth: 400,
+      fileView: "tree",
+      diffMode: "split",
+      autoFetchMinutes: 5,
+      pullMode: "rebase",
+      locale: "es",
+      theme: "dark",
+      customTheme: defaultCustom("dark"),
+      uiFontSize: 14,
+      rowHeight: 28,
+      dateFormat: "relative",
+      showAvatars: true,
+      showSha: true,
+      diffFont: "default",
+      openLastTabs: true,
+      confirmDestructive: true,
+      autoCheckUpdates: true,
+      sidebarWidth: 240,
+      sidebarCollapsed: false,
+      detailCollapsed: false,
+    });
+  });
+
+  it("migrates the legacy theme key", () => {
+    expect(parsePrefs(null, "light").theme).toBe("light");
+    expect(parsePrefs("{}", "bogus").theme).toBe("dark");
+    expect(parsePrefs('{"theme":"system"}', "light").theme).toBe("system");
+  });
+
+  it("validates the appearance settings", () => {
+    const p = parsePrefs(
+      '{"uiFontSize":40,"rowHeight":31,"dateFormat":"x","diffFont":"nope","sidebarWidth":9999,"customTheme":{"base":"light","accent":"bad"}}',
+    );
+    expect(p.uiFontSize).toBe(16);
+    expect(p.rowHeight).toBe(28);
+    expect(p.dateFormat).toBe("relative");
+    expect(p.diffFont).toBe("default");
+    expect(p.sidebarWidth).toBe(420);
+    expect(p.customTheme).toEqual(defaultCustom("light"));
+  });
+
+  it("clamps the sidebar width between 180 and 420", () => {
+    expect(clampSidebarWidth(10)).toBe(180);
+    expect(clampSidebarWidth(300)).toBe(300);
+    expect(clampSidebarWidth(1000)).toBe(420);
   });
 });

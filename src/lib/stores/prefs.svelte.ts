@@ -1,3 +1,7 @@
+import { normalizeRowHeight } from "$lib/components/graph/constants";
+import { UI_FONT_DEFAULT, clampUiFontSize, isDiffFont } from "$lib/themes/appearance";
+import { defaultCustom, sanitizeCustom, type CustomTheme } from "$lib/themes/custom";
+
 export type FileView = "list" | "tree";
 export type DiffMode = "unified" | "split";
 /** Minutes between automatic fetches; 0 turns it off. */
@@ -5,6 +9,14 @@ export type AutoFetchMinutes = 0 | 5 | 10 | 15 | 30;
 /** `config` leaves the choice to the git configuration. */
 export type PullPref = "config" | "ff-only" | "merge" | "rebase";
 export type LocalePref = "en" | "es";
+/** `system` follows `prefers-color-scheme`; `custom` uses the editable theme. */
+export type ThemeChoice = "dark" | "light" | "system" | "custom";
+export type DateFormat = "relative" | "absolute";
+
+export const THEME_CHOICES: readonly ThemeChoice[] = ["dark", "light", "system", "custom"];
+export const DATE_FORMATS: readonly DateFormat[] = ["relative", "absolute"];
+/** Key used before the theme moved into the preferences. */
+export const LEGACY_THEME_KEY = "gitpurr.theme";
 
 export const AUTO_FETCH_OPTIONS: readonly AutoFetchMinutes[] = [0, 5, 10, 15, 30];
 export const PULL_PREFS: readonly PullPref[] = ["config", "ff-only", "merge", "rebase"];
@@ -12,6 +24,9 @@ export const DEFAULT_AUTO_FETCH: AutoFetchMinutes = 10;
 
 export const DETAIL_MIN_WIDTH = 280;
 export const DETAIL_DEFAULT_WIDTH = 360;
+export const SIDEBAR_MIN_WIDTH = 180;
+export const SIDEBAR_MAX_WIDTH = 420;
+export const SIDEBAR_DEFAULT_WIDTH = 240;
 const KEY = "gitpurr.prefs";
 
 export interface Prefs {
@@ -22,6 +37,29 @@ export interface Prefs {
   pullMode: PullPref;
   /** Chosen language; `null` follows the system. */
   locale: LocalePref | null;
+  theme: ThemeChoice;
+  customTheme: CustomTheme;
+  /** UI font size in px (12 to 16). */
+  uiFontSize: number;
+  /** Graph row height in px (24, 28 or 34). */
+  rowHeight: number;
+  dateFormat: DateFormat;
+  showAvatars: boolean;
+  showSha: boolean;
+  /** Id of the monospace font of the diff view. */
+  diffFont: string;
+  openLastTabs: boolean;
+  confirmDestructive: boolean;
+  /** Look for a new version shortly after startup. */
+  autoCheckUpdates: boolean;
+  sidebarWidth: number;
+  sidebarCollapsed: boolean;
+  detailCollapsed: boolean;
+}
+
+/** Keeps the sidebar between 180 and 420 px. */
+export function clampSidebarWidth(width: number): number {
+  return Math.round(Math.min(SIDEBAR_MAX_WIDTH, Math.max(SIDEBAR_MIN_WIDTH, width)));
 }
 
 /** Keeps the detail panel between 280px and half of the window. */
@@ -31,7 +69,7 @@ export function clampDetailWidth(width: number, windowWidth: number): number {
 }
 
 /** Parses stored preferences, ignoring anything invalid. */
-export function parsePrefs(raw: string | null | undefined): Prefs {
+export function parsePrefs(raw: string | null | undefined, legacyTheme?: string | null): Prefs {
   const prefs: Prefs = {
     detailWidth: DETAIL_DEFAULT_WIDTH,
     fileView: "list",
@@ -39,6 +77,22 @@ export function parsePrefs(raw: string | null | undefined): Prefs {
     autoFetchMinutes: DEFAULT_AUTO_FETCH,
     pullMode: "config",
     locale: null,
+    theme: THEME_CHOICES.includes(legacyTheme as ThemeChoice)
+      ? (legacyTheme as ThemeChoice)
+      : "dark",
+    customTheme: defaultCustom("dark"),
+    uiFontSize: UI_FONT_DEFAULT,
+    rowHeight: normalizeRowHeight(undefined),
+    dateFormat: "relative",
+    showAvatars: true,
+    showSha: true,
+    diffFont: "default",
+    openLastTabs: true,
+    confirmDestructive: true,
+    autoCheckUpdates: true,
+    sidebarWidth: SIDEBAR_DEFAULT_WIDTH,
+    sidebarCollapsed: false,
+    detailCollapsed: false,
   };
   try {
     const saved: unknown = JSON.parse(raw ?? "null");
@@ -54,11 +108,39 @@ export function parsePrefs(raw: string | null | undefined): Prefs {
       }
       if (PULL_PREFS.includes(s.pullMode as PullPref)) prefs.pullMode = s.pullMode as PullPref;
       if (s.locale === "en" || s.locale === "es") prefs.locale = s.locale;
+      if (THEME_CHOICES.includes(s.theme as ThemeChoice)) prefs.theme = s.theme as ThemeChoice;
+      if (s.customTheme !== undefined) prefs.customTheme = sanitizeCustom(s.customTheme);
+      if (typeof s.uiFontSize === "number") prefs.uiFontSize = clampUiFontSize(s.uiFontSize);
+      prefs.rowHeight = normalizeRowHeight(s.rowHeight);
+      if (DATE_FORMATS.includes(s.dateFormat as DateFormat)) {
+        prefs.dateFormat = s.dateFormat as DateFormat;
+      }
+      if (typeof s.showAvatars === "boolean") prefs.showAvatars = s.showAvatars;
+      if (typeof s.showSha === "boolean") prefs.showSha = s.showSha;
+      if (isDiffFont(s.diffFont)) prefs.diffFont = s.diffFont;
+      if (typeof s.openLastTabs === "boolean") prefs.openLastTabs = s.openLastTabs;
+      if (typeof s.confirmDestructive === "boolean") {
+        prefs.confirmDestructive = s.confirmDestructive;
+      }
+      if (typeof s.autoCheckUpdates === "boolean") prefs.autoCheckUpdates = s.autoCheckUpdates;
+      if (typeof s.sidebarWidth === "number" && Number.isFinite(s.sidebarWidth)) {
+        prefs.sidebarWidth = clampSidebarWidth(s.sidebarWidth);
+      }
+      if (typeof s.sidebarCollapsed === "boolean") prefs.sidebarCollapsed = s.sidebarCollapsed;
+      if (typeof s.detailCollapsed === "boolean") prefs.detailCollapsed = s.detailCollapsed;
     }
   } catch {
     // Corrupt storage: use defaults.
   }
   return prefs;
+}
+
+function readLegacyTheme(): string | null {
+  try {
+    return globalThis.localStorage?.getItem(LEGACY_THEME_KEY) ?? null;
+  } catch {
+    return null;
+  }
 }
 
 function read(): string | null {
@@ -70,7 +152,7 @@ function read(): string | null {
 }
 
 /** Persisted UI preferences of the detail panel and diff view. */
-export const prefs = $state<Prefs>(parsePrefs(read()));
+export const prefs = $state<Prefs>(parsePrefs(read(), readLegacyTheme()));
 
 export function savePrefs(): void {
   try {

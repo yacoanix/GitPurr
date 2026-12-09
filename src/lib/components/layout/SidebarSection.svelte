@@ -48,7 +48,7 @@
     background: transparent;
     color: var(--text-muted);
     font: inherit;
-    font-size: 16px;
+    font-size: calc(16px * var(--ui-scale, 1));
     line-height: 1;
     cursor: pointer;
   }
@@ -80,7 +80,7 @@
   }
   .chevron {
     width: 10px;
-    font-size: 10px;
+    font-size: calc(10px * var(--ui-scale, 1));
     transition: transform 0.15s ease;
   }
   .chevron.collapsed {
@@ -88,7 +88,7 @@
   }
   .title {
     flex: 1;
-    font-size: 11px;
+    font-size: calc(11px * var(--ui-scale, 1));
     font-weight: 600;
     letter-spacing: 0.08em;
     text-transform: uppercase;
@@ -97,7 +97,7 @@
     padding: 0 6px;
     border-radius: 8px;
     background: var(--surface-3);
-    font-size: 10px;
+    font-size: calc(10px * var(--ui-scale, 1));
     line-height: 16px;
   }
 </style>

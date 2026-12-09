@@ -28,7 +28,9 @@ export function formatDate(
   nowMs: number,
   locale: string,
   translate: Translate,
+  mode: "relative" | "absolute" = "relative",
 ): string {
+  if (mode === "absolute") return formatAbsolute(unixSeconds, locale);
   const diff = Math.max(0, Math.floor(nowMs / 1000 - unixSeconds));
   if (diff >= WEEK) return formatAbsolute(unixSeconds, locale);
   if (diff < 60) return translate("date.now");

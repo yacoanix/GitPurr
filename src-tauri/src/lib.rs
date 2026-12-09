@@ -22,6 +22,11 @@ pub fn run() {
         let _ = app.emit("app://open-paths", paths);
     }));
 
+    #[cfg(desktop)]
+    let builder = builder
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init());
+
     builder
         .manage(launch::LaunchPaths(std::sync::Mutex::new(
             launch::from_env(),
@@ -32,6 +37,10 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
             commands::app::app_info,
+            commands::system::git_version,
+            commands::system::git_identity,
+            commands::system::reveal_in_explorer,
+            commands::system::open_in_terminal,
             launch::get_launch_paths,
             commands::repo::open_repository,
             commands::repo::get_recent_repos,

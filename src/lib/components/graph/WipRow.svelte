@@ -1,6 +1,6 @@
 <script lang="ts">
   import { t } from "$lib/i18n";
-  import { ROW_HEIGHT } from "./constants";
+  import { rowMetrics } from "./rowheight.svelte";
   import { wipMessage } from "./wip";
 
   interface Props {
@@ -17,7 +17,13 @@
 </script>
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-<div class="row" class:selected style:top="0px" style:height="{ROW_HEIGHT}px" onclick={onselect}>
+<div
+  class="row"
+  class:selected
+  style:top="0px"
+  style:height="{rowMetrics.height}px"
+  onclick={onselect}
+>
   <div class="cell refs"><span class="pill">// WIP</span></div>
   <div class="cell"></div>
   <div class="cell message" class:draft={draft.trim() !== ""} title={message}>{message}</div>
@@ -49,7 +55,7 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    font-size: 13px;
+    font-size: calc(13px * var(--ui-scale, 1));
   }
   .refs {
     padding-right: 4px;
@@ -61,7 +67,7 @@
     border-radius: 10px;
     color: var(--accent);
     font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
-    font-size: 11px;
+    font-size: calc(11px * var(--ui-scale, 1));
     font-weight: 600;
   }
   .message {

@@ -133,7 +133,7 @@
     background: var(--bg);
     color: var(--text);
     font: inherit;
-    font-size: 13px;
+    font-size: calc(13px * var(--ui-scale, 1));
     outline: none;
   }
   input:focus {
@@ -142,7 +142,7 @@
   .count {
     min-width: 60px;
     padding: 0 4px;
-    font-size: 12px;
+    font-size: calc(12px * var(--ui-scale, 1));
     color: var(--text-muted);
     text-align: center;
     white-space: nowrap;

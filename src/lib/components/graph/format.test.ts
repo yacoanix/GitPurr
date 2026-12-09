@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { translate, type MessageKey } from "$lib/i18n/core";
-import { formatDate } from "./format";
+import { formatAbsolute, formatDate } from "./format";
 
 const NOW = Date.UTC(2026, 5, 15, 12, 0, 0);
 const ago = (seconds: number) => NOW / 1000 - seconds;
@@ -25,5 +25,10 @@ describe("formatDate", () => {
     expect(text).toMatch(/2026/);
     expect(text).not.toMatch(/ago/);
     expect(formatDate(ago(30 * 86400), NOW, "es", es)).toMatch(/2026/);
+  });
+  it("always uses the absolute date in absolute mode", () => {
+    const now = 1_000_000_000_000;
+    const recent = now / 1000 - 30;
+    expect(formatDate(recent, now, "en", en, "absolute")).toBe(formatAbsolute(recent, "en"));
   });
 });

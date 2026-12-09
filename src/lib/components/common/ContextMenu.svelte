@@ -147,6 +147,7 @@
       onpointerenter={() => hover(i)}
     >
       <span class="label">{item.label}</span>
+      {#if item.hint}<span class="hint">{item.hint}</span>{/if}
       {#if item.children}<span class="arrow" aria-hidden="true">▸</span>{/if}
     </div>
     {#if item.children && openChild === i}
@@ -173,7 +174,7 @@
     border-radius: 8px;
     background: var(--surface-2);
     box-shadow: var(--shadow);
-    font-size: 13px;
+    font-size: calc(13px * var(--ui-scale, 1));
     outline: none;
   }
   .menu.submenu {
@@ -196,6 +197,12 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+  .hint {
+    flex-shrink: 0;
+    margin-left: auto;
+    color: var(--text-faint);
+    font-size: calc(11px * var(--ui-scale, 1));
+  }
   .item.active:not(.disabled) {
     background: var(--hover);
     color: var(--accent);
@@ -213,7 +220,7 @@
   }
   .arrow {
     color: var(--text-muted);
-    font-size: 11px;
+    font-size: calc(11px * var(--ui-scale, 1));
   }
   .sep {
     height: 1px;

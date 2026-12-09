@@ -9,6 +9,7 @@ pub mod remote;
 pub mod repo;
 pub mod stash;
 pub mod status;
+pub mod system;
 pub mod watch;
 
 use crate::error::{AppError, AppResult};

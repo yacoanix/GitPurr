@@ -2,14 +2,16 @@
   import { t } from "$lib/i18n";
   import logo from "$lib/assets/logo.svg";
   import type { MenuItem } from "$lib/components/common/menu";
-  import { activeTab } from "$lib/stores/repos.svelte";
+  import { activeTab, isWelcomeView } from "$lib/stores/repos.svelte";
   import { createBranchFromHead, runToolbarAction } from "$lib/stores/menuactions";
   import { openMenu } from "$lib/stores/menu.svelte";
   import { lastFetched } from "$lib/stores/network.svelte";
   import { getRepoOps } from "$lib/stores/ops.svelte";
   import { prefs } from "$lib/stores/prefs.svelte";
   import { progressFor } from "$lib/stores/progress.svelte";
-  import { openSettings } from "$lib/stores/settings.svelte";
+  import { openSettings, openShortcuts } from "$lib/stores/settings.svelte";
+  import { toggleDetail, toggleSidebar } from "$lib/stores/layout";
+  import { withHint } from "$lib/stores/shortcuts";
   import ProgressBar from "./ProgressBar.svelte";
   import SplitButton from "./SplitButton.svelte";
   import {
@@ -23,6 +25,7 @@
   } from "./toolbar";
 
   const tab = $derived(activeTab());
+  const welcome = $derived(isWelcomeView());
   const ops = $derived(tab ? getRepoOps(tab.id) : null);
   const busy = $derived(ops?.busy ?? false);
   const locked = $derived(!tab || (ops?.locked ?? true));
@@ -140,7 +143,7 @@
   <div class="actions">
     <SplitButton
       label={t("toolbar.fetch")}
-      title={fetchTitle}
+      title={withHint(fetchTitle, "fetch")}
       icon={fetchIcon}
       busy={ops?.activity === "fetch"}
       disabled={unavailable}
@@ -150,7 +153,7 @@
     />
     <SplitButton
       label={t("toolbar.pull")}
-      title={t("toolbar.pull.title")}
+      title={withHint(t("toolbar.pull.title"), "pull")}
       icon={pullIcon}
       badge={badgeText(badges.behind, "↓")}
       badgeTone="behind"
@@ -161,7 +164,7 @@
     />
     <SplitButton
       label={t("toolbar.push")}
-      title={t("toolbar.push.title")}
+      title={withHint(t("toolbar.push.title"), "push")}
       icon={pushIcon}
       badge={badgeText(badges.ahead, "↑")}
       badgeTone="ahead"
@@ -172,14 +175,14 @@
     />
     <SplitButton
       label={t("toolbar.branch")}
-      title={t("toolbar.branch.title")}
+      title={withHint(t("toolbar.branch.title"), "newBranch")}
       icon={branchIcon}
       disabled={locked}
       onclick={() => tab && void createBranchFromHead(tab.id)}
     />
     <SplitButton
       label={t("toolbar.stash")}
-      title={t("toolbar.stash.title")}
+      title={withHint(t("toolbar.stash.title"), "stash")}
       icon={stashIcon}
       busy={ops?.activity === "stash"}
       disabled={unavailable || (ops?.locked ?? true)}
@@ -188,7 +191,7 @@
     />
     <SplitButton
       label={t("toolbar.pop")}
-      title={t("toolbar.pop.title")}
+      title={withHint(t("toolbar.pop.title"), "popStash")}
       icon={popIcon}
       badge={badges.stashCount > 0 ? String(badges.stashCount) : ""}
       busy={ops?.activity === "pop"}
@@ -197,9 +200,78 @@
     />
   </div>
   <div class="spacer"></div>
+  {#if !welcome}
+    <button
+      class="icon"
+      title={withHint(t("toolbar.sidebar"), "toggleSidebar")}
+      aria-label={t("toolbar.sidebar")}
+      aria-pressed={!prefs.sidebarCollapsed}
+      onclick={toggleSidebar}
+    >
+      <svg viewBox="0 0 16 16" aria-hidden="true">
+        <rect
+          x="2"
+          y="3"
+          width="12"
+          height="10"
+          rx="1.5"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.4"
+        />
+        <path d="M6 3v10" stroke="currentColor" stroke-width="1.4" />
+      </svg>
+    </button>
+    <button
+      class="icon"
+      title={withHint(t("toolbar.detail"), "toggleDetail")}
+      aria-label={t("toolbar.detail")}
+      aria-pressed={!prefs.detailCollapsed}
+      onclick={toggleDetail}
+    >
+      <svg viewBox="0 0 16 16" aria-hidden="true">
+        <rect
+          x="2"
+          y="3"
+          width="12"
+          height="10"
+          rx="1.5"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.4"
+        />
+        <path d="M10 3v10" stroke="currentColor" stroke-width="1.4" />
+      </svg>
+    </button>
+  {/if}
+  <button
+    class="icon"
+    title={withHint(t("toolbar.shortcuts"), "shortcuts")}
+    aria-label={t("toolbar.shortcuts")}
+    onclick={openShortcuts}
+  >
+    <svg viewBox="0 0 16 16" aria-hidden="true">
+      <rect
+        x="1.5"
+        y="4"
+        width="13"
+        height="8"
+        rx="1.5"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="1.4"
+      />
+      <path
+        d="M4 7h1M7 7h1M10 7h2M5 10h6"
+        stroke="currentColor"
+        stroke-width="1.3"
+        stroke-linecap="round"
+      />
+    </svg>
+  </button>
   <SplitButton
     label={t("toolbar.settings")}
-    title={t("toolbar.settings.title")}
+    title={withHint(t("toolbar.settings.title"), "settings")}
     icon={gearIcon}
     onclick={openSettings}
   />
@@ -233,5 +305,28 @@
   }
   .spacer {
     flex: 1;
+  }
+  .icon {
+    display: grid;
+    place-items: center;
+    width: 30px;
+    height: 30px;
+    padding: 0;
+    border: none;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--text-muted);
+    cursor: pointer;
+  }
+  .icon svg {
+    width: 17px;
+    height: 17px;
+  }
+  .icon:hover {
+    background: var(--hover);
+    color: var(--text);
+  }
+  .icon[aria-pressed="true"] {
+    color: var(--accent);
   }
 </style>

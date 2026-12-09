@@ -46,6 +46,7 @@
 
 <style>
   .backdrop {
+    animation: gp-fade-in 0.12s ease-out;
     position: fixed;
     inset: 0;
     z-index: 210;
@@ -54,6 +55,7 @@
     background: rgba(5, 3, 15, 0.55);
   }
   .panel {
+    animation: gp-dialog-in 0.12s ease-out;
     width: min(560px, calc(100vw - 32px));
     padding: 18px 20px;
     border: 1px solid var(--border-strong);
@@ -64,11 +66,11 @@
   }
   h3 {
     margin: 0 0 8px;
-    font-size: 15px;
+    font-size: calc(15px * var(--ui-scale, 1));
   }
   .hint {
     margin: 0 0 10px;
-    font-size: 13px;
+    font-size: calc(13px * var(--ui-scale, 1));
     color: var(--text-muted);
   }
   pre {
@@ -80,7 +82,7 @@
     border-radius: 6px;
     background: var(--bg);
     font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
-    font-size: 12px;
+    font-size: calc(12px * var(--ui-scale, 1));
     white-space: pre-wrap;
     overflow-wrap: anywhere;
     user-select: text;
@@ -96,7 +98,7 @@
     background: transparent;
     color: var(--text);
     font: inherit;
-    font-size: 13px;
+    font-size: calc(13px * var(--ui-scale, 1));
     cursor: pointer;
   }
   .btn:hover {

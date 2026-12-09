@@ -9,6 +9,49 @@
   import { promptAddRemote, showContextMenu, showDropMenu } from "$lib/stores/menuactions";
   import { getRepoOps } from "$lib/stores/ops.svelte";
   import SidebarSection from "./SidebarSection.svelte";
+  import { openMenuAt } from "$lib/stores/menu.svelte";
+  import { toggleSidebar, setSidebarWidth } from "$lib/stores/layout";
+  import { clampSidebarWidth, prefs } from "$lib/stores/prefs.svelte";
+  import { withHint } from "$lib/stores/shortcuts";
+  import { runRepoAction } from "$lib/stores/menuactions";
+  import { repoMenu } from "./tabs";
+
+  const collapsed = $derived(prefs.sidebarCollapsed);
+  let dragWidth = $state<number | null>(null);
+  const width = $derived(dragWidth ?? prefs.sidebarWidth);
+
+  function repoContext(event: MouseEvent) {
+    if (!tab) return;
+    const id = tab.id;
+    openMenuAt(event, repoMenu(), (action) => void runRepoAction(id, action));
+  }
+
+  function resizeStart(event: PointerEvent): void {
+    const target = event.currentTarget as HTMLElement;
+    target.setPointerCapture(event.pointerId);
+    const startX = event.clientX;
+    const startWidth = width;
+    const move = (e: PointerEvent) => {
+      dragWidth = clampSidebarWidth(startWidth + (e.clientX - startX));
+    };
+    const up = () => {
+      target.removeEventListener("pointermove", move);
+      target.removeEventListener("pointerup", up);
+      target.removeEventListener("pointercancel", up);
+      if (dragWidth !== null) setSidebarWidth(dragWidth);
+      dragWidth = null;
+    };
+    target.addEventListener("pointermove", move);
+    target.addEventListener("pointerup", up);
+    target.addEventListener("pointercancel", up);
+  }
+
+  function resizeKey(event: KeyboardEvent): void {
+    const step = event.key === "ArrowRight" ? 16 : event.key === "ArrowLeft" ? -16 : 0;
+    if (!step) return;
+    event.preventDefault();
+    setSidebarWidth(width + step);
+  }
 
   const tab = $derived(activeTab());
   const refs = $derived(tab?.refs ?? null);
@@ -61,140 +104,238 @@
   <p class="empty">{t("sidebar.empty")}</p>
 {/snippet}
 
-<aside class="sidebar">
-  {#if !tab}
-    <p class="empty norepo">{t("sidebar.noRepo")}</p>
-  {:else}
-    <SidebarSection title={t("sidebar.local")} count={refs?.local.length ?? 0}>
-      {#each refs?.local ?? [] as branch (branch.name)}
-        {@const key = `local:${branch.name}`}
+<div
+  class="wrap"
+  class:collapsed
+  class:dragging={dragWidth !== null}
+  style:width="{collapsed ? 0 : width}px"
+  aria-hidden={collapsed}
+>
+  <aside class="sidebar" style:width="{width}px">
+    {#if !tab}
+      <p class="empty norepo">{t("sidebar.noRepo")}</p>
+    {:else}
+      <!-- svelte-ignore a11y_no_static_element_interactions -->
+      <div class="repo" title={tab.info.path} oncontextmenu={repoContext}>
+        <span class="repo-name">{tab.info.name}</span>
         <button
-          class="item"
-          class:selected={selected === key}
-          class:head={branch.isHead}
-          class:drop-over={drag.over === dropKey(branch.name)}
-          data-drop-branch={branch.name}
-          title={branch.upstream ? `${branch.name} → ${branch.upstream}` : branch.name}
-          onclick={() => select(key, branch.sha)}
-          ondblclick={() => !branch.isHead && checkout(branch.name, false)}
-          onpointerdown={(e) => press(e, branch.name, false)}
-          oncontextmenu={(e) =>
-            menu(e, {
-              type: "local",
-              name: branch.name,
-              isCurrent: branch.isHead,
-              remoteRef: branch.upstream,
-            })}
+          class="collapse"
+          title={withHint(t("sidebar.collapse"), "toggleSidebar")}
+          aria-label={t("sidebar.collapse")}
+          onclick={toggleSidebar}
         >
-          <span class="marker" class:on={branch.isHead} title={t("sidebar.head")}></span>
-          <span class="name">{branch.name}</span>
-          {#if branch.ahead > 0}
-            <span class="badge ahead" title={t("sidebar.ahead", { n: branch.ahead })}>
-              ↑{branch.ahead}
-            </span>
-          {/if}
-          {#if branch.behind > 0}
-            <span class="badge behind" title={t("sidebar.behind", { n: branch.behind })}>
-              ↓{branch.behind}
-            </span>
-          {/if}
+          ‹
         </button>
-      {:else}
-        {@render empty()}
-      {/each}
-    </SidebarSection>
-
-    <SidebarSection
-      title={t("sidebar.remote")}
-      count={remoteGroups.length}
-      addLabel={t("sidebar.addRemote")}
-      onadd={() => void promptAddRemote(tab.id)}
-    >
-      {#each remoteGroups as [remote, branches] (remote)}
-        {@const url = tab.remotes.find((r) => r.name === remote)?.fetchUrl ?? ""}
-        <!-- svelte-ignore a11y_no_static_element_interactions -->
-        <div
-          class="group"
-          title={url}
-          oncontextmenu={(e) => menu(e, { type: "remoteRepo", name: remote, url })}
-        >
-          {remote}
-        </div>
-        {#each branches as branch (branch.fullName)}
-          {@const key = `remote:${branch.fullName}`}
+      </div>
+      <SidebarSection title={t("sidebar.local")} count={refs?.local.length ?? 0}>
+        {#each refs?.local ?? [] as branch (branch.name)}
+          {@const key = `local:${branch.name}`}
           <button
-            class="item nested"
+            class="item"
             class:selected={selected === key}
-            title={branch.fullName}
+            class:head={branch.isHead}
+            class:drop-over={drag.over === dropKey(branch.name)}
+            data-drop-branch={branch.name}
+            title={branch.upstream ? `${branch.name} → ${branch.upstream}` : branch.name}
             onclick={() => select(key, branch.sha)}
-            ondblclick={() => checkout(branch.fullName, true)}
-            onpointerdown={(e) => press(e, branch.fullName, true)}
+            ondblclick={() => !branch.isHead && checkout(branch.name, false)}
+            onpointerdown={(e) => press(e, branch.name, false)}
             oncontextmenu={(e) =>
               menu(e, {
-                type: "remote",
-                fullName: branch.fullName,
-                remote: branch.remote,
+                type: "local",
                 name: branch.name,
+                isCurrent: branch.isHead,
+                remoteRef: branch.upstream,
               })}
           >
+            <span class="marker" class:on={branch.isHead} title={t("sidebar.head")}></span>
             <span class="name">{branch.name}</span>
+            {#if branch.ahead > 0}
+              <span class="badge ahead" title={t("sidebar.ahead", { n: branch.ahead })}>
+                ↑{branch.ahead}
+              </span>
+            {/if}
+            {#if branch.behind > 0}
+              <span class="badge behind" title={t("sidebar.behind", { n: branch.behind })}>
+                ↓{branch.behind}
+              </span>
+            {/if}
           </button>
+        {:else}
+          {@render empty()}
         {/each}
-      {:else}
-        {@render empty()}
-      {/each}
-    </SidebarSection>
+      </SidebarSection>
 
-    <SidebarSection title={t("sidebar.tags")} count={refs?.tags.length ?? 0}>
-      {#each refs?.tags ?? [] as tag (tag.name)}
-        {@const key = `tag:${tag.name}`}
-        <button
-          class="item"
-          class:selected={selected === key}
-          title={tag.name}
-          onclick={() => select(key, tag.sha)}
-          oncontextmenu={(e) => menu(e, { type: "tag", name: tag.name })}
-        >
-          <span class="name">{tag.name}</span>
-        </button>
-      {:else}
-        {@render empty()}
-      {/each}
-    </SidebarSection>
+      <SidebarSection
+        title={t("sidebar.remote")}
+        count={remoteGroups.length}
+        addLabel={t("sidebar.addRemote")}
+        onadd={() => void promptAddRemote(tab.id)}
+      >
+        {#each remoteGroups as [remote, branches] (remote)}
+          {@const url = tab.remotes.find((r) => r.name === remote)?.fetchUrl ?? ""}
+          <!-- svelte-ignore a11y_no_static_element_interactions -->
+          <div
+            class="group"
+            title={url}
+            oncontextmenu={(e) => menu(e, { type: "remoteRepo", name: remote, url })}
+          >
+            {remote}
+          </div>
+          {#each branches as branch (branch.fullName)}
+            {@const key = `remote:${branch.fullName}`}
+            <button
+              class="item nested"
+              class:selected={selected === key}
+              title={branch.fullName}
+              onclick={() => select(key, branch.sha)}
+              ondblclick={() => checkout(branch.fullName, true)}
+              onpointerdown={(e) => press(e, branch.fullName, true)}
+              oncontextmenu={(e) =>
+                menu(e, {
+                  type: "remote",
+                  fullName: branch.fullName,
+                  remote: branch.remote,
+                  name: branch.name,
+                })}
+            >
+              <span class="name">{branch.name}</span>
+            </button>
+          {/each}
+        {:else}
+          {@render empty()}
+        {/each}
+      </SidebarSection>
 
-    <SidebarSection title={t("sidebar.stashes")} count={refs?.stashes.length ?? 0}>
-      {#each refs?.stashes ?? [] as stash (stash.index)}
-        {@const key = `stash:${stash.index}`}
-        <button
-          class="item"
-          class:selected={selected === key}
-          title={stash.message}
-          onclick={() => select(key, stash.sha)}
-          oncontextmenu={(e) =>
-            menu(e, { type: "stash", index: stash.index, message: stash.message })}
-        >
-          <span class="name">{stash.message}</span>
-        </button>
-      {:else}
-        {@render empty()}
-      {/each}
-    </SidebarSection>
-  {/if}
-</aside>
+      <SidebarSection title={t("sidebar.tags")} count={refs?.tags.length ?? 0}>
+        {#each refs?.tags ?? [] as tag (tag.name)}
+          {@const key = `tag:${tag.name}`}
+          <button
+            class="item"
+            class:selected={selected === key}
+            title={tag.name}
+            onclick={() => select(key, tag.sha)}
+            oncontextmenu={(e) => menu(e, { type: "tag", name: tag.name })}
+          >
+            <span class="name">{tag.name}</span>
+          </button>
+        {:else}
+          {@render empty()}
+        {/each}
+      </SidebarSection>
+
+      <SidebarSection title={t("sidebar.stashes")} count={refs?.stashes.length ?? 0}>
+        {#each refs?.stashes ?? [] as stash (stash.index)}
+          {@const key = `stash:${stash.index}`}
+          <button
+            class="item"
+            class:selected={selected === key}
+            title={stash.message}
+            onclick={() => select(key, stash.sha)}
+            oncontextmenu={(e) =>
+              menu(e, { type: "stash", index: stash.index, message: stash.message })}
+          >
+            <span class="name">{stash.message}</span>
+          </button>
+        {:else}
+          {@render empty()}
+        {/each}
+      </SidebarSection>
+    {/if}
+  </aside>
+  <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
+  <div
+    class="grip"
+    role="separator"
+    aria-orientation="vertical"
+    aria-label={t("sidebar.resize")}
+    aria-valuenow={width}
+    tabindex="0"
+    onpointerdown={resizeStart}
+    onkeydown={resizeKey}
+  ></div>
+</div>
 
 <style>
-  .sidebar {
-    width: 240px;
+  .wrap {
+    position: relative;
     flex-shrink: 0;
-    overflow-y: auto;
-    padding: 8px 0;
-    background: var(--surface-1);
+    overflow: hidden;
     border-right: 1px solid var(--border);
+    background: var(--surface-1);
+    transition:
+      width 0.16s ease,
+      border-color 0.16s ease;
+  }
+  .wrap.dragging {
+    transition: none;
+  }
+  .wrap.collapsed {
+    border-right-color: transparent;
+  }
+  .sidebar {
+    height: 100%;
+    overflow-y: auto;
+    padding: 0 0 8px;
+  }
+  .repo {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: 32px;
+    margin-bottom: 4px;
+    padding: 0 6px 0 14px;
+    background: var(--surface-1);
+    border-bottom: 1px solid var(--border);
+  }
+  .repo-name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: calc(13px * var(--ui-scale, 1));
+    font-weight: 600;
+  }
+  .collapse {
+    width: 22px;
+    height: 22px;
+    padding: 0;
+    border: none;
+    border-radius: 5px;
+    background: transparent;
+    color: var(--text-muted);
+    font-size: calc(16px * var(--ui-scale, 1));
+    line-height: 1;
+    cursor: pointer;
+  }
+  .collapse:hover {
+    background: var(--hover);
+    color: var(--text);
+  }
+  .grip {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: 6px;
+    z-index: 3;
+    cursor: col-resize;
+    touch-action: none;
+    outline: none;
+  }
+  .grip:hover,
+  .grip:focus-visible {
+    background: var(--accent);
+    opacity: 0.5;
   }
   .empty {
     margin: 0;
     padding: 4px 14px 4px 28px;
-    font-size: 12px;
+    font-size: calc(12px * var(--ui-scale, 1));
     color: var(--text-faint);
   }
   .norepo {
@@ -202,7 +343,7 @@
   }
   .group {
     padding: 4px 14px 2px 28px;
-    font-size: 11px;
+    font-size: calc(11px * var(--ui-scale, 1));
     font-weight: 600;
     color: var(--accent-2);
   }
@@ -218,7 +359,7 @@
     background: transparent;
     color: var(--text);
     font: inherit;
-    font-size: 13px;
+    font-size: calc(13px * var(--ui-scale, 1));
     text-align: left;
     cursor: pointer;
     transition:
@@ -271,7 +412,7 @@
     padding: 0 5px;
     border-radius: 8px;
     background: var(--surface-3);
-    font-size: 10px;
+    font-size: calc(10px * var(--ui-scale, 1));
     line-height: 16px;
   }
   .badge.ahead {

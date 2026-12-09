@@ -23,12 +23,19 @@
   import { onOpenPaths } from "$lib/api/repo";
   import { initRepoEvents } from "$lib/stores/watch";
   import StatusBar from "$lib/components/layout/StatusBar.svelte";
+  import UpdateBanner from "$lib/components/common/UpdateBanner.svelte";
+  import { scheduleStartupCheck } from "$lib/stores/updater.svelte";
+  import { handleKeydown } from "$lib/stores/appactions";
+  import { isWelcomeView } from "$lib/stores/repos.svelte";
+
+  const welcome = $derived(isWelcomeView());
 
   onMount(() => {
     initTheme();
     setLocale(prefs.locale ?? i18n.locale);
     void restoreTabs().then(openLaunchPaths);
     const stopEvents = initRepoEvents();
+    const cancelUpdateCheck = scheduleStartupCheck(import.meta.env.DEV);
     let unlistenPaths: (() => void) | undefined;
     let disposed = false;
     onOpenPaths((paths) => void openPaths(paths))
@@ -43,21 +50,25 @@
       disposed = true;
       unlistenPaths?.();
       stopEvents();
+      cancelUpdateCheck();
     };
   });
 </script>
+
+<svelte:window onkeydown={handleKeydown} />
 
 <div class="app">
   <Toolbar />
   <TabBar />
   <div class="body">
-    <Sidebar />
+    {#if !welcome}<Sidebar />{/if}
     <MainArea />
-    <DetailPanel />
+    {#if !welcome}<DetailPanel />{/if}
   </div>
   <StatusBar />
 </div>
 <Toast message={repos.error} ondismiss={dismissError} />
+<UpdateBanner />
 <DropOverlay />
 <DialogHost />
 
@@ -74,7 +85,7 @@
       "Segoe UI",
       Roboto,
       sans-serif;
-    font-size: 14px;
+    font-size: var(--ui-font-size, 14px);
     -webkit-font-smoothing: antialiased;
     transition:
       background 0.2s ease,
@@ -82,6 +93,30 @@
   }
   :global(*) {
     box-sizing: border-box;
+  }
+  :global(:root) {
+    --ui-scale: 1;
+  }
+  @keyframes -global-gp-dialog-in {
+    from {
+      opacity: 0;
+      transform: scale(0.96);
+    }
+  }
+  @keyframes -global-gp-fade-in {
+    from {
+      opacity: 0;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    :global(*),
+    :global(*::before),
+    :global(*::after) {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
   }
   .app {
     display: flex;

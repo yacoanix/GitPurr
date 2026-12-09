@@ -1,23 +1,11 @@
 <script lang="ts">
-  import { t, i18n, type Locale } from "$lib/i18n";
-  import {
-    AUTO_FETCH_OPTIONS,
-    PULL_PREFS,
-    prefs,
-    type AutoFetchMinutes,
-    type PullPref,
-  } from "$lib/stores/prefs.svelte";
-  import {
-    closeSettings,
-    setAutoFetch,
-    setLanguage,
-    setPullPref,
-    setThemeChoice,
-  } from "$lib/stores/settings.svelte";
-  import { theme, type Theme } from "$lib/themes/theme.svelte";
-
-  const THEMES: Theme[] = ["dark", "light"];
-  const LANGUAGES: Locale[] = ["en", "es"];
+  import { t } from "$lib/i18n";
+  import { closeSettings, SETTINGS_SECTIONS, settingsUi } from "$lib/stores/settings.svelte";
+  import AboutSection from "$lib/components/settings/AboutSection.svelte";
+  import AppearanceSection from "$lib/components/settings/AppearanceSection.svelte";
+  import GeneralSection from "$lib/components/settings/GeneralSection.svelte";
+  import GitSection from "$lib/components/settings/GitSection.svelte";
+  import ThemeEditor from "$lib/components/settings/ThemeEditor.svelte";
 
   function onKeydown(event: KeyboardEvent): void {
     if (event.key === "Escape") {
@@ -40,61 +28,38 @@
     tabindex="-1"
     onclick={(e) => e.stopPropagation()}
   >
-    <h3 id="settings-title">{t("settings.title")}</h3>
-
-    <label class="row">
-      <span>{t("settings.theme")}</span>
-      <select
-        value={theme.current}
-        onchange={(e) => setThemeChoice(e.currentTarget.value as Theme)}
-      >
-        {#each THEMES as option (option)}
-          <option value={option}>{t(`theme.${option}`)}</option>
-        {/each}
-      </select>
-    </label>
-
-    <label class="row">
-      <span>{t("settings.language")}</span>
-      <select value={i18n.locale} onchange={(e) => setLanguage(e.currentTarget.value as Locale)}>
-        {#each LANGUAGES as option (option)}
-          <option value={option}>{t(`settings.language.${option}`)}</option>
-        {/each}
-      </select>
-    </label>
-
-    <label class="row">
-      <span>{t("settings.autoFetch")}</span>
-      <select
-        value={prefs.autoFetchMinutes}
-        onchange={(e) => setAutoFetch(Number(e.currentTarget.value) as AutoFetchMinutes)}
-      >
-        {#each AUTO_FETCH_OPTIONS as option (option)}
-          <option value={option}>
-            {option === 0
-              ? t("settings.autoFetch.off")
-              : t("settings.autoFetch.minutes", { n: option })}
-          </option>
-        {/each}
-      </select>
-    </label>
-
-    <label class="row">
-      <span>{t("settings.pullMode")}</span>
-      <select
-        value={prefs.pullMode}
-        onchange={(e) => setPullPref(e.currentTarget.value as PullPref)}
-      >
-        {#each PULL_PREFS as option (option)}
-          <option value={option}>{t(`settings.pullMode.${option}`)}</option>
-        {/each}
-      </select>
-    </label>
-    <p class="hint">{t("settings.pullMode.hint")}</p>
-
-    <div class="actions">
-      <button class="btn primary" onclick={closeSettings}>{t("settings.close")}</button>
-    </div>
+    <nav class="nav" aria-label={t("settings.title")}>
+      <h3 id="settings-title">{t("settings.title")}</h3>
+      {#each SETTINGS_SECTIONS as section (section)}
+        <button
+          class="nav-item"
+          class:active={settingsUi.section === section}
+          aria-current={settingsUi.section === section ? "page" : undefined}
+          onclick={() => (settingsUi.section = section)}
+        >
+          {t(`settings.section.${section}`)}
+        </button>
+      {/each}
+    </nav>
+    <section class="content">
+      <h2>{t(`settings.section.${settingsUi.section}`)}</h2>
+      <div class="scroll">
+        {#if settingsUi.section === "general"}
+          <GeneralSection />
+        {:else if settingsUi.section === "appearance"}
+          <AppearanceSection />
+        {:else if settingsUi.section === "theme"}
+          <ThemeEditor />
+        {:else if settingsUi.section === "git"}
+          <GitSection />
+        {:else}
+          <AboutSection />
+        {/if}
+      </div>
+      <div class="actions">
+        <button class="btn primary" onclick={closeSettings}>{t("settings.close")}</button>
+      </div>
+    </section>
   </div>
 </div>
 
@@ -106,50 +71,75 @@
     display: grid;
     place-items: center;
     background: rgba(5, 3, 15, 0.55);
+    animation: gp-fade-in 0.12s ease-out;
   }
   .dialog {
-    width: min(460px, calc(100vw - 32px));
-    padding: 18px 20px;
+    display: flex;
+    width: min(820px, calc(100vw - 32px));
+    height: min(580px, calc(100vh - 48px));
     border: 1px solid var(--border-strong);
     border-radius: 10px;
     background: var(--surface-2);
     box-shadow: var(--shadow);
+    overflow: hidden;
+    animation: gp-dialog-in 0.12s ease-out;
+  }
+  .nav {
+    flex-shrink: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    width: 180px;
+    padding: 16px 10px;
+    background: var(--surface-1);
+    border-right: 1px solid var(--border);
   }
   h3 {
-    margin: 0 0 14px;
-    font-size: 15px;
+    margin: 0 8px 12px;
+    font-size: calc(15px * var(--ui-scale, 1));
   }
-  .row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    margin-bottom: 12px;
-    font-size: 13px;
-  }
-  select {
-    min-width: 190px;
-    padding: 5px 8px;
-    border: 1px solid var(--border-strong);
-    border-radius: 6px;
-    background: var(--surface-1);
-    color: var(--text);
+  .nav-item {
+    padding: 7px 10px;
+    border: none;
+    border-left: 2px solid transparent;
+    border-radius: 5px;
+    background: transparent;
+    color: var(--text-muted);
     font: inherit;
-    font-size: 13px;
+    font-size: calc(13px * var(--ui-scale, 1));
+    text-align: left;
+    cursor: pointer;
   }
-  select:focus {
-    outline: 2px solid var(--accent);
-    outline-offset: -1px;
+  .nav-item:hover {
+    background: var(--hover);
+    color: var(--text);
   }
-  .hint {
-    margin: -4px 0 12px;
-    font-size: 12px;
-    color: var(--text-faint);
+  .nav-item.active {
+    background: var(--surface-3);
+    border-left-color: var(--accent);
+    color: var(--text);
+  }
+  .content {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    padding: 16px 20px 14px;
+  }
+  h2 {
+    margin: 0 0 8px;
+    font-size: calc(15px * var(--ui-scale, 1));
+  }
+  .scroll {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding-right: 4px;
   }
   .actions {
     display: flex;
     justify-content: flex-end;
-    margin-top: 16px;
+    margin-top: 12px;
   }
   .btn {
     padding: 6px 14px;
@@ -158,7 +148,7 @@
     background: var(--accent);
     color: var(--accent-contrast);
     font: inherit;
-    font-size: 13px;
+    font-size: calc(13px * var(--ui-scale, 1));
     font-weight: 600;
     cursor: pointer;
   }

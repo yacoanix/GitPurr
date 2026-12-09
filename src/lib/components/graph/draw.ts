@@ -2,6 +2,7 @@ import type { CommitRow } from "$lib/api/graph";
 import {
   LANE_WIDTH,
   MAX_GRAPH_COLUMNS,
+  DOT_RADIUS,
   MERGE_RADIUS,
   NODE_RADIUS,
   PALETTE_SIZE,
@@ -51,8 +52,8 @@ export function columnX(column: number): number {
 }
 
 /** Y of the center of row `index` relative to the top of the list. */
-export function rowCenterY(index: number): number {
-  return index * ROW_HEIGHT + ROW_HEIGHT / 2;
+export function rowCenterY(index: number, rowHeight: number = ROW_HEIGHT): number {
+  return index * rowHeight + rowHeight / 2;
 }
 
 /**
@@ -116,6 +117,10 @@ export interface DrawParams {
   dpr: number;
   palette: Palette;
   selectedIndex: number | null;
+  /** Row height in px; defaults to `ROW_HEIGHT`. */
+  rowHeight?: number;
+  /** Draw author initials inside the nodes; plain colored dots otherwise (default true). */
+  avatars?: boolean;
   /** When set, a WIP row is drawn at the top and commit rows shift down by one row. */
   wip?: WipParams | null;
 }
@@ -124,13 +129,15 @@ export interface DrawParams {
 export function drawGraph(ctx: CanvasRenderingContext2D, p: DrawParams): void {
   const { palette, scrollTop } = p;
   const off = p.wip ? 1 : 0;
+  const rh = p.rowHeight ?? ROW_HEIGHT;
+  const avatars = p.avatars ?? true;
   ctx.setTransform(p.dpr, 0, 0, p.dpr, 0, 0);
   ctx.clearRect(0, 0, p.width, p.height);
   if (p.total === 0 && !p.wip) return;
 
   // Visible commit rows (the WIP row occupies display row 0).
-  const first = Math.max(0, Math.floor(scrollTop / ROW_HEIGHT) - off);
-  const last = Math.min(p.total - 1, Math.ceil((scrollTop + p.height) / ROW_HEIGHT) - off);
+  const first = Math.max(0, Math.floor(scrollTop / rh) - off);
+  const last = Math.min(p.total - 1, Math.ceil((scrollTop + p.height) / rh) - off);
 
   ctx.save();
   ctx.beginPath();
@@ -144,8 +151,8 @@ export function drawGraph(ctx: CanvasRenderingContext2D, p: DrawParams): void {
   for (let i = Math.max(0, first - 1); i <= last; i++) {
     const row = p.rowAt(i);
     if (!row) continue;
-    const y0 = rowCenterY(i + off) - scrollTop;
-    const y1 = y0 + ROW_HEIGHT;
+    const y0 = rowCenterY(i + off, rh) - scrollTop;
+    const y1 = y0 + rh;
     for (const line of row.graph.lines) {
       const x0 = columnX(line.from);
       const x1 = columnX(line.to);
@@ -170,9 +177,10 @@ export function drawGraph(ctx: CanvasRenderingContext2D, p: DrawParams): void {
       ctx,
       row,
       columnX(row.graph.column),
-      rowCenterY(i + off) - scrollTop,
+      rowCenterY(i + off, rh) - scrollTop,
       palette,
       i === p.selectedIndex,
+      avatars,
     );
   }
   ctx.restore();
@@ -180,9 +188,10 @@ export function drawGraph(ctx: CanvasRenderingContext2D, p: DrawParams): void {
 
 /** Dashed hollow node at the top, joined by a dashed line to the HEAD commit's lane. */
 function drawWip(ctx: CanvasRenderingContext2D, p: DrawParams, wip: WipParams): void {
+  const rh = p.rowHeight ?? ROW_HEIGHT;
   const head = wip.headIndex === null ? undefined : p.rowAt(wip.headIndex);
   const x = columnX(head?.graph.column ?? 0);
-  const y = rowCenterY(0) - p.scrollTop;
+  const y = rowCenterY(0, rh) - p.scrollTop;
   ctx.save();
   ctx.strokeStyle = p.palette.accent;
   ctx.lineWidth = 2;
@@ -190,7 +199,7 @@ function drawWip(ctx: CanvasRenderingContext2D, p: DrawParams, wip: WipParams): 
   if (wip.headIndex !== null) {
     ctx.beginPath();
     ctx.moveTo(x, y);
-    ctx.lineTo(x, rowCenterY(wip.headIndex + 1) - p.scrollTop);
+    ctx.lineTo(x, rowCenterY(wip.headIndex + 1, rh) - p.scrollTop);
     ctx.stroke();
   }
   ctx.beginPath();
@@ -209,6 +218,7 @@ function drawNode(
   y: number,
   palette: Palette,
   selected: boolean,
+  avatars: boolean,
 ): void {
   const lane = palette.lanes[row.graph.color % palette.lanes.length];
   ctx.lineWidth = 2;
@@ -234,9 +244,20 @@ function drawNode(
     if (selected) drawHalo(ctx, x, y, MERGE_RADIUS + 3, palette.accent);
     return;
   }
+  const color = palette.avatars[avatarIndex(row.authorEmail, palette.avatars.length)];
+  if (!avatars) {
+    ctx.beginPath();
+    ctx.arc(x, y, DOT_RADIUS, 0, Math.PI * 2);
+    ctx.fillStyle = color;
+    ctx.fill();
+    ctx.strokeStyle = lane;
+    ctx.stroke();
+    if (selected) drawHalo(ctx, x, y, DOT_RADIUS + 4, palette.accent);
+    return;
+  }
   ctx.beginPath();
   ctx.arc(x, y, NODE_RADIUS - 1, 0, Math.PI * 2);
-  ctx.fillStyle = palette.avatars[avatarIndex(row.authorEmail, palette.avatars.length)];
+  ctx.fillStyle = color;
   ctx.fill();
   ctx.strokeStyle = lane;
   ctx.stroke();
