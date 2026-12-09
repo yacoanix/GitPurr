@@ -20,7 +20,7 @@
     background: color-mix(in srgb, var(--accent) 22%, var(--surface-2));
     box-shadow: var(--shadow);
     color: var(--text);
-    font-size: 11px;
+    font-size: calc(11px * var(--ui-scale, 1));
     line-height: 18px;
     text-overflow: ellipsis;
     white-space: nowrap;

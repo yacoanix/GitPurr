@@ -58,7 +58,7 @@
     border-radius: 16px;
     background: var(--surface-1);
     color: var(--accent);
-    font-size: 18px;
+    font-size: calc(18px * var(--ui-scale, 1));
     font-weight: 600;
     box-shadow: var(--shadow);
   }

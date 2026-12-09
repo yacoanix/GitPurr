@@ -18,12 +18,17 @@ vi.mock("$lib/api/graph", () => ({
 }));
 
 import * as api from "$lib/api/repo";
+import { prefs } from "./prefs.svelte";
 import * as graphApi from "$lib/api/graph";
 import {
   STORAGE_KEY,
   activate,
   activeTab,
+  closeOthers,
   closeTab,
+  closeToRight,
+  isWelcomeView,
+  moveTab,
   openLaunchPaths,
   openPaths,
   openRepo,
@@ -200,5 +205,48 @@ describe("launch paths", () => {
     });
     await openPaths(["/bad", "/ok"]);
     expect(repos.tabs.map((tab) => tab.id)).toEqual(["/ok"]);
+  });
+});
+
+describe("tab management", () => {
+  async function openThree() {
+    await openRepo("/a");
+    await openRepo("/b");
+    await openRepo("/c");
+  }
+
+  it("moves tabs and persists the order", async () => {
+    await openThree();
+    moveTab("/c", 0);
+    expect(repos.tabs.map((t) => t.id)).toEqual(["/c", "/a", "/b"]);
+    expect(JSON.parse(store.get(STORAGE_KEY) ?? "{}").paths).toEqual(["/c", "/a", "/b"]);
+  });
+
+  it("closes the other tabs or those to the right", async () => {
+    await openThree();
+    closeToRight("/a");
+    expect(repos.tabs.map((t) => t.id)).toEqual(["/a"]);
+    await openThree();
+    closeOthers("/b");
+    expect(repos.tabs.map((t) => t.id)).toEqual(["/b"]);
+    expect(repos.activeId).toBe("/b");
+  });
+
+  it("knows when the welcome view shows", async () => {
+    expect(isWelcomeView()).toBe(true);
+    await openRepo("/a");
+    expect(isWelcomeView()).toBe(false);
+    showWelcome();
+    expect(isWelcomeView()).toBe(true);
+  });
+
+  it("skips restoring tabs when the preference is off", async () => {
+    store.set(STORAGE_KEY, JSON.stringify({ paths: ["/a"], active: "/a" }));
+    prefs.openLastTabs = false;
+    await restoreTabs();
+    expect(repos.tabs).toHaveLength(0);
+    prefs.openLastTabs = true;
+    await restoreTabs();
+    expect(repos.tabs).toHaveLength(1);
   });
 });

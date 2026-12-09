@@ -1,7 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const setTheme = vi.fn();
-vi.mock("$lib/themes/theme.svelte", () => ({ setTheme: (t: string) => setTheme(t) }));
+const applyAppearance = vi.fn();
+vi.mock("$lib/themes/theme.svelte", () => ({
+  setTheme: (t: string) => setTheme(t),
+  applyAppearance: () => applyAppearance(),
+}));
 
 import { i18n } from "$lib/i18n";
 import { parsePrefs, prefs } from "./prefs.svelte";
@@ -9,7 +13,16 @@ import {
   closeSettings,
   openSettings,
   setAutoFetch,
+  setConfirmDestructive,
+  setDateFormat,
+  setDiffFont,
+  setGraphRowHeight,
   setLanguage,
+  setOpenLastTabs,
+  setShowAvatars,
+  setShowSha,
+  setUiFontSize,
+  toggleShortcuts,
   setPullPref,
   setThemeChoice,
   settingsUi,
@@ -71,5 +84,44 @@ describe("settings", () => {
   it("delegates the theme to the theme store", () => {
     setThemeChoice("light");
     expect(setTheme).toHaveBeenCalledWith("light");
+  });
+
+  it("persists the general toggles", () => {
+    setOpenLastTabs(false);
+    setConfirmDestructive(false);
+    expect(stored().openLastTabs).toBe(false);
+    expect(stored().confirmDestructive).toBe(false);
+  });
+
+  it("clamps and applies the UI font size", () => {
+    setUiFontSize(99);
+    expect(prefs.uiFontSize).toBe(16);
+    setUiFontSize(1);
+    expect(stored().uiFontSize).toBe(12);
+    expect(applyAppearance).toHaveBeenCalled();
+  });
+
+  it("persists the graph appearance options", () => {
+    setGraphRowHeight(34);
+    setDateFormat("absolute");
+    setShowAvatars(false);
+    setShowSha(false);
+    setDiffFont("fira");
+    setDiffFont("not-a-font");
+    expect(stored()).toMatchObject({
+      rowHeight: 34,
+      dateFormat: "absolute",
+      showAvatars: false,
+      showSha: false,
+      diffFont: "fira",
+    });
+    setGraphRowHeight(28);
+  });
+
+  it("toggles the shortcuts help", () => {
+    toggleShortcuts();
+    expect(settingsUi.shortcuts).toBe(true);
+    toggleShortcuts();
+    expect(settingsUi.shortcuts).toBe(false);
   });
 });

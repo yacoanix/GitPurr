@@ -68,6 +68,7 @@
 
 <style>
   .backdrop {
+    animation: gp-fade-in 0.12s ease-out;
     position: fixed;
     inset: 0;
     z-index: 200;
@@ -76,6 +77,7 @@
     background: rgba(5, 3, 15, 0.55);
   }
   .dialog {
+    animation: gp-dialog-in 0.12s ease-out;
     width: min(420px, calc(100vw - 32px));
     padding: 18px 20px;
     border: 1px solid var(--border-strong);
@@ -85,11 +87,11 @@
   }
   h3 {
     margin: 0 0 8px;
-    font-size: 15px;
+    font-size: calc(15px * var(--ui-scale, 1));
   }
   p {
     margin: 0 0 16px;
-    font-size: 13px;
+    font-size: calc(13px * var(--ui-scale, 1));
     line-height: 1.5;
     color: var(--text-muted);
     overflow-wrap: anywhere;
@@ -107,7 +109,7 @@
     background: transparent;
     color: var(--text);
     font: inherit;
-    font-size: 13px;
+    font-size: calc(13px * var(--ui-scale, 1));
     cursor: pointer;
   }
   .btn:hover {

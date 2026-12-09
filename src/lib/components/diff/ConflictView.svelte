@@ -123,7 +123,7 @@
     flex-direction: column;
     min-width: 0;
     background: var(--bg);
-    --mono: "JetBrains Mono", "Cascadia Code", Consolas, "Ubuntu Mono", monospace;
+    --mono: var(--diff-font, "JetBrains Mono", "Cascadia Code", Consolas, "Ubuntu Mono", monospace);
   }
   header {
     flex-shrink: 0;
@@ -134,7 +134,7 @@
     padding: 0 10px;
     border-bottom: 1px solid var(--border);
     background: var(--surface-1);
-    font-size: 13px;
+    font-size: calc(13px * var(--ui-scale, 1));
   }
   .icon {
     display: grid;
@@ -164,7 +164,7 @@
     border-radius: 4px;
     background: var(--status-deleted);
     color: var(--bg);
-    font-size: 11px;
+    font-size: calc(11px * var(--ui-scale, 1));
     font-weight: 700;
   }
   .file {
@@ -189,7 +189,7 @@
     background: transparent;
     color: var(--text);
     font: inherit;
-    font-size: 12.5px;
+    font-size: calc(12.5px * var(--ui-scale, 1));
     cursor: pointer;
   }
   .btn:hover:not(:disabled) {
@@ -231,7 +231,7 @@
     padding: 6px 12px;
     border-bottom: 1px solid var(--border);
     background: var(--surface-2);
-    font-size: 11px;
+    font-size: calc(11px * var(--ui-scale, 1));
     font-weight: 600;
     letter-spacing: 0.08em;
     text-transform: uppercase;
@@ -242,7 +242,7 @@
     min-height: 0;
     overflow: auto;
     font-family: var(--mono);
-    font-size: 12px;
+    font-size: calc(12px * var(--ui-scale, 1));
     user-select: text;
   }
   .line {

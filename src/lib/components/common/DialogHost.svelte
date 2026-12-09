@@ -7,6 +7,7 @@
   import ErrorPanel from "./ErrorPanel.svelte";
   import PromptDialog from "./PromptDialog.svelte";
   import Toast from "./Toast.svelte";
+  import ShortcutsDialog from "./ShortcutsDialog.svelte";
   import SettingsDialog from "$lib/components/layout/SettingsDialog.svelte";
   import { settingsUi } from "$lib/stores/settings.svelte";
   import { answerChoice, answerConfirm, answerPrompt, dialogs } from "$lib/stores/dialogs.svelte";
@@ -15,6 +16,10 @@
 
 {#if settingsUi.open}
   <SettingsDialog />
+{/if}
+
+{#if settingsUi.shortcuts}
+  <ShortcutsDialog />
 {/if}
 
 <ContextMenuHost />

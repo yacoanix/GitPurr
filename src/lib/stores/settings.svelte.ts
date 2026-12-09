@@ -1,19 +1,57 @@
 import { setLocale, type Locale } from "$lib/i18n";
-import { prefs, savePrefs, type AutoFetchMinutes, type PullPref } from "$lib/stores/prefs.svelte";
-import { setTheme, type Theme } from "$lib/themes/theme.svelte";
+import { setRowHeight } from "$lib/components/graph/rowheight.svelte";
+import {
+  prefs,
+  savePrefs,
+  type AutoFetchMinutes,
+  type DateFormat,
+  type PullPref,
+  type ThemeChoice,
+} from "$lib/stores/prefs.svelte";
+import { clampUiFontSize, isDiffFont } from "$lib/themes/appearance";
+import { applyAppearance, setTheme } from "$lib/themes/theme.svelte";
+
+export type SettingsSection = "general" | "appearance" | "theme" | "git" | "about";
+export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
+  "general",
+  "appearance",
+  "theme",
+  "git",
+  "about",
+];
 
 interface SettingsUi {
   open: boolean;
+  section: SettingsSection;
+  /** The keyboard shortcuts help is showing. */
+  shortcuts: boolean;
 }
 
-export const settingsUi: SettingsUi = $state({ open: false });
+export const settingsUi: SettingsUi = $state({ open: false, section: "general", shortcuts: false });
 
-export function openSettings(): void {
+export function openSettings(section?: SettingsSection): void {
+  if (section) settingsUi.section = section;
   settingsUi.open = true;
 }
 
 export function closeSettings(): void {
   settingsUi.open = false;
+}
+
+export function toggleSettings(): void {
+  settingsUi.open = !settingsUi.open;
+}
+
+export function openShortcuts(): void {
+  settingsUi.shortcuts = true;
+}
+
+export function closeShortcuts(): void {
+  settingsUi.shortcuts = false;
+}
+
+export function toggleShortcuts(): void {
+  settingsUi.shortcuts = !settingsUi.shortcuts;
 }
 
 export function setAutoFetch(minutes: AutoFetchMinutes): void {
@@ -32,6 +70,49 @@ export function setLanguage(locale: Locale): void {
   setLocale(locale);
 }
 
-export function setThemeChoice(theme: Theme): void {
-  setTheme(theme);
+export function setThemeChoice(choice: ThemeChoice): void {
+  setTheme(choice);
+}
+
+export function setOpenLastTabs(value: boolean): void {
+  prefs.openLastTabs = value;
+  savePrefs();
+}
+
+export function setConfirmDestructive(value: boolean): void {
+  prefs.confirmDestructive = value;
+  savePrefs();
+}
+
+export function setUiFontSize(size: number): void {
+  prefs.uiFontSize = clampUiFontSize(size);
+  savePrefs();
+  applyAppearance();
+}
+
+export function setGraphRowHeight(height: number): void {
+  prefs.rowHeight = setRowHeight(height);
+  savePrefs();
+}
+
+export function setDateFormat(format: DateFormat): void {
+  prefs.dateFormat = format;
+  savePrefs();
+}
+
+export function setShowAvatars(value: boolean): void {
+  prefs.showAvatars = value;
+  savePrefs();
+}
+
+export function setShowSha(value: boolean): void {
+  prefs.showSha = value;
+  savePrefs();
+}
+
+export function setDiffFont(id: string): void {
+  if (!isDiffFont(id)) return;
+  prefs.diffFont = id;
+  savePrefs();
+  applyAppearance();
 }

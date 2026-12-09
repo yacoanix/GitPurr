@@ -1,37 +1,91 @@
-export type Theme = "dark" | "light";
+import { prefs, savePrefs, type ThemeChoice } from "$lib/stores/prefs.svelte";
+import { diffFontStack, clampUiFontSize, UI_FONT_DEFAULT } from "./appearance";
+import { customVars, type CustomTheme } from "./custom";
 
-const STORAGE_KEY = "gitpurr.theme";
+export type Theme = ThemeChoice;
 
-function isTheme(value: unknown): value is Theme {
-  return value === "dark" || value === "light";
-}
-
-let current = $state<Theme>("dark");
+let resolved = $state<"dark" | "light">("dark");
+/** Bumped whenever colors change, so canvas code re-reads the palette. */
+let version = $state(0);
+let customKeys: string[] = [];
+let mediaListener: (() => void) | null = null;
 
 export const theme = {
-  get current(): Theme {
-    return current;
+  /** The chosen theme (dark, light, system or custom). */
+  get current(): ThemeChoice {
+    return prefs.theme;
+  },
+  /** The base actually showing: dark or light. */
+  get resolved(): "dark" | "light" {
+    return resolved;
+  },
+  get version(): number {
+    return version;
   },
 };
 
-function apply(next: Theme): void {
-  current = next;
-  document.documentElement.dataset.theme = next;
+function systemPrefersDark(): boolean {
+  return globalThis.matchMedia?.("(prefers-color-scheme: dark)").matches ?? true;
+}
+
+function clearCustomVars(root: HTMLElement): void {
+  for (const key of customKeys) root.style.removeProperty(key);
+  customKeys = [];
+}
+
+/** Writes the theme to `<html>`: `data-theme`, `data-base` and the custom CSS variables. */
+function apply(): void {
+  const root = document.documentElement;
+  clearCustomVars(root);
+  const choice = prefs.theme;
+  if (choice === "custom") {
+    const custom: CustomTheme = prefs.customTheme;
+    resolved = custom.base;
+    root.dataset.theme = "custom";
+    root.dataset.base = custom.base;
+    for (const [key, value] of Object.entries(customVars(custom))) {
+      root.style.setProperty(key, value);
+      customKeys.push(key);
+    }
+  } else {
+    resolved = choice === "system" ? (systemPrefersDark() ? "dark" : "light") : choice;
+    root.dataset.theme = resolved;
+    delete root.dataset.base;
+  }
+  version++;
+}
+
+/** Applies UI font size and diff font from the preferences. */
+export function applyAppearance(): void {
+  const root = document.documentElement;
+  const size = clampUiFontSize(prefs.uiFontSize ?? UI_FONT_DEFAULT);
+  root.style.setProperty("--ui-font-size", `${size}px`);
+  root.style.setProperty("--ui-scale", String(size / UI_FONT_DEFAULT));
+  root.style.setProperty("--diff-font", diffFontStack(prefs.diffFont));
 }
 
 export function initTheme(): void {
-  const stored = localStorage.getItem(STORAGE_KEY);
-  apply(isTheme(stored) ? stored : "dark");
+  apply();
+  applyAppearance();
+  const media = globalThis.matchMedia?.("(prefers-color-scheme: dark)");
+  if (media && !mediaListener) {
+    mediaListener = () => {
+      if (prefs.theme === "system") apply();
+    };
+    media.addEventListener("change", mediaListener);
+  }
 }
 
 /** Applies and remembers a theme chosen in the settings. */
-export function setTheme(next: Theme): void {
-  apply(next);
-  localStorage.setItem(STORAGE_KEY, next);
+export function setTheme(next: ThemeChoice): void {
+  prefs.theme = next;
+  savePrefs();
+  apply();
 }
 
-export function toggleTheme(): void {
-  const next: Theme = current === "dark" ? "light" : "dark";
-  apply(next);
-  localStorage.setItem(STORAGE_KEY, next);
+/** Applies the (edited) custom theme; persists it when `save` is true. */
+export function updateCustomTheme(next: CustomTheme, save = true): void {
+  prefs.customTheme = next;
+  if (save) savePrefs();
+  if (prefs.theme === "custom") apply();
 }

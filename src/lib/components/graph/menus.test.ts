@@ -21,8 +21,23 @@ describe("commit menu", () => {
       "revert",
       "reset",
       "copy-sha",
+      "copy-short-sha",
       "copy-message",
     ]);
+  });
+
+  it("offers opening the commit on a known host only", () => {
+    expect(find(commit, "open-web")).toBeUndefined();
+    const web = find(commit, "open-web", { ...ctx, webHost: "gitlab" });
+    expect(web?.label).toContain("GitLab");
+    const stash = { ...commit, isStash: true } as MenuTarget;
+    expect(find(stash, "open-web", { ...ctx, webHost: "github" })).toBeUndefined();
+  });
+
+  it("shows shortcut hints on push and pull", () => {
+    const local: MenuTarget = { type: "local", name: "main", isCurrent: true, remoteRef: null };
+    expect(find(local, "push")?.hint).toBe("Ctrl+Shift+P");
+    expect(find(local, "pull")?.hint).toBe("Ctrl+Shift+L");
   });
 
   it("nests the reset modes and marks hard as dangerous", () => {
@@ -40,7 +55,7 @@ describe("commit menu", () => {
 
   it("only copies for stash commits", () => {
     const stash: MenuTarget = { ...commit, isStash: true } as MenuTarget;
-    expect(ids(stash)).toEqual(["copy-sha", "copy-message"]);
+    expect(ids(stash)).toEqual(["copy-sha", "copy-short-sha", "copy-message"]);
     expect(buildMenu(stash, ctx).some((i) => i.separator)).toBe(false);
   });
 });

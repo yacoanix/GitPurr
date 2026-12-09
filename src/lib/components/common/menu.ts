@@ -4,6 +4,8 @@ export interface MenuItem {
   id: string;
   label: string;
   disabled?: boolean;
+  /** Keyboard shortcut shown at the right of the label. */
+  hint?: string;
   /** Rendered in the danger color. */
   danger?: boolean;
   /** Draw a separator line before this item. */

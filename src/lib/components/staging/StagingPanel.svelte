@@ -59,6 +59,10 @@
   }
 
   function askDiscard(files: FileChange[]): void {
+    if (!prefs.confirmDestructive) {
+      void status.discard(files);
+      return;
+    }
     pendingDiscard = files;
   }
 
@@ -281,7 +285,7 @@
   }
   h2 {
     margin: 0 0 10px;
-    font-size: 11px;
+    font-size: calc(11px * var(--ui-scale, 1));
     font-weight: 600;
     letter-spacing: 0.08em;
     text-transform: uppercase;
@@ -299,7 +303,7 @@
   }
   h3 {
     margin: 0;
-    font-size: 12px;
+    font-size: calc(12px * var(--ui-scale, 1));
     font-weight: 600;
     color: var(--text);
   }
@@ -310,7 +314,7 @@
     background: transparent;
     color: var(--accent);
     font: inherit;
-    font-size: 12px;
+    font-size: calc(12px * var(--ui-scale, 1));
     cursor: pointer;
   }
   .all:hover:not(:disabled) {
@@ -322,7 +326,7 @@
   }
   .hint {
     margin: 0;
-    font-size: 12px;
+    font-size: calc(12px * var(--ui-scale, 1));
     color: var(--text-faint);
   }
   .bulk {
@@ -337,7 +341,7 @@
     background: transparent;
     color: var(--accent);
     font: inherit;
-    font-size: 11.5px;
+    font-size: calc(11.5px * var(--ui-scale, 1));
     cursor: pointer;
   }
   .bulk button.danger {
@@ -371,7 +375,7 @@
   }
   .conflicts .note {
     margin: 0 0 4px;
-    font-size: 12px;
+    font-size: calc(12px * var(--ui-scale, 1));
     color: var(--status-modified);
   }
   .conflicts ul {
@@ -385,7 +389,7 @@
     gap: 7px;
     min-height: 24px;
     padding: 2px 6px;
-    font-size: 12.5px;
+    font-size: calc(12.5px * var(--ui-scale, 1));
   }
   .cbadge {
     flex-shrink: 0;
@@ -396,7 +400,7 @@
     border-radius: 4px;
     background: var(--status-deleted);
     color: var(--bg);
-    font-size: 11px;
+    font-size: calc(11px * var(--ui-scale, 1));
     font-weight: 700;
   }
   .conflicts li.open {
@@ -415,7 +419,7 @@
     background: transparent;
     color: var(--accent);
     font: inherit;
-    font-size: 11px;
+    font-size: calc(11px * var(--ui-scale, 1));
     cursor: pointer;
   }
   .cbtn:hover:not(:disabled) {

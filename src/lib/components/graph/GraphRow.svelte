@@ -1,7 +1,8 @@
 <script lang="ts">
   import { i18n, t } from "$lib/i18n";
   import type { CommitRow } from "$lib/api/graph";
-  import { ROW_HEIGHT } from "./constants";
+  import { rowMetrics } from "./rowheight.svelte";
+  import { prefs } from "$lib/stores/prefs.svelte";
   import { formatAbsolute, formatDate } from "./format";
   import { consumeDragClick } from "$lib/stores/dnd.svelte";
   import { showContextMenu } from "$lib/stores/menuactions";
@@ -27,8 +28,8 @@
   class:selected
   class:match
   class:placeholder={!row}
-  style:top="{index * ROW_HEIGHT}px"
-  style:height="{ROW_HEIGHT}px"
+  style:top="{index * rowMetrics.height}px"
+  style:height="{rowMetrics.height}px"
   onclick={() => !consumeDragClick() && onselect(index)}
   oncontextmenu={(e) => {
     if (!row) return;
@@ -51,9 +52,9 @@
     </div>
     <div class="cell author" title="{row.authorName} <{row.authorEmail}>">{row.authorName}</div>
     <div class="cell date" title={formatAbsolute(row.authorTime, i18n.locale)}>
-      {formatDate(row.authorTime, now, i18n.locale, t)}
+      {formatDate(row.authorTime, now, i18n.locale, t, prefs.dateFormat)}
     </div>
-    <div class="cell sha">{row.shortSha}</div>
+    {#if prefs.showSha}<div class="cell sha">{row.shortSha}</div>{/if}
   {:else}
     <div class="cell"></div>
     <div class="cell"></div>
@@ -87,7 +88,7 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    font-size: 13px;
+    font-size: calc(13px * var(--ui-scale, 1));
   }
   .refs {
     padding-right: 4px;
@@ -104,7 +105,7 @@
   }
   .sha {
     font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
-    font-size: 12px;
+    font-size: calc(12px * var(--ui-scale, 1));
     color: var(--text-faint);
   }
   .bar {

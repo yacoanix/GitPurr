@@ -1,6 +1,7 @@
 import type { MenuItem } from "$lib/components/common/menu";
 import type { RefsInfo } from "$lib/api/repo";
 import { t } from "$lib/i18n";
+import { shortcutHint } from "$lib/stores/shortcuts";
 import type { PullPref } from "$lib/stores/prefs.svelte";
 
 export interface HeadBadges {
@@ -39,7 +40,7 @@ export function lastFetchedLabel(at: number | undefined, now: number): string {
 
 export function fetchMenu(remotes: string[], disabled: boolean): MenuItem[] {
   const items: MenuItem[] = [
-    { id: "fetch-all", label: t("toolbar.fetch.all"), disabled },
+    { id: "fetch-all", label: t("toolbar.fetch.all"), hint: shortcutHint("fetch"), disabled },
     { id: "fetch-prune", label: t("toolbar.fetch.prune"), disabled },
   ];
   if (remotes.length > 0) {
@@ -65,7 +66,7 @@ export function pullMenu(pref: PullPref, disabled: boolean): MenuItem[] {
 
 export function pushMenu(hasUpstream: boolean, disabled: boolean): MenuItem[] {
   return [
-    { id: "push", label: t("toolbar.push.normal"), disabled },
+    { id: "push", label: t("toolbar.push.normal"), hint: shortcutHint("push"), disabled },
     {
       id: "push-upstream",
       label: t("toolbar.push.upstream"),
@@ -83,7 +84,7 @@ export function pushMenu(hasUpstream: boolean, disabled: boolean): MenuItem[] {
 
 export function stashMenu(disabled: boolean): MenuItem[] {
   return [
-    { id: "stash", label: t("toolbar.stash.normal"), disabled },
+    { id: "stash", label: t("toolbar.stash.normal"), hint: shortcutHint("stash"), disabled },
     { id: "stash-untracked", label: t("toolbar.stash.untracked"), disabled },
     { id: "stash-keep-index", label: t("toolbar.stash.keepIndex"), disabled },
   ];

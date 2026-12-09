@@ -88,7 +88,7 @@
     background: transparent;
     color: var(--text);
     font: inherit;
-    font-size: 13px;
+    font-size: calc(13px * var(--ui-scale, 1));
     cursor: pointer;
   }
   button:hover:not(:disabled) {
@@ -127,7 +127,7 @@
     padding: 0 5px;
     border-radius: 8px;
     background: var(--surface-3);
-    font-size: 10px;
+    font-size: calc(10px * var(--ui-scale, 1));
     font-weight: 600;
     line-height: 16px;
   }

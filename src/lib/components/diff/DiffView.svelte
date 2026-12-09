@@ -164,6 +164,10 @@
   }
 
   function discard(hunk: number, lines?: number[]): void {
+    if (!prefs.confirmDestructive) {
+      void patch(hunk, "discard", lines);
+      return;
+    }
     pendingDiscard = { hunk, lines };
   }
 
@@ -405,7 +409,7 @@
     flex-direction: column;
     min-width: 0;
     background: var(--bg);
-    --mono: "JetBrains Mono", "Cascadia Code", Consolas, "Ubuntu Mono", monospace;
+    --mono: var(--diff-font, "JetBrains Mono", "Cascadia Code", Consolas, "Ubuntu Mono", monospace);
   }
   header {
     flex-shrink: 0;
@@ -416,7 +420,7 @@
     padding: 0 10px;
     border-bottom: 1px solid var(--border);
     background: var(--surface-1);
-    font-size: 13px;
+    font-size: calc(13px * var(--ui-scale, 1));
   }
   .icon {
     display: grid;
@@ -458,7 +462,7 @@
     display: inline-flex;
     gap: 6px;
     font-family: var(--mono);
-    font-size: 12px;
+    font-size: calc(12px * var(--ui-scale, 1));
   }
   .plus {
     color: var(--diff-add-fg);
@@ -470,7 +474,7 @@
     flex: 1;
   }
   .pos {
-    font-size: 12px;
+    font-size: calc(12px * var(--ui-scale, 1));
     color: var(--text-faint);
   }
   .modes {
@@ -485,7 +489,7 @@
     background: transparent;
     color: var(--text-muted);
     font: inherit;
-    font-size: 12px;
+    font-size: calc(12px * var(--ui-scale, 1));
     cursor: pointer;
   }
   .modes button:hover {
@@ -500,7 +504,7 @@
     display: grid;
     place-items: center;
     color: var(--text-muted);
-    font-size: 13px;
+    font-size: calc(13px * var(--ui-scale, 1));
   }
   .state.error {
     color: var(--diff-del-fg);
@@ -510,7 +514,7 @@
     min-height: 0;
     overflow: auto;
     font-family: var(--mono);
-    font-size: 12.5px;
+    font-size: calc(12.5px * var(--ui-scale, 1));
   }
   .inner {
     width: max-content;
@@ -599,7 +603,7 @@
     color: var(--accent);
     font: inherit;
     font-family: Inter, system-ui, sans-serif;
-    font-size: 11px;
+    font-size: calc(11px * var(--ui-scale, 1));
     line-height: 16px;
     cursor: pointer;
   }
@@ -625,12 +629,12 @@
     border-radius: 8px;
     background: var(--surface-2);
     box-shadow: var(--shadow);
-    font-size: 12px;
+    font-size: calc(12px * var(--ui-scale, 1));
   }
   .floating button {
     padding: 3px 10px;
     line-height: 1.2;
-    font-size: 12px;
+    font-size: calc(12px * var(--ui-scale, 1));
   }
   .floating button.ghost {
     color: var(--text-muted);
@@ -667,7 +671,7 @@
     border-top: 1px solid var(--border);
     background: var(--surface-2);
     color: var(--text-muted);
-    font-size: 12px;
+    font-size: calc(12px * var(--ui-scale, 1));
   }
   .viewport :global(.hljs-keyword),
   .viewport :global(.hljs-selector-tag),

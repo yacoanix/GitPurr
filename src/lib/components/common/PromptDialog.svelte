@@ -126,6 +126,7 @@
 
 <style>
   .backdrop {
+    animation: gp-fade-in 0.12s ease-out;
     position: fixed;
     inset: 0;
     z-index: 200;
@@ -134,6 +135,7 @@
     background: rgba(5, 3, 15, 0.55);
   }
   .dialog {
+    animation: gp-dialog-in 0.12s ease-out;
     width: min(440px, calc(100vw - 32px));
     padding: 18px 20px;
     border: 1px solid var(--border-strong);
@@ -143,17 +145,17 @@
   }
   h3 {
     margin: 0 0 8px;
-    font-size: 15px;
+    font-size: calc(15px * var(--ui-scale, 1));
   }
   .hint {
     margin: 0 0 10px;
-    font-size: 12.5px;
+    font-size: calc(12.5px * var(--ui-scale, 1));
     color: var(--text-muted);
   }
   .field {
     display: block;
     margin-bottom: 4px;
-    font-size: 12px;
+    font-size: calc(12px * var(--ui-scale, 1));
     color: var(--text-muted);
   }
   .field span {
@@ -170,7 +172,7 @@
     background: var(--bg);
     color: var(--text);
     font: inherit;
-    font-size: 13px;
+    font-size: calc(13px * var(--ui-scale, 1));
   }
   textarea {
     resize: vertical;
@@ -187,7 +189,7 @@
   .status {
     min-height: 18px;
     margin: 2px 0 8px;
-    font-size: 12px;
+    font-size: calc(12px * var(--ui-scale, 1));
     color: var(--text-faint);
   }
   .status.error {
@@ -206,7 +208,7 @@
     background: transparent;
     color: var(--text);
     font: inherit;
-    font-size: 13px;
+    font-size: calc(13px * var(--ui-scale, 1));
     cursor: pointer;
   }
   .btn:hover:not(:disabled) {
