@@ -8,11 +8,15 @@ import {
   type OpResult,
   type ResetMode,
 } from "$lib/api/ops";
+import * as remoteApi from "$lib/api/remote";
+import type { NetworkOp } from "$lib/api/remote";
 import { errorMessage } from "$lib/api/repo";
+import * as stashApi from "$lib/api/stash";
 import type { RepoChangedEvent } from "$lib/api/status";
 import { t, type MessageKey } from "$lib/i18n";
 import { askConfirm } from "$lib/stores/dialogs.svelte";
 import { loadGraphFor } from "$lib/stores/graph.svelte";
+import { beginProgress, endProgress } from "$lib/stores/progress.svelte";
 import { getRepoStatus } from "$lib/stores/status.svelte";
 
 /** Wait after the last watcher event before re-reading the operation state. */
@@ -31,10 +35,23 @@ export interface OpErrorInfo extends OpError {
 interface GlobalState {
   /** Short success / info message (toast). */
   notice: string | null;
+  /** Non-blocking warning (toast), e.g. repeated auto-fetch failures. */
+  warning: string | null;
   error: OpErrorInfo | null;
 }
 
-export const opsUi: GlobalState = $state({ notice: null, error: null });
+export const opsUi: GlobalState = $state({ notice: null, warning: null, error: null });
+
+export function warn(message: string): void {
+  opsUi.warning = message;
+}
+
+export function dismissWarning(): void {
+  opsUi.warning = null;
+}
+
+/** What the busy spinner of the toolbar belongs to. */
+export type Activity = NetworkOp | "stash" | "pop";
 
 export function notify(message: string): void {
   opsUi.notice = message;
@@ -63,6 +80,8 @@ export interface RunOptions {
   success?: string;
   /** Error kinds the caller handles itself (no error panel). */
   silentKinds?: string[];
+  /** Toolbar button that shows a spinner; network ones also drive the progress bar. */
+  activity?: Activity;
 }
 
 export interface RunOutcome {
@@ -72,6 +91,10 @@ export interface RunOutcome {
 }
 
 const NOT_RUN: RunOutcome = { ok: false, conflicts: false, error: null };
+
+function isNetworkActivity(activity: Activity | undefined): boolean {
+  return activity === "fetch" || activity === "pull" || activity === "push";
+}
 
 function isOpResult(value: unknown): value is OpResult {
   return !!value && typeof value === "object" && "status" in value;
@@ -91,6 +114,8 @@ export class RepoOps {
   readonly path: string;
   /** An operation is running. */
   busy = $state(false);
+  /** Toolbar button the running operation belongs to. */
+  activity = $state<Activity | null>(null);
   state = $state.raw<OperationState>(IDLE_STATE);
 
   /** File shown in the conflict view. */
@@ -151,6 +176,9 @@ export class RepoOps {
   async run(op: () => Promise<unknown>, options: RunOptions): Promise<RunOutcome> {
     if (this.busy) return NOT_RUN;
     this.busy = true;
+    this.activity = options.activity ?? null;
+    const network = isNetworkActivity(options.activity);
+    if (network) beginProgress(this.path, options.activity as NetworkOp);
     opsUi.error = null;
     try {
       const result = await op();
@@ -165,8 +193,10 @@ export class RepoOps {
       }
       return { ok: false, conflicts: false, error };
     } finally {
+      if (network) endProgress(this.path);
       await this.refreshAll();
       this.busy = false;
+      this.activity = null;
     }
   }
 
@@ -311,6 +341,79 @@ export class RepoOps {
     );
   }
 
+  // -- stash ---------------------------------------------------------------
+
+  stashSave(
+    message: string | null,
+    includeUntracked: boolean,
+    keepIndex: boolean,
+  ): Promise<RunOutcome> {
+    return this.run(() => stashApi.stashSave(this.path, message, includeUntracked, keepIndex), {
+      label: this.label("ops.label.stash"),
+      success: t("ops.done.stash"),
+      activity: "stash",
+    });
+  }
+
+  stashApply(index: number): Promise<RunOutcome> {
+    return this.run(() => stashApi.stashApply(this.path, index), {
+      label: this.label("ops.label.stashApply"),
+      success: t("ops.done.stashApply"),
+    });
+  }
+
+  stashPop(index: number): Promise<RunOutcome> {
+    return this.run(() => stashApi.stashPop(this.path, index), {
+      label: this.label("ops.label.stashPop"),
+      success: t("ops.done.stashPop"),
+      activity: "pop",
+    });
+  }
+
+  stashDrop(index: number): Promise<RunOutcome> {
+    return this.run(() => stashApi.stashDrop(this.path, index), {
+      label: this.label("ops.label.stashDrop"),
+      success: t("ops.done.stashDrop"),
+    });
+  }
+
+  stashBranch(index: number, branchName: string): Promise<RunOutcome> {
+    return this.run(() => stashApi.stashBranch(this.path, index, branchName), {
+      label: this.label("ops.label.stashBranch"),
+      success: t("ops.done.createBranch", { name: branchName }),
+    });
+  }
+
+  // -- remotes -------------------------------------------------------------
+
+  addRemote(name: string, url: string): Promise<RunOutcome> {
+    return this.run(() => remoteApi.addRemote(this.path, name, url), {
+      label: this.label("ops.label.remote"),
+      success: t("ops.done.remoteAdded", { name }),
+    });
+  }
+
+  removeRemote(name: string): Promise<RunOutcome> {
+    return this.run(() => remoteApi.removeRemote(this.path, name), {
+      label: this.label("ops.label.remote"),
+      success: t("ops.done.remoteRemoved", { name }),
+    });
+  }
+
+  renameRemote(old: string, newName: string): Promise<RunOutcome> {
+    return this.run(() => remoteApi.renameRemote(this.path, old, newName), {
+      label: this.label("ops.label.remote"),
+      success: t("ops.done.remoteRenamed", { old, name: newName }),
+    });
+  }
+
+  setRemoteUrl(name: string, url: string): Promise<RunOutcome> {
+    return this.run(() => remoteApi.setRemoteUrl(this.path, name, url), {
+      label: this.label("ops.label.remote"),
+      success: t("ops.done.remoteUrl", { name }),
+    });
+  }
+
   // -- operation in progress ----------------------------------------------
 
   continueOperation(): Promise<RunOutcome> {
@@ -434,5 +537,6 @@ export function resetOps(): void {
   for (const ops of opsByRepo.values()) ops.dispose();
   opsByRepo.clear();
   opsUi.notice = null;
+  opsUi.warning = null;
   opsUi.error = null;
 }

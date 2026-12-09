@@ -1,3 +1,4 @@
+import type { ChoiceConfig } from "$lib/components/common/choice";
 import type { PromptConfig, PromptResult } from "$lib/components/common/prompt";
 
 export interface ConfirmConfig {
@@ -17,13 +18,19 @@ interface ConfirmRequest {
   resolve: (ok: boolean) => void;
 }
 
+interface ChoiceRequest {
+  config: ChoiceConfig;
+  resolve: (id: string | null) => void;
+}
+
 interface DialogState {
   prompt: PromptRequest | null;
   confirm: ConfirmRequest | null;
+  choice: ChoiceRequest | null;
 }
 
 /** Dialogs requested by stores and actions; rendered by `DialogHost.svelte`. */
-export const dialogs: DialogState = $state({ prompt: null, confirm: null });
+export const dialogs: DialogState = $state({ prompt: null, confirm: null, choice: null });
 
 /** Shows an input dialog; resolves with the entered values or `null` when cancelled. */
 export function askPrompt(config: PromptConfig): Promise<PromptResult | null> {
@@ -51,4 +58,18 @@ export function answerConfirm(ok: boolean): void {
   const request = dialogs.confirm;
   dialogs.confirm = null;
   request?.resolve(ok);
+}
+
+/** Shows a dialog with several actions; resolves with the chosen id or `null` when cancelled. */
+export function askChoice(config: ChoiceConfig): Promise<string | null> {
+  dialogs.choice?.resolve(null);
+  return new Promise((resolve) => {
+    dialogs.choice = { config, resolve };
+  });
+}
+
+export function answerChoice(id: string | null): void {
+  const request = dialogs.choice;
+  dialogs.choice = null;
+  request?.resolve(id);
 }

@@ -6,7 +6,7 @@
   import { dropKey } from "$lib/components/graph/dnd";
   import type { MenuTarget } from "$lib/components/graph/menus";
   import { beginDrag, consumeDragClick, drag } from "$lib/stores/dnd.svelte";
-  import { showContextMenu, showDropMenu } from "$lib/stores/menuactions";
+  import { promptAddRemote, showContextMenu, showDropMenu } from "$lib/stores/menuactions";
   import { getRepoOps } from "$lib/stores/ops.svelte";
   import SidebarSection from "./SidebarSection.svelte";
 
@@ -16,7 +16,7 @@
   let selected = $state<string | null>(null);
 
   const remoteGroups = $derived.by(() => {
-    const groups: [string, RemoteBranch[]][] = [];
+    const groups: [string, RemoteBranch[]][] = (tab?.remotes ?? []).map((r) => [r.name, []]);
     for (const branch of refs?.remotes ?? []) {
       let group = groups.find(([remote]) => remote === branch.remote);
       if (!group) {
@@ -104,9 +104,22 @@
       {/each}
     </SidebarSection>
 
-    <SidebarSection title={t("sidebar.remote")} count={refs?.remotes.length ?? 0}>
+    <SidebarSection
+      title={t("sidebar.remote")}
+      count={remoteGroups.length}
+      addLabel={t("sidebar.addRemote")}
+      onadd={() => void promptAddRemote(tab.id)}
+    >
       {#each remoteGroups as [remote, branches] (remote)}
-        <div class="group">{remote}</div>
+        {@const url = tab.remotes.find((r) => r.name === remote)?.fetchUrl ?? ""}
+        <!-- svelte-ignore a11y_no_static_element_interactions -->
+        <div
+          class="group"
+          title={url}
+          oncontextmenu={(e) => menu(e, { type: "remoteRepo", name: remote, url })}
+        >
+          {remote}
+        </div>
         {#each branches as branch (branch.fullName)}
           {@const key = `remote:${branch.fullName}`}
           <button
@@ -157,6 +170,8 @@
           class:selected={selected === key}
           title={stash.message}
           onclick={() => select(key, stash.sha)}
+          oncontextmenu={(e) =>
+            menu(e, { type: "stash", index: stash.index, message: stash.message })}
         >
           <span class="name">{stash.message}</span>
         </button>

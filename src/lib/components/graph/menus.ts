@@ -12,7 +12,10 @@ export type MenuTarget =
       remoteRef: string | null;
     }
   | { type: "remote"; fullName: string; remote: string; name: string }
-  | { type: "tag"; name: string };
+  | { type: "tag"; name: string }
+  | { type: "stash"; index: number; message: string }
+  /** A configured remote (sidebar header of a remote). */
+  | { type: "remoteRepo"; name: string; url: string };
 
 export interface MenuContext {
   /** Checked-out branch, `null` when HEAD is detached. */
@@ -72,6 +75,15 @@ function localMenu(target: Extract<MenuTarget, { type: "local" }>, ctx: MenuCont
   const items: MenuItem[] = [
     { id: "checkout", label: t("menu.checkout"), disabled: off || target.isCurrent },
     ...integrate(target.name, ctx, target.isCurrent),
+    {
+      id: "push",
+      label: t("menu.pushBranch", { name: target.name }),
+      disabled: off,
+      separator: true,
+    },
+    ...(target.isCurrent
+      ? [{ id: "pull", label: t("menu.pullBranch", { name: target.name }), disabled: off }]
+      : []),
     { id: "create-branch", label: t("menu.createBranchFrom"), disabled: off, separator: true },
     { id: "rename", label: t("menu.rename"), disabled: off },
     { id: "set-upstream", label: t("menu.setUpstream"), disabled: off },
@@ -100,6 +112,16 @@ function remoteMenu(target: Extract<MenuTarget, { type: "remote" }>, ctx: MenuCo
   return [
     { id: "checkout", label: t("menu.checkoutTracking"), disabled: off },
     ...integrate(target.fullName, ctx, false),
+    {
+      id: "pull-merge",
+      label: t("menu.pullInto", { name: target.fullName, current: ctx.current ?? "HEAD" }),
+      disabled: off || ctx.current === null,
+    },
+    {
+      id: "fetch-remote",
+      label: t("menu.fetchRemote", { name: target.remote }),
+      disabled: off,
+    },
     { id: "create-branch", label: t("menu.createBranchFrom"), disabled: off, separator: true },
     {
       id: "delete-remote",
@@ -119,7 +141,29 @@ function tagMenu(ctx: MenuContext): MenuItem[] {
   ];
 }
 
-/** Builds the context menu entries for a right-clicked commit, branch or tag. */
+function stashMenu(ctx: MenuContext): MenuItem[] {
+  const off = ctx.locked;
+  return [
+    { id: "apply", label: t("menu.stashApply"), disabled: off },
+    { id: "pop", label: t("menu.stashPop"), disabled: off },
+    { id: "create-branch", label: t("menu.stashBranch"), disabled: off },
+    { id: "drop", label: t("menu.stashDrop"), disabled: off, danger: true, separator: true },
+    { id: "copy-message", label: t("menu.copyMessage"), separator: true },
+  ];
+}
+
+function remoteRepoMenu(ctx: MenuContext): MenuItem[] {
+  const off = ctx.locked;
+  return [
+    { id: "fetch", label: t("menu.fetchThisRemote"), disabled: off },
+    { id: "edit-url", label: t("menu.remoteEditUrl"), disabled: off, separator: true },
+    { id: "rename", label: t("menu.remoteRename"), disabled: off },
+    { id: "remove", label: t("menu.remoteRemove"), disabled: off, danger: true },
+    { id: "copy-url", label: t("menu.copyUrl"), separator: true },
+  ];
+}
+
+/** Builds the context menu entries for a right-clicked commit, branch, tag, stash or remote. */
 export function buildMenu(target: MenuTarget, ctx: MenuContext): MenuItem[] {
   switch (target.type) {
     case "commit":
@@ -130,5 +174,9 @@ export function buildMenu(target: MenuTarget, ctx: MenuContext): MenuItem[] {
       return remoteMenu(target, ctx);
     case "tag":
       return tagMenu(ctx);
+    case "stash":
+      return stashMenu(ctx);
+    case "remoteRepo":
+      return remoteRepoMenu(ctx);
   }
 }

@@ -76,6 +76,14 @@ describe("local branch menu", () => {
     expect(item?.danger).toBe(true);
   });
 
+  it("offers push for every branch and pull only for the current one", () => {
+    expect(find(other, "push")?.label).toBe("Push feature");
+    expect(find(other, "pull")).toBeUndefined();
+    expect(find(current, "pull")?.label).toBe("Pull main");
+    expect(find(current, "push")?.disabled).toBe(false);
+    expect(find(current, "push", { current: "main", locked: true })?.disabled).toBe(true);
+  });
+
   it("marks local delete as dangerous", () => {
     expect(find(other, "delete")?.danger).toBe(true);
   });
@@ -94,10 +102,14 @@ describe("remote branch and tag menus", () => {
       "checkout",
       "merge",
       "rebase",
+      "pull-merge",
+      "fetch-remote",
       "create-branch",
       "delete-remote",
       "copy-name",
     ]);
+    expect(find(remote, "pull-merge")?.label).toBe("Pull origin/dev into main (merge)");
+    expect(find(remote, "fetch-remote")?.label).toBe("Fetch origin");
     expect(find(remote, "merge")?.label).toBe("Merge origin/dev into main");
   });
 
@@ -110,5 +122,26 @@ describe("remote branch and tag menus", () => {
   it("uses Spanish labels when the locale changes", () => {
     setLocale("es");
     expect(find({ type: "tag", name: "v1" }, "delete-tag")?.label).toBe("Eliminar etiqueta");
+  });
+});
+
+describe("stash and remote repository menus", () => {
+  const stash: MenuTarget = { type: "stash", index: 1, message: "WIP on main" };
+
+  it("offers apply, pop, branch, drop and copy for a stash", () => {
+    expect(ids(stash)).toEqual(["apply", "pop", "create-branch", "drop", "copy-message"]);
+    expect(find(stash, "drop")?.danger).toBe(true);
+  });
+
+  it("disables stash actions that touch the worktree while locked", () => {
+    const locked = { current: "main", locked: true };
+    expect(find(stash, "apply", locked)?.disabled).toBe(true);
+    expect(find(stash, "copy-message", locked)?.disabled).toBeUndefined();
+  });
+
+  it("builds the remote menu", () => {
+    const remote: MenuTarget = { type: "remoteRepo", name: "origin", url: "https://x/y.git" };
+    expect(ids(remote)).toEqual(["fetch", "edit-url", "rename", "remove", "copy-url"]);
+    expect(find(remote, "remove")?.danger).toBe(true);
   });
 });

@@ -6,6 +6,7 @@ import {
   type RepoInfo,
 } from "$lib/api/repo";
 import { unloadGraph } from "$lib/api/graph";
+import { listRemotes, type RemoteInfo } from "$lib/api/remote";
 import { unwatchRepo, watchRepo } from "$lib/api/status";
 import { t } from "$lib/i18n";
 
@@ -14,6 +15,8 @@ export interface RepoTab {
   id: string;
   info: RepoInfo;
   refs: RefsInfo | null;
+  /** Configured remotes (also those without any branch yet). */
+  remotes: RemoteInfo[];
 }
 
 interface ReposState {
@@ -75,7 +78,7 @@ async function open(path: string): Promise<RepoTab> {
     activate(existing.id);
     return existing;
   }
-  repos.tabs.push({ id: info.path, info, refs: null });
+  repos.tabs.push({ id: info.path, info, refs: null, remotes: [] });
   const tab = repos.tabs[repos.tabs.length - 1];
   activate(tab.id);
   void loadRefs(tab.id, false);
@@ -97,8 +100,17 @@ export async function openRepo(path: string): Promise<RepoTab | null> {
 async function loadRefs(id: string, report: boolean): Promise<void> {
   try {
     const refs = await listRefs(id);
+    let remotes: RemoteInfo[] | null = null;
+    try {
+      remotes = await listRemotes(id);
+    } catch {
+      // The remote list is optional; branches still load.
+    }
     const tab = repos.tabs.find((tb) => tb.id === id);
-    if (tab) tab.refs = refs;
+    if (tab) {
+      tab.refs = refs;
+      if (remotes) tab.remotes = remotes;
+    }
   } catch (e) {
     if (report) repos.error = t("error.refs", { message: errorMessage(e) });
   }

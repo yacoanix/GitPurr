@@ -1,17 +1,10 @@
 //! Commands for branch, tag, commit, merge/rebase operations and conflict handling.
 
-use crate::error::{AppError, AppResult};
+use super::blocking;
+use crate::error::AppResult;
 use crate::git::ops::{
     self, ConflictVersions, FastForward, NameCheck, OpResult, OperationState, ResetMode, Side,
 };
-
-async fn blocking<T: Send + 'static>(
-    f: impl FnOnce() -> AppResult<T> + Send + 'static,
-) -> AppResult<T> {
-    tauri::async_runtime::spawn_blocking(f)
-        .await
-        .map_err(|e| AppError::Other(e.to_string()))?
-}
 
 #[tauri::command]
 pub async fn checkout_branch(path: String, name: String) -> AppResult<()> {

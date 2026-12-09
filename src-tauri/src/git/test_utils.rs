@@ -85,3 +85,38 @@ impl Fixture {
         self.repo.stash_save(&Self::sig(), message, None).unwrap()
     }
 }
+
+/// Creates an empty bare repository (`main` as HEAD) to act as a `file://` remote.
+pub fn bare_remote() -> TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().to_str().unwrap();
+    crate::git::cli::run_git(path, &["init", "--bare", "-b", "main"], None).unwrap();
+    dir
+}
+
+impl Fixture {
+    /// Registers `remote` (a bare repository) as `origin`.
+    pub fn add_origin(&self, remote: &TempDir) {
+        crate::git::cli::run_git(
+            self.path_str(),
+            &["remote", "add", "origin", remote.path().to_str().unwrap()],
+            None,
+        )
+        .unwrap();
+    }
+
+    /// Clones `remote` into a fresh temporary directory with a test identity.
+    pub fn clone_of(remote: &TempDir) -> Fixture {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().to_str().unwrap();
+        crate::git::cli::run_git(path, &["clone", remote.path().to_str().unwrap(), "."], None)
+            .unwrap();
+        let repo = Repository::open(dir.path()).unwrap();
+        let mut config = repo.config().unwrap();
+        config.set_str("user.name", "Tester").unwrap();
+        config.set_str("user.email", "tester@example.com").unwrap();
+        config.set_bool("commit.gpgsign", false).unwrap();
+        config.set_str("core.autocrlf", "false").unwrap();
+        Fixture { dir, repo }
+    }
+}

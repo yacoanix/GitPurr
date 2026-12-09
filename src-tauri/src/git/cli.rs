@@ -1,10 +1,12 @@
 //! Runs the system git CLI. All writes go through here so hooks, signing,
 //! credential helpers and user configuration are respected.
 
-use std::io::Write;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::OnceLock;
+use std::sync::mpsc::{self, RecvTimeoutError};
+use std::time::{Duration, Instant};
 
 use crate::error::{AppError, AppResult};
 
@@ -103,6 +105,117 @@ pub fn run_git_env(
     }
 }
 
+/// Splits a stream into lines on `\n` and `\r` (git redraws progress with `\r`).
+/// Stops early when `f` returns `false`.
+fn read_lines(mut reader: impl Read, mut f: impl FnMut(String) -> bool) {
+    let mut buf = [0u8; 4096];
+    let mut line: Vec<u8> = Vec::new();
+    loop {
+        let n = match reader.read(&mut buf) {
+            Ok(0) | Err(_) => break,
+            Ok(n) => n,
+        };
+        for &byte in &buf[..n] {
+            if byte == b'\n' || byte == b'\r' {
+                if !line.is_empty() {
+                    let text = String::from_utf8_lossy(&line).into_owned();
+                    line.clear();
+                    if !f(text) {
+                        return;
+                    }
+                }
+            } else {
+                line.push(byte);
+            }
+        }
+    }
+    if !line.is_empty() {
+        f(String::from_utf8_lossy(&line).into_owned());
+    }
+}
+
+/// Runs a long, possibly networked git command. Every stderr line is handed to `on_line`,
+/// which returns `true` when it consumed the line (progress) so it is left out of the
+/// error message. After `timeout` the process is killed and `AppError::Timeout` returned.
+/// stdin is closed: the command can never wait for input.
+pub fn run_git_streaming(
+    repo: &str,
+    args: &[&str],
+    env: &[(&str, &str)],
+    timeout: Option<Duration>,
+    on_line: &mut dyn FnMut(&str) -> bool,
+) -> AppResult<String> {
+    let mut cmd = command(repo)?;
+    cmd.envs(env.iter().copied());
+    cmd.args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut child = cmd.spawn()?;
+    let stdout = child.stdout.take();
+    let stderr = child.stderr.take();
+    let out_thread = std::thread::spawn(move || {
+        let mut bytes = Vec::new();
+        if let Some(mut out) = stdout {
+            let _ = out.read_to_end(&mut bytes);
+        }
+        bytes
+    });
+    let (tx, rx) = mpsc::channel::<String>();
+    if let Some(err) = stderr {
+        std::thread::spawn(move || read_lines(err, |line| tx.send(line).is_ok()));
+    } else {
+        drop(tx);
+    }
+
+    let deadline = timeout.map(|d| Instant::now() + d);
+    let expired = || deadline.is_some_and(|d| Instant::now() >= d);
+    let mut kept: Vec<String> = Vec::new();
+    let mut timed_out = false;
+    loop {
+        match rx.recv_timeout(Duration::from_millis(50)) {
+            Ok(line) => {
+                if !on_line(&line) {
+                    kept.push(line);
+                }
+            }
+            Err(RecvTimeoutError::Timeout) => {}
+            Err(RecvTimeoutError::Disconnected) => break,
+        }
+        if expired() {
+            timed_out = true;
+            break;
+        }
+    }
+    let mut status = None;
+    while !timed_out {
+        match child.try_wait()? {
+            Some(s) => {
+                status = Some(s);
+                break;
+            }
+            None if expired() => timed_out = true,
+            None => std::thread::sleep(Duration::from_millis(20)),
+        }
+    }
+    if timed_out {
+        let _ = child.kill();
+        let _ = child.wait();
+        // Grandchildren may still hold the pipes: do not wait for the reader threads.
+        return Err(AppError::Timeout(format!(
+            "git {} timed out after {}s",
+            args.first().copied().unwrap_or(""),
+            timeout.map_or(0, |d| d.as_secs())
+        )));
+    }
+    let stdout = String::from_utf8_lossy(&out_thread.join().unwrap_or_default()).into_owned();
+    if status.is_some_and(|s| s.success()) {
+        Ok(stdout)
+    } else {
+        Err(AppError::Git(failure_message(&stdout, &kept.join("\n"))))
+    }
+}
+
 /// Runs git with the given paths appended after `--`.
 pub fn run_git_paths(repo: &str, args: &[&str], paths: &[String]) -> AppResult<String> {
     let mut all: Vec<&str> = args.to_vec();
@@ -148,6 +261,56 @@ mod tests {
         let fx = Fixture::new();
         let out = run_git(fx.path_str(), &["hash-object", "--stdin"], Some(b"hello\n")).unwrap();
         assert_eq!(out.trim(), "ce013625030ba8dba906f756967f9e9ca394464a");
+    }
+
+    #[test]
+    fn streaming_runs_and_splits_lines_on_cr_and_lf() {
+        let fx = Fixture::new();
+        let out = run_git_streaming(
+            fx.path_str(),
+            &["--version"],
+            &[],
+            Some(Duration::from_secs(30)),
+            &mut |_| true,
+        )
+        .unwrap();
+        assert!(out.starts_with("git version"));
+        let mut lines = Vec::new();
+        read_lines(&b"a\rb\r\nc\n\nd"[..], |l| {
+            lines.push(l);
+            true
+        });
+        assert_eq!(lines, ["a", "b", "c", "d"]);
+    }
+
+    #[test]
+    fn streaming_failure_keeps_unconsumed_stderr() {
+        let fx = Fixture::new();
+        let err = run_git_streaming(
+            fx.path_str(),
+            &["rev-parse", "--verify", "nope"],
+            &[],
+            None,
+            &mut |_| false,
+        )
+        .unwrap_err();
+        assert!(matches!(err, AppError::Git(m) if !m.is_empty()));
+    }
+
+    #[test]
+    fn streaming_kills_a_command_that_exceeds_the_timeout() {
+        let fx = Fixture::new();
+        let started = Instant::now();
+        let err = run_git_streaming(
+            fx.path_str(),
+            &["-c", "alias.nap=!sleep 20", "nap"],
+            &[],
+            Some(Duration::from_millis(400)),
+            &mut |_| false,
+        )
+        .unwrap_err();
+        assert!(matches!(err, AppError::Timeout(_)), "{err:?}");
+        assert!(started.elapsed() < Duration::from_secs(10));
     }
 
     #[test]

@@ -4,6 +4,7 @@
   import { onMount } from "svelte";
   import { initTheme } from "$lib/themes/theme.svelte";
   import { i18n, setLocale } from "$lib/i18n";
+  import { prefs } from "$lib/stores/prefs.svelte";
   import Toolbar from "$lib/components/layout/Toolbar.svelte";
   import Sidebar from "$lib/components/layout/Sidebar.svelte";
   import MainArea from "$lib/components/layout/MainArea.svelte";
@@ -18,7 +19,7 @@
 
   onMount(() => {
     initTheme();
-    setLocale(i18n.locale);
+    setLocale(prefs.locale ?? i18n.locale);
     void restoreTabs();
     return initRepoEvents();
   });
