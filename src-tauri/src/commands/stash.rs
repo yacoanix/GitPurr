@@ -2,6 +2,7 @@
 
 use super::blocking;
 use crate::error::AppResult;
+use crate::git::diff::{DiffSettings, FileChange, FileDiff};
 use crate::git::ops::OpResult;
 use crate::git::stash;
 
@@ -11,9 +12,18 @@ pub async fn stash_save(
     message: Option<String>,
     include_untracked: bool,
     keep_index: bool,
+    staged_only: bool,
 ) -> AppResult<()> {
-    blocking(move || stash::stash_save(&path, message.as_deref(), include_untracked, keep_index))
-        .await
+    blocking(move || {
+        stash::stash_save(
+            &path,
+            message.as_deref(),
+            include_untracked,
+            keep_index,
+            staged_only,
+        )
+    })
+    .await
 }
 
 #[tauri::command]
@@ -34,4 +44,30 @@ pub async fn stash_drop(path: String, index: usize) -> AppResult<()> {
 #[tauri::command]
 pub async fn stash_branch(path: String, index: usize, branch_name: String) -> AppResult<()> {
     blocking(move || stash::stash_branch(&path, index, &branch_name)).await
+}
+
+/// Untracked files saved in the stash commit `sha`.
+#[tauri::command]
+pub async fn get_stash_untracked(path: String, sha: String) -> AppResult<Vec<FileChange>> {
+    blocking(move || stash::stash_untracked_files(&path, &sha)).await
+}
+
+/// Line diff of one untracked file saved in the stash commit `sha`.
+#[tauri::command]
+pub async fn get_stash_untracked_diff(
+    path: String,
+    sha: String,
+    file_path: String,
+    context_lines: Option<u32>,
+    ignore_whitespace: Option<bool>,
+) -> AppResult<FileDiff> {
+    blocking(move || {
+        stash::stash_untracked_diff(
+            &path,
+            &sha,
+            &file_path,
+            DiffSettings::new(context_lines, ignore_whitespace),
+        )
+    })
+    .await
 }

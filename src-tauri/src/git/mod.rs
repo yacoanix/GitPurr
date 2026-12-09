@@ -3,6 +3,7 @@
 pub mod cli;
 pub mod commit;
 pub mod diff;
+pub mod gitignore;
 pub mod graph;
 pub mod history;
 pub mod journal;
@@ -16,6 +17,9 @@ pub mod search;
 pub mod staging;
 pub mod stash;
 pub mod status;
+pub mod submodule;
+pub mod tags;
+pub mod worktree;
 
 #[cfg(test)]
 pub mod test_utils;

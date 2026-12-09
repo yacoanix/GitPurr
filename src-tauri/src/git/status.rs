@@ -7,7 +7,8 @@ use serde::Serialize;
 
 use crate::error::{AppError, AppResult};
 use crate::git::diff::{
-    DiffSettings, FileChange, FileDiff, FileStatus, build_file_diff, find_delta, path_of, status_of,
+    DiffSettings, FileChange, FileDiff, FileStatus, build_file_diff, find_delta, path_of,
+    status_of, submodule_change,
 };
 use crate::git::graph::lossy;
 
@@ -102,7 +103,8 @@ fn changes(
         }
         let skip_count = delta.status() == Delta::Untracked
             && delta.new_file().size() > MAX_COUNTED_UNTRACKED_BYTES;
-        let (additions, deletions, is_binary) = if skip_count {
+        let submodule = submodule_change(&delta);
+        let (additions, deletions, is_binary) = if skip_count || submodule.is_some() {
             (0, 0, false)
         } else {
             match Patch::from_diff(diff, idx)? {
@@ -120,6 +122,7 @@ fn changes(
             additions,
             deletions,
             is_binary,
+            submodule,
         });
     }
     files.sort_by(|a, b| a.path.cmp(&b.path));
