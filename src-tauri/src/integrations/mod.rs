@@ -10,7 +10,12 @@ pub mod bitbucket;
 pub mod git_auth;
 pub mod github;
 pub mod gitlab;
+pub mod hosting;
+pub mod pullrequest;
 pub mod store;
+
+#[cfg(test)]
+mod pr_tests;
 
 use std::time::Duration;
 
@@ -18,6 +23,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::error::{AppError, AppResult};
+use hosting::HostingInfo;
+use pullrequest::{NewPullRequest, PrFilter, PullRequest};
 
 /// Pages scanned when the provider cannot filter by name on the server.
 const SCAN_PAGES: u32 = 5;
@@ -166,6 +173,34 @@ pub trait Provider: Sync {
     fn git_username(&self, account: &Account) -> String;
     /// Page where the user creates a token.
     fn token_url(&self, host: &str) -> String;
+
+    // ---- pull requests
+
+    /// Listing of the pull requests of `repo`.
+    fn pr_list_request(
+        &self,
+        repo: &HostingInfo,
+        filter: PrFilter,
+        page: u32,
+        per_page: u32,
+    ) -> ApiRequest;
+    /// The items of a listing answer.
+    fn pr_items<'a>(&self, json: &'a Value) -> AppResult<&'a [Value]> {
+        json.as_array()
+            .map(Vec::as_slice)
+            .ok_or_else(|| AppError::Network("unexpected answer: pull requests".into()))
+    }
+    fn pr_detail_path(&self, repo: &HostingInfo, number: u64) -> String;
+    /// Path and JSON body that create a pull request.
+    fn pr_create_request(&self, repo: &HostingInfo, new: &NewPullRequest) -> (String, Value);
+    fn parse_pr(&self, json: &Value) -> AppResult<PullRequest>;
+    /// Path of the hosting repository itself.
+    fn repo_path(&self, repo: &HostingInfo) -> String;
+    fn parse_default_branch(&self, json: &Value) -> Option<String>;
+    /// Message the provider put in an error answer.
+    fn error_message(&self, json: &Value) -> Option<String> {
+        str_field(json, "message")
+    }
 }
 
 // ------------------------------------------------------------------- hosts
@@ -247,9 +282,43 @@ fn get(
     secret: &Secret,
     path: &str,
     query: &[(String, String)],
+    ctx: ErrorContext,
 ) -> AppResult<ApiResponse> {
     let url = format!("{}{}", provider.api_base(host), path);
-    let mut req = client()?.get(&url).query(query);
+    let req = client()?.get(&url).query(query);
+    execute(provider, host, secret, req, ctx)
+}
+
+/// POST of a JSON body.
+fn send_json(
+    provider: &dyn Provider,
+    host: &str,
+    secret: &Secret,
+    path: &str,
+    body: &Value,
+    ctx: ErrorContext,
+) -> AppResult<ApiResponse> {
+    let url = format!("{}{}", provider.api_base(host), path);
+    let req = client()?.post(&url).json(body);
+    execute(provider, host, secret, req, ctx)
+}
+
+/// What an API call is about; decides how failures are explained.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ErrorContext {
+    /// Account and host checks: a 404 means the host is not what the user said.
+    Host,
+    /// A repository or pull request: a 404 means it does not exist or is not visible.
+    Repo,
+}
+
+fn execute(
+    provider: &dyn Provider,
+    host: &str,
+    secret: &Secret,
+    mut req: reqwest::blocking::RequestBuilder,
+    ctx: ErrorContext,
+) -> AppResult<ApiResponse> {
     for (k, v) in provider.auth_headers(secret) {
         req = req.header(k, v);
     }
@@ -265,24 +334,55 @@ fn get(
             .map_err(|_| AppError::Network(format!("{host} sent an unexpected answer")))?;
         return Ok(ApiResponse { json, headers });
     }
-    Err(match status.as_u16() {
-        401 => AppError::InvalidToken("the provider rejected the token".into()),
-        403 => AppError::InsufficientScopes(
+    let detail = resp
+        .json::<Value>()
+        .ok()
+        .and_then(|j| provider.error_message(&j));
+    Err(map_status(provider, host, status.as_u16(), ctx, detail))
+}
+
+/// Friendly error of a failed API call.
+fn map_status(
+    provider: &dyn Provider,
+    host: &str,
+    code: u16,
+    ctx: ErrorContext,
+    detail: Option<String>,
+) -> AppError {
+    match (code, ctx) {
+        (401, _) => AppError::InvalidToken("the provider rejected the token".into()),
+        (403, ErrorContext::Repo) => AppError::InsufficientScopes(
+            "the account has no permission for this repository (or the token lacks scopes)".into(),
+        ),
+        (403, ErrorContext::Host) => AppError::InsufficientScopes(
             "the token is missing permissions or access was denied".into(),
         ),
-        404 => AppError::HostUnreachable(format!(
+        (404, ErrorContext::Repo) => AppError::NotFound(
+            "the repository was not found, or the account cannot access it".into(),
+        ),
+        (404, ErrorContext::Host) => AppError::HostUnreachable(format!(
             "{host} does not look like a {} server",
             provider.kind().as_str()
         )),
-        429 => AppError::Network("rate limit reached, try again later".into()),
-        code => AppError::Network(format!("{host} answered with HTTP {code}")),
-    })
+        (429, _) => AppError::Network("rate limit reached, try again later".into()),
+        (400 | 409 | 422, ErrorContext::Repo) => {
+            AppError::Other(detail.unwrap_or_else(|| "the provider rejected the request".into()))
+        }
+        (code, _) => AppError::Network(format!("{host} answered with HTTP {code}")),
+    }
 }
 
 /// Calls the "current user" endpoint; the account is only worth saving when this succeeds.
 pub fn fetch_user(kind: ProviderKind, host: &str, secret: &Secret) -> AppResult<UserInfo> {
     let provider = kind.implementation();
-    let resp = get(provider, host, secret, provider.user_path(), &[])?;
+    let resp = get(
+        provider,
+        host,
+        secret,
+        provider.user_path(),
+        &[],
+        ErrorContext::Host,
+    )?;
     provider.check_scopes(&resp.headers)?;
     provider.parse_user(&resp.json)
 }
@@ -306,7 +406,14 @@ pub fn list_repos(
     let page = page.max(1);
     let fetch = |p: u32, per_page: u32, q: &str| -> AppResult<(Vec<RepoSummary>, bool)> {
         let req = provider.repos_request(&user, q, p, per_page);
-        let resp = get(provider, host, secret, &req.path, &req.query)?;
+        let resp = get(
+            provider,
+            host,
+            secret,
+            &req.path,
+            &req.query,
+            ErrorContext::Host,
+        )?;
         let repos = provider.parse_repos(&resp.json)?;
         let more = provider.has_more(&resp.json, repos.len(), per_page);
         Ok((repos, more))

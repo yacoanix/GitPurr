@@ -99,23 +99,32 @@ const PILL_CHROME = 38;
 const GAP = 4;
 const CHIP_WIDTH = 34;
 
-/** Estimated rendered width of a pill. */
-export function pillWidth(pill: RefPill): number {
+/** Estimated rendered width of a pill; `extra` is room for additions such as a PR badge. */
+export function pillWidth(pill: RefPill, extra = 0): number {
   const icons = pill.local && pill.remote ? 1 : 0;
-  return pill.label.length * CHAR_WIDTH + PILL_CHROME + icons * 16;
+  return pill.label.length * CHAR_WIDTH + PILL_CHROME + icons * 16 + extra;
+}
+
+/** Estimated width of the `PR #n` badge of a pill (text, padding and margin). */
+export function prBadgeWidth(number: number): number {
+  return `PR #${number}`.length * 6 + 18;
 }
 
 /**
  * Picks how many pills fit in `width` px. When some do not fit, room for a
  * "+N" chip is reserved. At least one pill is always shown.
  */
-export function fitPills(pills: RefPill[], width: number): { shown: RefPill[]; hidden: RefPill[] } {
-  const total = pills.reduce((sum, p) => sum + pillWidth(p) + GAP, 0);
+export function fitPills(
+  pills: RefPill[],
+  width: number,
+  extra: (pill: RefPill) => number = () => 0,
+): { shown: RefPill[]; hidden: RefPill[] } {
+  const total = pills.reduce((sum, p) => sum + pillWidth(p, extra(p)) + GAP, 0);
   if (total <= width) return { shown: pills, hidden: [] };
   const shown: RefPill[] = [];
   let used = CHIP_WIDTH;
   for (const pill of pills) {
-    const w = pillWidth(pill) + GAP;
+    const w = pillWidth(pill, extra(pill)) + GAP;
     if (shown.length > 0 && used + w > width) break;
     shown.push(pill);
     used += w;

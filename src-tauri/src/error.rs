@@ -49,6 +49,12 @@ pub enum AppError {
     /// A provider API call failed for another network or protocol reason.
     #[error("{0}")]
     Network(String),
+    /// No connected account matches the host of the repository: the UI offers to connect one.
+    #[error("{0}")]
+    NoAccount(String),
+    /// The hosting repository or pull request does not exist (or the account cannot see it).
+    #[error("{0}")]
+    NotFound(String),
     /// The OS keychain is missing or refused access; secrets are never stored elsewhere.
     #[error("{0}")]
     SecretStorage(String),
@@ -74,6 +80,8 @@ impl AppError {
             AppError::InsufficientScopes(_) => "insufficientScopes",
             AppError::HostUnreachable(_) => "hostUnreachable",
             AppError::Network(_) => "network",
+            AppError::NoAccount(_) => "noAccount",
+            AppError::NotFound(_) => "notFound",
             AppError::SecretStorage(_) => "secretStorage",
         }
     }

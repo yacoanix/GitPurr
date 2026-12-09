@@ -10,8 +10,10 @@
     onadd?: () => void;
     /** Right click on the header. */
     oncontext?: (event: MouseEvent) => void;
+    /** Extra buttons of the header, shown before the "+" button. */
+    actions?: Snippet;
   }
-  let { title, count, children, addLabel, onadd, oncontext }: Props = $props();
+  let { title, count, children, addLabel, onadd, oncontext, actions }: Props = $props();
   let collapsed = $state(false);
 </script>
 
@@ -23,6 +25,7 @@
       <span class="title">{title}</span>
       <span class="count">{count}</span>
     </button>
+    {@render actions?.()}
     {#if onadd}
       <button class="add" title={addLabel} aria-label={addLabel} onclick={onadd}>+</button>
     {/if}

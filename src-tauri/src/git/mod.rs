@@ -11,6 +11,7 @@ pub mod init;
 pub mod journal;
 pub mod ops;
 pub mod patch;
+pub mod pullrequest;
 pub mod refs;
 pub mod remote;
 pub mod repo;

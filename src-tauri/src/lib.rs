@@ -153,6 +153,11 @@ pub fn run() {
             commands::integrations::set_use_for_git,
             commands::integrations::list_account_repos,
             commands::integrations::account_token_url,
+            commands::pullrequest::repo_hosting_info,
+            commands::pullrequest::list_pull_requests,
+            commands::pullrequest::create_pull_request,
+            commands::pullrequest::hosting_default_branch,
+            commands::pullrequest::checkout_pull_request,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

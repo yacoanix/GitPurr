@@ -1,7 +1,9 @@
 //! GitLab.com and self-managed GitLab (REST v4, personal access token).
 
-use serde_json::Value;
+use serde_json::{Value, json};
 
+use super::hosting::HostingInfo;
+use super::pullrequest::{self, NewPullRequest, PrFilter, PrState, PrUser, PullRequest};
 use super::{
     Account, ApiRequest, Provider, ProviderKind, RepoSummary, Secret, UserInfo, require, str_field,
 };
@@ -101,6 +103,139 @@ impl Provider for GitLab {
             "https://{host}/-/user_settings/personal_access_tokens?name=GitPurr&scopes=api,read_user,read_repository,write_repository"
         )
     }
+
+    fn pr_list_request(
+        &self,
+        repo: &HostingInfo,
+        filter: PrFilter,
+        page: u32,
+        per_page: u32,
+    ) -> ApiRequest {
+        let state = match filter {
+            PrFilter::Open => "opened",
+            PrFilter::Closed => "closed",
+            PrFilter::Merged => "merged",
+            PrFilter::All => "all",
+        };
+        pullrequest::request(
+            format!("{}/merge_requests", self.repo_path(repo)),
+            vec![
+                ("state", state.to_string()),
+                ("scope", "all".into()),
+                ("order_by", "updated_at".into()),
+                ("sort", "desc".into()),
+                ("per_page", per_page.to_string()),
+                ("page", page.to_string()),
+            ],
+        )
+    }
+
+    fn pr_detail_path(&self, repo: &HostingInfo, number: u64) -> String {
+        format!("{}/merge_requests/{number}", self.repo_path(repo))
+    }
+
+    fn pr_create_request(&self, repo: &HostingInfo, new: &NewPullRequest) -> (String, Value) {
+        let title = new.title.trim();
+        let title = if new.draft {
+            format!("Draft: {title}")
+        } else {
+            title.to_string()
+        };
+        (
+            format!("{}/merge_requests", self.repo_path(repo)),
+            json!({
+                "source_branch": new.source,
+                "target_branch": new.target,
+                "title": title,
+                "description": new.body,
+            }),
+        )
+    }
+
+    fn parse_pr(&self, json: &Value) -> AppResult<PullRequest> {
+        let number = json
+            .get("iid")
+            .and_then(Value::as_u64)
+            .ok_or_else(|| AppError::Network("unexpected answer: missing field 'iid'".into()))?;
+        let state = match str_field(json, "state").as_deref() {
+            Some("merged") => PrState::Merged,
+            Some("closed") => PrState::Closed,
+            _ => PrState::Open,
+        };
+        let flag = |key: &str| json.get(key).and_then(Value::as_bool).unwrap_or(false);
+        let title = require(json, "title")?;
+        let prefixed = strip_draft_prefix(&title);
+        let draft = flag("draft") || flag("work_in_progress") || prefixed.is_some();
+        let author = json.get("author").and_then(|u| {
+            let username = str_field(u, "username")?;
+            Some(PrUser {
+                display_name: str_field(u, "name").unwrap_or_else(|| username.clone()),
+                avatar_url: str_field(u, "avatar_url"),
+                username,
+            })
+        });
+        let same_repo = match (
+            json.get("source_project_id").and_then(Value::as_u64),
+            json.get("target_project_id").and_then(Value::as_u64),
+        ) {
+            (Some(s), Some(t)) => s == t,
+            _ => true,
+        };
+        Ok(PullRequest {
+            number,
+            title: prefixed.map_or(title.clone(), str::to_string),
+            body: str_field(json, "description"),
+            state,
+            draft,
+            author,
+            source_branch: require(json, "source_branch")?,
+            target_branch: require(json, "target_branch")?,
+            source_repo: None,
+            same_repo,
+            source_clone_url: None,
+            created_at: str_field(json, "created_at"),
+            updated_at: str_field(json, "updated_at"),
+            web_url: require(json, "web_url")?,
+        })
+    }
+
+    fn repo_path(&self, repo: &HostingInfo) -> String {
+        format!("/projects/{}", pullrequest::encode_segment(&repo.path))
+    }
+
+    fn parse_default_branch(&self, json: &Value) -> Option<String> {
+        str_field(json, "default_branch")
+    }
+
+    /// `message` is a string, a list of strings or a map of field to messages.
+    fn error_message(&self, json: &Value) -> Option<String> {
+        fn flatten(v: &Value, out: &mut Vec<String>) {
+            match v {
+                Value::String(s) if !s.is_empty() => out.push(s.clone()),
+                Value::Array(items) => items.iter().for_each(|i| flatten(i, out)),
+                Value::Object(map) => map.values().for_each(|i| flatten(i, out)),
+                _ => {}
+            }
+        }
+        let mut parts = Vec::new();
+        flatten(
+            json.get("message").or_else(|| json.get("error"))?,
+            &mut parts,
+        );
+        (!parts.is_empty()).then(|| parts.join("; "))
+    }
+}
+
+/// Title without its `Draft:` / `[Draft]` marker, `None` when it has none.
+fn strip_draft_prefix(title: &str) -> Option<&str> {
+    let t = title.trim_start();
+    let lower = t.to_ascii_lowercase();
+    for marker in ["draft:", "[draft]", "(draft)"] {
+        if lower.starts_with(marker) {
+            return Some(t[marker.len()..].trim_start());
+        }
+    }
+    None
 }
 
 #[cfg(test)]
