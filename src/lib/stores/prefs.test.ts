@@ -88,6 +88,7 @@ describe("prefs", () => {
       diffMode: "split",
       diffIgnoreWhitespace: false,
       autoFetchMinutes: 5,
+      fetchPrune: false,
       pullMode: "rebase",
       locale: "es",
       theme: "dark",

@@ -4,6 +4,7 @@
   import type { FileChange } from "$lib/api/diff";
   import { prefs, savePrefs } from "$lib/stores/prefs.svelte";
   import StatusBadge from "./StatusBadge.svelte";
+  import { rangeLabel } from "./submodule";
   import { buildTree, flattenTree, splitPath } from "./tree";
 
   interface Props {
@@ -48,7 +49,9 @@
 </script>
 
 {#snippet counts(file: FileChange)}
-  {#if !file.isBinary}
+  {#if file.submodule}
+    <span class="sub" title={t("submodule.entry")}>{rangeLabel(file.submodule)}</span>
+  {:else if !file.isBinary}
     <span class="counts">
       <span class="plus">+{file.additions}</span><span class="minus">−{file.deletions}</span>
     </span>
@@ -277,6 +280,16 @@
     gap: 5px;
     font-family: "JetBrains Mono", "Cascadia Code", Consolas, "Ubuntu Mono", monospace;
     font-size: calc(11px * var(--ui-scale, 1));
+  }
+  .sub {
+    flex-shrink: 0;
+    padding: 0 5px;
+    border-radius: 8px;
+    background: var(--surface-3);
+    color: var(--accent-2);
+    font-family: "JetBrains Mono", "Cascadia Code", Consolas, "Ubuntu Mono", monospace;
+    font-size: calc(10.5px * var(--ui-scale, 1));
+    line-height: 16px;
   }
   .plus {
     color: var(--diff-add-fg);

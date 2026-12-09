@@ -9,6 +9,14 @@ export interface FileChange {
   additions: number;
   deletions: number;
   isBinary: boolean;
+  /** Set for a submodule entry: a commit range instead of a line diff. */
+  submodule?: SubmoduleChange | null;
+}
+
+/** Commit range of a changed submodule pointer (`null`: absent on that side). */
+export interface SubmoduleChange {
+  oldSha: string | null;
+  newSha: string | null;
 }
 
 export interface DiffStats {
@@ -60,6 +68,8 @@ export interface FileDiff {
   hunks: Hunk[];
   /** The backend capped the number of lines. */
   truncated: boolean;
+  /** Set for a submodule entry: no hunks, only a commit range. */
+  submodule?: SubmoduleChange | null;
 }
 
 /** Metadata, changed files and totals of a commit (first parent diff). */

@@ -88,11 +88,12 @@ describe("toolbar menus", () => {
     expect(pushMenu(true, true).every((i) => i.disabled)).toBe(true);
   });
 
-  it("offers the three stash variants", () => {
+  it("offers the stash variants", () => {
     expect(stashMenu(false).map((i) => i.id)).toEqual([
       "stash",
       "stash-untracked",
       "stash-keep-index",
+      "stash-staged",
     ]);
   });
 });

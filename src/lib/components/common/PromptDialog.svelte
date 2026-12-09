@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onDestroy, untrack } from "svelte";
   import { t } from "$lib/i18n";
-  import type { PromptConfig, PromptResult } from "./prompt";
+  import { setToggle, type PromptConfig, type PromptResult } from "./prompt";
   import { createValidator, IDLE_VALIDATION, type ValidationState } from "./validation";
 
   interface Props {
@@ -15,6 +15,10 @@
   const initial = untrack(() => config.initial ?? config.options?.[0] ?? "");
   let value = $state(initial);
   let secondary = $state(untrack(() => config.secondaryInitial ?? ""));
+  const toggleList = untrack(() => config.toggles ?? []);
+  let toggles = $state<Record<string, boolean>>(
+    Object.fromEntries(toggleList.map((x) => [x.id, x.initial ?? false])),
+  );
   let validation = $state<ValidationState>(IDLE_VALIDATION);
   let input = $state<HTMLInputElement | HTMLSelectElement>();
 
@@ -49,7 +53,7 @@
 
   function submit(): void {
     if (!canSubmit) return;
-    onsubmit({ value, secondary });
+    onsubmit(toggleList.length > 0 ? { value, secondary, toggles } : { value, secondary });
   }
 
   function onKeydown(event: KeyboardEvent): void {
@@ -115,6 +119,17 @@
         {/if}
       </label>
     {/if}
+    {#each toggleList as toggle (toggle.id)}
+      <label class="toggle">
+        <input
+          type="checkbox"
+          checked={toggles[toggle.id]}
+          onchange={(e) =>
+            (toggles = setToggle(toggleList, toggles, toggle.id, e.currentTarget.checked))}
+        />
+        <span>{toggle.label}</span>
+      </label>
+    {/each}
     <div class="actions">
       <button class="btn" onclick={oncancel}>{t("dialog.cancel")}</button>
       <button class="btn primary" disabled={!canSubmit} onclick={submit}>
@@ -176,6 +191,22 @@
   }
   textarea {
     resize: vertical;
+  }
+  .toggle {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 6px;
+    font-size: calc(13px * var(--ui-scale, 1));
+    color: var(--text);
+    cursor: pointer;
+  }
+  .toggle input {
+    width: auto;
+    margin: 0;
+  }
+  .toggle span {
+    margin: 0;
   }
   input:focus,
   select:focus,

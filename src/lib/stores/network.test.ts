@@ -62,6 +62,7 @@ beforeEach(() => {
   resetNetwork();
   resetProgress();
   prefs.pullMode = "config";
+  prefs.fetchPrune = false;
   vi.mocked(api.fetchRemote).mockReset().mockResolvedValue();
   vi.mocked(api.pull).mockReset().mockResolvedValue({ status: "ok" });
   vi.mocked(api.push).mockReset().mockResolvedValue();
@@ -210,6 +211,20 @@ describe("push", () => {
   });
 });
 
+describe("prune on fetch setting", () => {
+  it("prunes when the setting is on, unless the call says otherwise", async () => {
+    prefs.fetchPrune = true;
+    await fetchAll("/r");
+    expect(api.fetchRemote).toHaveBeenLastCalledWith("/r", null, true);
+    await fetchAll("/r", { prune: false });
+    expect(api.fetchRemote).toHaveBeenLastCalledWith("/r", null, false);
+    await autoFetch("/r");
+    expect(api.fetchRemote).toHaveBeenLastCalledWith("/r", null, true);
+    await pullRemoteBranch("/r", "origin", "origin/dev");
+    expect(api.fetchRemote).toHaveBeenLastCalledWith("/r", "origin", true);
+  });
+});
+
 describe("pull a remote branch into the current one", () => {
   it("fetches that remote and merges the branch", async () => {
     await pullRemoteBranch("/r", "origin", "origin/dev");
@@ -247,7 +262,7 @@ describe("stash operations", () => {
     vi.mocked(stashApi.stashPop).mockResolvedValue({ status: "conflicts" });
     vi.mocked(stashApi.stashApply).mockResolvedValue({ status: "ok" });
     await o.stashSave("wip", true, false);
-    expect(stashApi.stashSave).toHaveBeenCalledWith("/r", "wip", true, false);
+    expect(stashApi.stashSave).toHaveBeenCalledWith("/r", "wip", true, false, false);
     const popped = await o.stashPop(0);
     expect(popped.conflicts).toBe(true);
     await o.stashApply(2);

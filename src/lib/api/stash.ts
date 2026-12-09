@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import type { FileChange, FileDiff } from "$lib/api/diff";
 import type { OpResult } from "$lib/api/ops";
 
 export const stashSave = (
@@ -6,7 +7,8 @@ export const stashSave = (
   message: string | null,
   includeUntracked: boolean,
   keepIndex: boolean,
-) => invoke<void>("stash_save", { path, message, includeUntracked, keepIndex });
+  stagedOnly = false,
+) => invoke<void>("stash_save", { path, message, includeUntracked, keepIndex, stagedOnly });
 
 export const stashApply = (path: string, index: number) =>
   invoke<OpResult>("stash_apply", { path, index });
@@ -19,3 +21,23 @@ export const stashDrop = (path: string, index: number) =>
 
 export const stashBranch = (path: string, index: number, branchName: string) =>
   invoke<void>("stash_branch", { path, index, branchName });
+
+/** Untracked files saved in the stash commit `sha` (empty when it has none). */
+export const getStashUntracked = (path: string, sha: string) =>
+  invoke<FileChange[]>("get_stash_untracked", { path, sha });
+
+/** Line diff of one untracked file saved in the stash commit `sha`. */
+export const getStashUntrackedDiff = (
+  path: string,
+  sha: string,
+  filePath: string,
+  ignoreWhitespace = false,
+  contextLines?: number,
+) =>
+  invoke<FileDiff>("get_stash_untracked_diff", {
+    path,
+    sha,
+    filePath,
+    contextLines,
+    ignoreWhitespace,
+  });

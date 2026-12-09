@@ -88,6 +88,43 @@ pub async fn push(
 }
 
 #[tauri::command]
+pub async fn push_tag(
+    app: AppHandle,
+    path: String,
+    name: String,
+    remote: Option<String>,
+) -> AppResult<()> {
+    blocking(move || {
+        let mut sink = emitter(app, path.clone(), "push");
+        remote::push_tag(&path, &name, remote.as_deref(), &mut sink)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn push_all_tags(app: AppHandle, path: String, remote: Option<String>) -> AppResult<()> {
+    blocking(move || {
+        let mut sink = emitter(app, path.clone(), "push");
+        remote::push_all_tags(&path, remote.as_deref(), &mut sink)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn delete_remote_tag(
+    app: AppHandle,
+    path: String,
+    name: String,
+    remote: Option<String>,
+) -> AppResult<()> {
+    blocking(move || {
+        let mut sink = emitter(app, path.clone(), "push");
+        remote::delete_remote_tag(&path, &name, remote.as_deref(), &mut sink)
+    })
+    .await
+}
+
+#[tauri::command]
 pub async fn list_remotes(path: String) -> AppResult<Vec<RemoteInfo>> {
     blocking(move || remote::list_remotes(&path)).await
 }

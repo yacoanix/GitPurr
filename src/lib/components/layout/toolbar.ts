@@ -87,5 +87,6 @@ export function stashMenu(disabled: boolean): MenuItem[] {
     { id: "stash", label: t("toolbar.stash.normal"), hint: shortcutHint("stash"), disabled },
     { id: "stash-untracked", label: t("toolbar.stash.untracked"), disabled },
     { id: "stash-keep-index", label: t("toolbar.stash.keepIndex"), disabled },
+    { id: "stash-staged", label: t("toolbar.stash.staged"), disabled },
   ];
 }

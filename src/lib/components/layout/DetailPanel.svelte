@@ -37,6 +37,21 @@
     store?.request(graph?.selectedSha ?? null);
   });
 
+  /** The selected commit is a stash: its untracked files are listed too. */
+  const stashSha = $derived.by(() => {
+    const sha = graph?.selectedSha ?? null;
+    return sha && tab?.refs?.stashes.some((s) => s.sha === sha) ? sha : null;
+  });
+
+  $effect(() => {
+    void store?.loadUntracked(stashSha);
+  });
+
+  const tagInfo = $derived(store?.tag ?? null);
+  const tagTime = $derived(
+    tagInfo?.taggerTime != null ? formatAbsolute(tagInfo.taggerTime, i18n.locale) : "",
+  );
+
   $effect(() => {
     void detail?.sha;
     bodyExpanded = false;
@@ -203,6 +218,29 @@
         {:else if !detail}
           <p class="hint" aria-busy="true">{t("detail.loading")}</p>
         {:else}
+          {#if tagInfo || store?.tagError}
+            <section class="tag-info" aria-label={t("detail.tag")}>
+              {#if tagInfo}
+                <div class="tag-head">
+                  <span class="tag">{tagInfo.name}</span>
+                  <span class="faint">
+                    {tagInfo.annotated ? t("detail.tag.annotated") : t("detail.tag.lightweight")}
+                  </span>
+                </div>
+                {#if tagInfo.annotated}
+                  {#if tagInfo.taggerName}
+                    <div class="tag-tagger">
+                      {t("detail.tag.tagger", { name: tagInfo.taggerName })}
+                      {#if tagTime}<span class="faint"> · {tagTime}</span>{/if}
+                    </div>
+                  {/if}
+                  {#if tagInfo.message}<div class="body">{tagInfo.message}</div>{/if}
+                {/if}
+              {:else}
+                <p class="error">{t("detail.tag.error", { message: store?.tagError ?? "" })}</p>
+              {/if}
+            </section>
+          {/if}
           <p class="summary">{detail.summary}</p>
           {#if commit.isMerge}<span class="tag">{t("detail.merge")}</span>{/if}
           {#if commit.isStash}<span class="tag">{t("detail.stash")}</span>{/if}
@@ -276,6 +314,17 @@
               selected={store.selectedFile}
               onselect={(path) => void store.selectFile(path)}
               oncontext={fileMenu}
+            />
+          {/if}
+          {#if store && store.untracked.length > 0}
+            <h3 class="untracked-title">
+              {t("detail.stash.untracked", { count: store.untracked.length })}
+            </h3>
+            <FileList
+              files={store.untracked}
+              selected={store.selectedFile}
+              onselect={(path) => void store.selectFile(path)}
+              showToggle={false}
             />
           {/if}
         {/if}
@@ -452,6 +501,33 @@
     background: var(--surface-3);
     color: var(--accent-2);
     font-size: calc(11px * var(--ui-scale, 1));
+  }
+  .tag-info {
+    margin-bottom: 10px;
+    padding: 8px 10px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--surface-2);
+  }
+  .tag-head {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .tag-head .tag {
+    margin-bottom: 0;
+  }
+  .tag-tagger {
+    margin: 4px 0;
+    font-size: calc(12.5px * var(--ui-scale, 1));
+  }
+  .untracked-title {
+    margin: 12px 0 4px;
+    font-size: calc(11px * var(--ui-scale, 1));
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--text-muted);
   }
   .body {
     margin: 0 0 4px;

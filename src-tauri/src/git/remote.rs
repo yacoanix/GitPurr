@@ -126,7 +126,7 @@ const AUTH_MARKERS: [&str; 10] = [
 ];
 
 /// Maps stderr of a failed network command to the dedicated error kinds.
-fn classify(err: AppError) -> AppError {
+pub(crate) fn classify(err: AppError) -> AppError {
     let AppError::Git(msg) = err else {
         return err;
     };
@@ -341,6 +341,73 @@ pub fn push(
     stream(path, &args, &[], progress)
         .map(|_| ())
         .map_err(classify)
+}
+
+// -------------------------------------------------------------------- tags
+
+/// `remote`, or `origin` / the only remote when none is given.
+fn tag_remote(repo: &Repository, remote: Option<&str>) -> AppResult<String> {
+    match remote {
+        Some(r) => Ok(r.to_string()),
+        None => default_remote(repo, ""),
+    }
+}
+
+/// Pushes the tag `name` to `remote`.
+pub fn push_tag(
+    path: &str,
+    name: &str,
+    remote: Option<&str>,
+    progress: ProgressSink,
+) -> AppResult<()> {
+    let repo = Repository::open(path)?;
+    let remote = tag_remote(&repo, remote)?;
+    drop(repo);
+    let refspec = format!("refs/tags/{name}");
+    stream(
+        path,
+        &["push", "--progress", remote.as_str(), refspec.as_str()],
+        &[],
+        progress,
+    )
+    .map(|_| ())
+    .map_err(classify)
+}
+
+/// Pushes every local tag to `remote`.
+pub fn push_all_tags(path: &str, remote: Option<&str>, progress: ProgressSink) -> AppResult<()> {
+    let repo = Repository::open(path)?;
+    let remote = tag_remote(&repo, remote)?;
+    drop(repo);
+    stream(
+        path,
+        &["push", "--progress", remote.as_str(), "--tags"],
+        &[],
+        progress,
+    )
+    .map(|_| ())
+    .map_err(classify)
+}
+
+/// Deletes the tag `name` on `remote` (the local tag stays).
+pub fn delete_remote_tag(
+    path: &str,
+    name: &str,
+    remote: Option<&str>,
+    progress: ProgressSink,
+) -> AppResult<()> {
+    let repo = Repository::open(path)?;
+    let remote = tag_remote(&repo, remote)?;
+    drop(repo);
+    let refspec = format!("refs/tags/{name}");
+    stream(
+        path,
+        &["push", remote.as_str(), "--delete", refspec.as_str()],
+        &[],
+        progress,
+    )
+    .map(|_| ())
+    .map_err(classify)
 }
 
 // ----------------------------------------------------------------- remotes
@@ -666,6 +733,45 @@ mod tests {
         assert!(has_topic(&work));
         fetch(work.path_str(), None, true, &mut nop()).unwrap();
         assert!(!has_topic(&work));
+    }
+
+    fn remote_tags(origin: &TempDir) -> Vec<String> {
+        run_git(origin.path().to_str().unwrap(), &["tag"], None)
+            .unwrap()
+            .lines()
+            .map(str::to_string)
+            .collect()
+    }
+
+    #[test]
+    fn pushes_and_deletes_tags_on_the_remote() {
+        let (work, origin, _other) = setup();
+        let p = work.path_str();
+        g(&work, &["tag", "v1"]);
+        g(&work, &["tag", "-a", "v2", "-m", "two"]);
+        g(&work, &["tag", "v3"]);
+        assert!(remote_tags(&origin).is_empty());
+
+        push_tag(p, "v1", None, &mut nop()).unwrap();
+        assert_eq!(remote_tags(&origin), ["v1"]);
+
+        push_all_tags(p, Some("origin"), &mut nop()).unwrap();
+        assert_eq!(remote_tags(&origin), ["v1", "v2", "v3"]);
+
+        delete_remote_tag(p, "v2", None, &mut nop()).unwrap();
+        assert_eq!(remote_tags(&origin), ["v1", "v3"]);
+        // The local tag is untouched.
+        assert!(g(&work, &["tag"]).contains("v2"));
+    }
+
+    #[test]
+    fn deletes_a_remote_branch() {
+        let (work, origin, _other) = setup();
+        let p = work.path_str();
+        g(&work, &["push", "origin", "main:refs/heads/topic"]);
+        crate::git::ops::delete_remote_branch(p, "origin", "topic").unwrap();
+        let branches = run_git(origin.path().to_str().unwrap(), &["branch"], None).unwrap();
+        assert!(!branches.contains("topic"), "{branches}");
     }
 
     #[test]
