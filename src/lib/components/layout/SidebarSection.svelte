@@ -8,13 +8,16 @@
     /** Tooltip of the optional "+" button in the header. */
     addLabel?: string;
     onadd?: () => void;
+    /** Right click on the header. */
+    oncontext?: (event: MouseEvent) => void;
   }
-  let { title, count, children, addLabel, onadd }: Props = $props();
+  let { title, count, children, addLabel, onadd, oncontext }: Props = $props();
   let collapsed = $state(false);
 </script>
 
 <section>
-  <div class="head">
+  <!-- svelte-ignore a11y_no_static_element_interactions -->
+  <div class="head" oncontextmenu={oncontext}>
     <button class="header" aria-expanded={!collapsed} onclick={() => (collapsed = !collapsed)}>
       <span class="chevron" class:collapsed aria-hidden="true">▾</span>
       <span class="title">{title}</span>

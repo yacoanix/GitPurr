@@ -22,6 +22,7 @@
     type LineSelection,
   } from "./selection";
   import StatusBadge from "./StatusBadge.svelte";
+  import { rangeLabel } from "./submodule";
   import { splitPath } from "./tree";
 
   /** Fixed row height in px, required for virtualization. */
@@ -378,6 +379,18 @@
     <div class="state error">{t("diff.error", { message: errorText })}</div>
   {:else if loading || !diff}
     <div class="state" aria-busy="true">{t("diff.loading")}</div>
+  {:else if diff.submodule}
+    <div class="state submodule">
+      <strong>{t("submodule.changed")}</strong>
+      <code>{rangeLabel(diff.submodule)}</code>
+      <span>
+        {diff.submodule.oldSha === null
+          ? t("submodule.added")
+          : diff.submodule.newSha === null
+            ? t("submodule.removed")
+            : t("submodule.moved")}
+      </span>
+    </div>
   {:else if diff.isBinary}
     <div class="state">{t("diff.binary")}</div>
   {:else if diff.hunks.length === 0}
@@ -613,6 +626,21 @@
   }
   .state.error {
     color: var(--diff-del-fg);
+  }
+  .state.submodule {
+    align-content: center;
+    justify-items: center;
+    gap: 8px;
+  }
+  .state.submodule strong {
+    color: var(--text);
+  }
+  .state.submodule code {
+    padding: 2px 8px;
+    border-radius: 6px;
+    background: var(--surface-3);
+    color: var(--accent-2);
+    font-size: calc(13px * var(--ui-scale, 1));
   }
   .viewport {
     flex: 1;

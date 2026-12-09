@@ -12,7 +12,14 @@
   import { rebaseUi } from "$lib/stores/rebase.svelte";
   import SettingsDialog from "$lib/components/layout/SettingsDialog.svelte";
   import { settingsUi } from "$lib/stores/settings.svelte";
-  import { answerChoice, answerConfirm, answerPrompt, dialogs } from "$lib/stores/dialogs.svelte";
+  import WorktreeDialog from "./WorktreeDialog.svelte";
+  import {
+    answerChoice,
+    answerConfirm,
+    answerPrompt,
+    answerWorktree,
+    dialogs,
+  } from "$lib/stores/dialogs.svelte";
   import { dismissNotice, dismissOpError, dismissWarning, opsUi } from "$lib/stores/ops.svelte";
 </script>
 
@@ -37,6 +44,16 @@
       config={dialogs.prompt.config}
       onsubmit={(result) => answerPrompt(result)}
       oncancel={() => answerPrompt(null)}
+    />
+  {/key}
+{/if}
+
+{#if dialogs.worktree}
+  {#key dialogs.worktree}
+    <WorktreeDialog
+      config={dialogs.worktree.config}
+      onsubmit={(result) => answerWorktree(result)}
+      oncancel={() => answerWorktree(null)}
     />
   {/key}
 {/if}

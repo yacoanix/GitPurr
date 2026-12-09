@@ -14,6 +14,7 @@ import {
   openSettings,
   setAutoFetch,
   setAutoCheckUpdates,
+  setFetchPrune,
   setConfirmDestructive,
   setDateFormat,
   setDiffFont,
@@ -91,6 +92,8 @@ describe("settings", () => {
     setOpenLastTabs(false);
     setConfirmDestructive(false);
     setAutoCheckUpdates(false);
+    setFetchPrune(true);
+    expect(stored().fetchPrune).toBe(true);
     expect(stored().openLastTabs).toBe(false);
     expect(stored().confirmDestructive).toBe(false);
     expect(stored().autoCheckUpdates).toBe(false);

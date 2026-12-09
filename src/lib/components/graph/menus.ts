@@ -2,6 +2,8 @@ import type { MenuItem } from "$lib/components/common/menu";
 import { t } from "$lib/i18n";
 import { shortcutHint } from "$lib/stores/shortcuts";
 import type { FileStatus } from "$lib/api/diff";
+import type { SubmoduleState } from "$lib/api/submodule";
+import { ignoreOptions } from "./ignore";
 import type { WebHost } from "./remoteurl";
 
 const HOST_LABELS: Record<WebHost, string> = {
@@ -23,7 +25,14 @@ export type MenuTarget =
       compareBase?: string | null;
     }
   /** A file of a commit (`sha`) or of the working tree (`sha` is `null`). */
-  | { type: "file"; filePath: string; status: FileStatus; sha: string | null }
+  | {
+      type: "file";
+      filePath: string;
+      status: FileStatus;
+      sha: string | null;
+      /** An untracked working tree file: the ignore entries are offered. */
+      untracked?: boolean;
+    }
   | {
       type: "local";
       name: string;
@@ -33,7 +42,20 @@ export type MenuTarget =
     }
   | { type: "remote"; fullName: string; remote: string; name: string }
   | { type: "tag"; name: string }
+  /** The header of the Tags section. */
+  | { type: "tags" }
   | { type: "stash"; index: number; message: string }
+  | { type: "submodule"; path: string; state: SubmoduleState; absPath: string }
+  | {
+      type: "worktree";
+      path: string;
+      isMain: boolean;
+      isCurrent: boolean;
+      locked: boolean;
+      prunable: boolean;
+    }
+  /** The header of the Worktrees section. */
+  | { type: "worktrees" }
   /** A configured remote (sidebar header of a remote). */
   | { type: "remoteRepo"; name: string; url: string };
 
@@ -114,9 +136,31 @@ function commitMenu(target: Extract<MenuTarget, { type: "commit" }>, ctx: MenuCo
 function fileMenu(target: Extract<MenuTarget, { type: "file" }>): MenuItem[] {
   // A file that is not in the commit (or at HEAD) cannot be blamed.
   const noBlame = target.status === "deleted" || (target.sha === null && target.status === "added");
+  const ignore: MenuItem[] = [];
+  if (target.untracked) {
+    const options = ignoreOptions(target.filePath);
+    ignore.push(
+      { id: "ignore-file", label: t("menu.ignoreFile"), separator: true },
+      {
+        id: "ignore-extension",
+        label: options.extension
+          ? t("menu.ignoreExtension", { ext: options.extension })
+          : t("menu.ignoreExtension.none"),
+        disabled: !options.extension,
+      },
+      {
+        id: "ignore-folder",
+        label: options.folder
+          ? t("menu.ignoreFolder", { folder: options.folder })
+          : t("menu.ignoreFolder.none"),
+        disabled: !options.folder,
+      },
+    );
+  }
   return [
-    { id: "history", label: t("menu.fileHistory") },
-    { id: "blame", label: t("menu.fileBlame"), disabled: noBlame },
+    { id: "history", label: t("menu.fileHistory"), disabled: !!target.untracked },
+    { id: "blame", label: t("menu.fileBlame"), disabled: noBlame || !!target.untracked },
+    ...ignore,
     { id: "copy-path", label: t("menu.copyPath"), separator: true },
   ];
 }
@@ -213,9 +257,64 @@ function remoteMenu(target: Extract<MenuTarget, { type: "remote" }>, ctx: MenuCo
 }
 
 function tagMenu(ctx: MenuContext): MenuItem[] {
+  const off = ctx.locked;
   return [
-    { id: "delete-tag", label: t("menu.deleteTag"), disabled: ctx.locked, danger: true },
+    { id: "checkout-tag", label: t("menu.checkoutTag"), disabled: off },
+    { id: "push-tag", label: t("menu.pushTag"), disabled: off, separator: true },
+    { id: "push-all-tags", label: t("menu.pushAllTags"), disabled: off },
+    { id: "delete-tag", label: t("menu.deleteTag"), disabled: off, danger: true, separator: true },
+    { id: "delete-remote-tag", label: t("menu.deleteRemoteTag"), disabled: off, danger: true },
     { id: "copy-name", label: t("menu.copyName"), separator: true },
+  ];
+}
+
+function tagsMenu(ctx: MenuContext): MenuItem[] {
+  return [{ id: "push-all-tags", label: t("menu.pushAllTags"), disabled: ctx.locked }];
+}
+
+function submoduleMenu(
+  target: Extract<MenuTarget, { type: "submodule" }>,
+  ctx: MenuContext,
+): MenuItem[] {
+  const off = ctx.locked;
+  const uninitialized = target.state === "uninitialized";
+  return [
+    uninitialized
+      ? { id: "init-update", label: t("menu.submoduleInit"), disabled: off }
+      : { id: "update", label: t("menu.submoduleUpdate"), disabled: off },
+    { id: "open", label: t("menu.submoduleOpen"), disabled: uninitialized },
+    { id: "copy-path", label: t("menu.copyPath"), separator: true },
+  ];
+}
+
+function worktreeMenu(
+  target: Extract<MenuTarget, { type: "worktree" }>,
+  ctx: MenuContext,
+): MenuItem[] {
+  const off = ctx.locked;
+  const items: MenuItem[] = [
+    { id: "open", label: t("menu.worktreeOpen"), disabled: target.isCurrent || target.prunable },
+  ];
+  if (!target.isMain) {
+    items.push({
+      id: "remove",
+      label: t("menu.worktreeRemove"),
+      disabled: off || target.isCurrent,
+      danger: true,
+      separator: true,
+    });
+  }
+  items.push(
+    { id: "prune", label: t("menu.worktreePrune"), disabled: off || !target.prunable },
+    { id: "copy-path", label: t("menu.copyPath"), separator: true },
+  );
+  return items;
+}
+
+function worktreesMenu(ctx: MenuContext): MenuItem[] {
+  return [
+    { id: "add", label: t("menu.worktreeAdd"), disabled: ctx.locked },
+    { id: "prune", label: t("menu.worktreePrune"), disabled: ctx.locked },
   ];
 }
 
@@ -254,8 +353,16 @@ export function buildMenu(target: MenuTarget, ctx: MenuContext): MenuItem[] {
       return remoteMenu(target, ctx);
     case "tag":
       return tagMenu(ctx);
+    case "tags":
+      return tagsMenu(ctx);
     case "stash":
       return stashMenu(ctx);
+    case "submodule":
+      return submoduleMenu(target, ctx);
+    case "worktree":
+      return worktreeMenu(target, ctx);
+    case "worktrees":
+      return worktreesMenu(ctx);
     case "remoteRepo":
       return remoteRepoMenu(ctx);
   }

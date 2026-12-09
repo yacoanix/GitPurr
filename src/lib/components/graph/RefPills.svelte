@@ -3,7 +3,9 @@
   import type { RefLabel } from "$lib/api/graph";
   import { drag, beginDrag } from "$lib/stores/dnd.svelte";
   import { showContextMenu, showDropMenu } from "$lib/stores/menuactions";
+  import { getDetail } from "$lib/stores/detail.svelte";
   import { getRepoOps } from "$lib/stores/ops.svelte";
+  import { repos } from "$lib/stores/repos.svelte";
   import { dropKey, type DragSource } from "./dnd";
   import type { MenuTarget } from "./menus";
   import { fitPills, groupRefs, type RefPill } from "./refs";
@@ -55,6 +57,15 @@
     if (target) showContextMenu(event, path, target);
   }
 
+  /** Clicking a tag pill shows the tag's details; the row click selects its commit. */
+  function onClick(pill: RefPill): void {
+    if (!pill.tagName) return;
+    const tag = repos.tabs
+      .find((tb) => tb.id === path)
+      ?.refs?.tags.find((x) => x.name === pill.tagName);
+    if (tag) void getDetail(path).showTag(tag.name, tag.sha);
+  }
+
   function onDblClick(event: MouseEvent, pill: RefPill): void {
     const ops = getRepoOps(path);
     if (ops.locked || (!pill.localName && !pill.remoteRef)) return;
@@ -80,7 +91,7 @@
 {#if pills.length > 0}
   <div class="pills" style:--c="var(--lane-{color % 8})">
     {#each fit.shown as pill (pill.key)}
-      <!-- svelte-ignore a11y_no_static_element_interactions -->
+      <!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events -->
       <span
         class="pill"
         class:current={pill.current}
@@ -90,6 +101,7 @@
         title={pill.title}
         data-drop-branch={pill.localName}
         oncontextmenu={(e) => onContextMenu(e, pill)}
+        onclick={() => onClick(pill)}
         ondblclick={(e) => onDblClick(e, pill)}
         onpointerdown={(e) => onPointerDown(e, pill)}
       >

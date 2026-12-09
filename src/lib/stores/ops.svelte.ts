@@ -5,6 +5,7 @@ import {
   type ConflictSide,
   type ConflictVersions,
   type FastForward,
+  type IgnoreKind,
   type OperationState,
   type OpResult,
   type QuickAction,
@@ -16,6 +17,10 @@ import * as remoteApi from "$lib/api/remote";
 import type { NetworkOp } from "$lib/api/remote";
 import { errorMessage } from "$lib/api/repo";
 import * as stashApi from "$lib/api/stash";
+import * as submoduleApi from "$lib/api/submodule";
+import * as worktreeApi from "$lib/api/worktree";
+import type { WorktreeBranch } from "$lib/api/worktree";
+import { getExtras } from "$lib/stores/extras.svelte";
 import type { RepoChangedEvent } from "$lib/api/status";
 import { t, type MessageKey } from "$lib/i18n";
 import { askConfirm } from "$lib/stores/dialogs.svelte";
@@ -195,6 +200,9 @@ export class RepoOps {
     await Promise.all([
       loadGraphFor(this.path).catch(() => {}),
       getRepoStatus(this.path).refresh(),
+      getExtras(this.path)
+        .refresh()
+        .catch(() => {}),
       this.refreshState(),
     ]);
   }
@@ -320,6 +328,85 @@ export class RepoOps {
     return this.run(() => api.deleteTag(this.path, name), {
       label: this.label("ops.label.deleteTag"),
       success: t("ops.done.deleteTag", { name }),
+    });
+  }
+
+  /** Detaches HEAD at the commit of a tag. */
+  checkoutTag(name: string): Promise<RunOutcome> {
+    return this.run(() => api.checkoutCommit(this.path, `refs/tags/${name}`), {
+      label: this.label("ops.label.checkout"),
+      success: t("ops.done.checkoutTag", { name }),
+    });
+  }
+
+  pushTag(name: string): Promise<RunOutcome> {
+    return this.run(() => remoteApi.pushTag(this.path, name), {
+      label: this.label("ops.label.pushTag"),
+      success: t("ops.done.pushTag", { name }),
+      activity: "push",
+    });
+  }
+
+  pushAllTags(): Promise<RunOutcome> {
+    return this.run(() => remoteApi.pushAllTags(this.path), {
+      label: this.label("ops.label.pushTag"),
+      success: t("ops.done.pushAllTags"),
+      activity: "push",
+    });
+  }
+
+  deleteRemoteTag(name: string): Promise<RunOutcome> {
+    return this.run(() => remoteApi.deleteRemoteTag(this.path, name), {
+      label: this.label("ops.label.deleteRemoteTag"),
+      success: t("ops.done.deleteRemoteTag", { name }),
+      activity: "push",
+    });
+  }
+
+  // -- .gitignore ----------------------------------------------------------
+
+  /** Appends a pattern for `file` to `.gitignore`. */
+  ignore(kind: IgnoreKind, file: string): Promise<RunOutcome> {
+    return this.run(() => api.addToGitignore(this.path, kind, file), {
+      label: this.label("ops.label.ignore"),
+      success: t("ops.done.ignore"),
+    });
+  }
+
+  // -- submodules and worktrees --------------------------------------------
+
+  initUpdateSubmodule(submodule: string): Promise<RunOutcome> {
+    return this.run(() => submoduleApi.initUpdateSubmodule(this.path, submodule), {
+      label: this.label("ops.label.submodule"),
+      success: t("ops.done.submoduleUpdated", { name: submodule }),
+    });
+  }
+
+  updateSubmodule(submodule: string): Promise<RunOutcome> {
+    return this.run(() => submoduleApi.updateSubmodule(this.path, submodule), {
+      label: this.label("ops.label.submodule"),
+      success: t("ops.done.submoduleUpdated", { name: submodule }),
+    });
+  }
+
+  addWorktree(dir: string, branch: WorktreeBranch): Promise<RunOutcome> {
+    return this.run(() => worktreeApi.addWorktree(this.path, dir, branch), {
+      label: this.label("ops.label.worktree"),
+      success: t("ops.done.worktreeAdded", { name: branch.name }),
+    });
+  }
+
+  removeWorktree(worktree: string, force: boolean): Promise<RunOutcome> {
+    return this.run(() => worktreeApi.removeWorktree(this.path, worktree, force), {
+      label: this.label("ops.label.worktree"),
+      success: t("ops.done.worktreeRemoved"),
+    });
+  }
+
+  pruneWorktrees(): Promise<RunOutcome> {
+    return this.run(() => worktreeApi.pruneWorktrees(this.path), {
+      label: this.label("ops.label.worktree"),
+      success: t("ops.done.worktreesPruned"),
     });
   }
 
@@ -453,12 +540,16 @@ export class RepoOps {
     message: string | null,
     includeUntracked: boolean,
     keepIndex: boolean,
+    stagedOnly = false,
   ): Promise<RunOutcome> {
-    return this.run(() => stashApi.stashSave(this.path, message, includeUntracked, keepIndex), {
-      label: this.label("ops.label.stash"),
-      success: t("ops.done.stash"),
-      activity: "stash",
-    });
+    return this.run(
+      () => stashApi.stashSave(this.path, message, includeUntracked, keepIndex, stagedOnly),
+      {
+        label: this.label("ops.label.stash"),
+        success: t("ops.done.stash"),
+        activity: "stash",
+      },
+    );
   }
 
   stashApply(index: number): Promise<RunOutcome> {
@@ -626,6 +717,8 @@ export function ensureOps(path: string): void {
 /** Reacts to a file watcher notification. */
 export function handleOpsChanged(event: RepoChangedEvent): void {
   opsByRepo.get(event.path)?.scheduleStateRefresh();
+  // Worktrees and submodule pointers move with refs and HEAD.
+  if (event.kind === "refs" || event.kind === "head") getExtras(event.path).scheduleRefresh();
 }
 
 /** Drops state of repositories that are no longer open. */

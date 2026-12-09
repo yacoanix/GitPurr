@@ -205,3 +205,26 @@ export const undoLast = (path: string, force: boolean) =>
 
 export const redoLast = (path: string, force: boolean) =>
   invoke<{ kind: JournalKind }>("redo_last", { path, force });
+
+// ------------------------------------------------------------ tags, ignore
+
+export interface TagDetails {
+  name: string;
+  annotated: boolean;
+  /** Commit the tag finally points at. */
+  targetSha: string;
+  taggerName: string | null;
+  taggerEmail: string | null;
+  /** Unix seconds. */
+  taggerTime: number | null;
+  message: string;
+}
+
+export const getTagDetails = (path: string, name: string) =>
+  invoke<TagDetails>("get_tag_details", { path, name });
+
+export type IgnoreKind = "file" | "extension" | "folder";
+
+/** Appends a pattern for `file` to `.gitignore`; resolves with the pattern written. */
+export const addToGitignore = (path: string, kind: IgnoreKind, file: string) =>
+  invoke<string>("add_to_gitignore", { path, kind, file });

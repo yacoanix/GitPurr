@@ -11,6 +11,7 @@
   import { getGraph, pruneGraphs } from "$lib/stores/graph.svelte";
   import { getHistory, pruneHistories } from "$lib/stores/history.svelte";
   import { pruneCommits } from "$lib/stores/commit.svelte";
+  import { pruneExtras } from "$lib/stores/extras.svelte";
   import { getRepoStatus, pruneStatuses } from "$lib/stores/status.svelte";
   import { pruneSearches } from "$lib/stores/search.svelte";
   import { activeTab, repos } from "$lib/stores/repos.svelte";
@@ -26,6 +27,7 @@
     pruneStatuses(open);
     pruneCommits(open);
     pruneOps(open);
+    pruneExtras(open);
   });
 
   const diffOpen = $derived(
