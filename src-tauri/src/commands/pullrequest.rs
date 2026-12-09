@@ -107,8 +107,7 @@ pub async fn checkout_pull_request(
         let found = pr::detail(&account, &secret, &info, number)?;
         let plan: CheckoutPlan = pr::checkout_plan(&info, &found)?;
         let mut sink = emitter(app, repo_path.clone(), "fetch");
-        git_pr::checkout(&repo_path, &plan, &mut sink)?;
-        Ok(plan.local_branch)
+        git_pr::checkout(&repo_path, &plan, &mut sink)
     })
     .await
 }

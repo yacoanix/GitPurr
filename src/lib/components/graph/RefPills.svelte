@@ -11,7 +11,7 @@
   import { prForRef } from "$lib/stores/pullrequests";
   import { dropKey, type DragSource } from "./dnd";
   import type { MenuTarget } from "./menus";
-  import { fitPills, groupRefs, type RefPill } from "./refs";
+  import { fitPills, groupRefs, prBadgeWidth, type RefPill } from "./refs";
 
   interface Props {
     path: string;
@@ -94,7 +94,12 @@
   }
 
   const pills = $derived(groupRefs(refs));
-  const fit = $derived(fitPills(pills, width - 12));
+  const fit = $derived(
+    fitPills(pills, width - 12, (p) => {
+      const pr = prOf(p);
+      return pr ? prBadgeWidth(pr.number) : 0;
+    }),
+  );
   const hiddenTitle = $derived(fit.hidden.map((p) => p.title).join("\n"));
 </script>
 

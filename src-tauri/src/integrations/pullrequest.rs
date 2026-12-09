@@ -206,7 +206,18 @@ pub struct CheckoutPlan {
     pub source: String,
     /// Ref on `source`, e.g. `refs/pull/7/head`.
     pub src_ref: String,
+    /// Fallback local branch (`pr-N`, no upstream).
     pub local_branch: String,
+    /// Same-repository pull request: the branch of the hosting remote to check out as a local
+    /// branch of the same name tracking it, preferred over the fallback.
+    pub track: Option<TrackedBranch>,
+}
+
+/// A branch of a remote that a local branch of the same name can track.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TrackedBranch {
+    pub remote: String,
+    pub branch: String,
 }
 
 /// Local branch used for a pull request head.
@@ -240,10 +251,15 @@ pub fn checkout_plan(repo: &HostingInfo, pr: &PullRequest) -> AppResult<Checkout
             }
         }
     };
+    let track = pr.same_repo.then(|| TrackedBranch {
+        remote: repo.remote.clone(),
+        branch: pr.source_branch.clone(),
+    });
     Ok(CheckoutPlan {
         source,
         src_ref,
         local_branch,
+        track,
     })
 }
 
@@ -326,6 +342,26 @@ mod tests {
         assert_eq!(p.local_branch, "pr-7");
         let p = checkout_plan(&info(ProviderKind::Gitlab), &pr(false, None)).unwrap();
         assert_eq!(p.src_ref, "refs/merge-requests/7/head");
+        assert_eq!(p.track, None);
+    }
+
+    #[test]
+    fn same_repo_pull_requests_track_their_source_branch() {
+        for kind in [
+            ProviderKind::Github,
+            ProviderKind::Gitlab,
+            ProviderKind::Bitbucket,
+        ] {
+            let p = checkout_plan(&info(kind), &pr(true, None)).unwrap();
+            assert_eq!(
+                p.track,
+                Some(TrackedBranch {
+                    remote: "origin".into(),
+                    branch: "feat/x".into()
+                })
+            );
+            assert_eq!(p.local_branch, "pr-7");
+        }
     }
 
     #[test]
