@@ -3,6 +3,13 @@
 All notable changes to this project are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/) and the project uses [SemVer](https://semver.org/).
 
+## [0.5.0-beta.1] - 2026-12-09
+
+### Features
+
+- **ui**: Keyboard shortcuts, full settings, theme editor and layout polish (#15)
+- **core**: Check for and install updates automatically (#16)
+
 ## [0.4.0-beta.1] - 2026-12-09
 
 ### Features
