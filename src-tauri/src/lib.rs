@@ -1,18 +1,38 @@
 mod commands;
 mod error;
 mod git;
+mod launch;
 mod recent;
 mod watcher;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+
+    // A second launch forwards its paths to the running instance and exits.
+    #[cfg(desktop)]
+    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
+        use tauri::{Emitter, Manager};
+        let paths = launch::resolve_paths(args.iter().skip(1), std::path::Path::new(&cwd));
+        if let Some(window) = app.get_webview_window("main") {
+            let _ = window.unminimize();
+            let _ = window.show();
+            let _ = window.set_focus();
+        }
+        let _ = app.emit("app://open-paths", paths);
+    }));
+
+    builder
+        .manage(launch::LaunchPaths(std::sync::Mutex::new(
+            launch::from_env(),
+        )))
         .manage(git::graph::GraphCache::default())
         .manage(watcher::Watchers::default())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
             commands::app::app_info,
+            launch::get_launch_paths,
             commands::repo::open_repository,
             commands::repo::get_recent_repos,
             commands::repo::remove_recent_repo,

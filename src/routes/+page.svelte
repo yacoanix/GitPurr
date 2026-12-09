@@ -13,15 +13,37 @@
   import Toast from "$lib/components/common/Toast.svelte";
   import DialogHost from "$lib/components/common/DialogHost.svelte";
   import DropOverlay from "$lib/components/common/DropOverlay.svelte";
-  import { dismissError, repos, restoreTabs } from "$lib/stores/repos.svelte";
+  import {
+    dismissError,
+    openLaunchPaths,
+    openPaths,
+    repos,
+    restoreTabs,
+  } from "$lib/stores/repos.svelte";
+  import { onOpenPaths } from "$lib/api/repo";
   import { initRepoEvents } from "$lib/stores/watch";
   import StatusBar from "$lib/components/layout/StatusBar.svelte";
 
   onMount(() => {
     initTheme();
     setLocale(prefs.locale ?? i18n.locale);
-    void restoreTabs();
-    return initRepoEvents();
+    void restoreTabs().then(openLaunchPaths);
+    const stopEvents = initRepoEvents();
+    let unlistenPaths: (() => void) | undefined;
+    let disposed = false;
+    onOpenPaths((paths) => void openPaths(paths))
+      .then((fn) => {
+        if (disposed) fn();
+        else unlistenPaths = fn;
+      })
+      .catch(() => {
+        // Not running inside Tauri: no second-instance events.
+      });
+    return () => {
+      disposed = true;
+      unlistenPaths?.();
+      stopEvents();
+    };
   });
 </script>
 

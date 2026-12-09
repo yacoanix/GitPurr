@@ -1,5 +1,6 @@
 import {
   errorMessage,
+  getLaunchPaths,
   listRefs,
   openRepository,
   type RefsInfo,
@@ -169,4 +170,18 @@ export function resetRepos(): void {
   repos.activeId = null;
   repos.welcomeOpen = false;
   repos.error = null;
+}
+
+/** Opens repositories in order (the last one ends up active). Failures show the error toast. */
+export async function openPaths(paths: string[]): Promise<void> {
+  for (const path of paths) await openRepo(path);
+}
+
+/** Opens the repositories passed on the command line, if any. Never throws. */
+export async function openLaunchPaths(): Promise<void> {
+  try {
+    await openPaths(await getLaunchPaths());
+  } catch {
+    // Not running inside Tauri or no launch paths available.
+  }
 }
