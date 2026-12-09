@@ -66,6 +66,8 @@ export interface MenuContext {
   locked: boolean;
   /** Known hosting service of the remote, to offer "Open on ...". */
   webHost?: WebHost | null;
+  /** Whether the graph currently shows the branch (local name or `origin/name`). */
+  isVisible?: (kind: "local" | "remote", name: string) => boolean;
 }
 
 function commitMenu(target: Extract<MenuTarget, { type: "commit" }>, ctx: MenuContext): MenuItem[] {
@@ -184,6 +186,19 @@ function integrate(ref: string, ctx: MenuContext, same: boolean): MenuItem[] {
   ];
 }
 
+/** Show/hide and "show only" entries of a branch. */
+function visibilityItems(ctx: MenuContext, kind: "local" | "remote", name: string): MenuItem[] {
+  const shown = ctx.isVisible?.(kind, name) ?? true;
+  return [
+    {
+      id: "toggle-visible",
+      label: shown ? t("menu.hideBranch") : t("menu.showBranch"),
+      separator: true,
+    },
+    { id: "solo", label: t("menu.showOnlyBranch") },
+  ];
+}
+
 function localMenu(target: Extract<MenuTarget, { type: "local" }>, ctx: MenuContext): MenuItem[] {
   const off = ctx.locked;
   const items: MenuItem[] = [
@@ -225,6 +240,7 @@ function localMenu(target: Extract<MenuTarget, { type: "local" }>, ctx: MenuCont
       danger: true,
     });
   }
+  items.push(...visibilityItems(ctx, "local", target.name));
   items.push({ id: "copy-name", label: t("menu.copyName"), separator: true });
   return items;
 }
@@ -252,6 +268,7 @@ function remoteMenu(target: Extract<MenuTarget, { type: "remote" }>, ctx: MenuCo
       danger: true,
       separator: true,
     },
+    ...visibilityItems(ctx, "remote", target.fullName),
     { id: "copy-name", label: t("menu.copyName"), separator: true },
   ];
 }

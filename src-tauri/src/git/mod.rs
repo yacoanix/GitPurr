@@ -1,11 +1,13 @@
 //! Git operations: reads through `git2`, writes and network operations through the system git CLI.
 
 pub mod cli;
+pub mod clone;
 pub mod commit;
 pub mod diff;
 pub mod gitignore;
 pub mod graph;
 pub mod history;
+pub mod init;
 pub mod journal;
 pub mod ops;
 pub mod patch;

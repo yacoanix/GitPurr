@@ -1,6 +1,7 @@
 //! Tauri commands exposed to the frontend.
 
 pub mod app;
+pub mod clone;
 pub mod commit;
 pub mod diff;
 pub mod graph;

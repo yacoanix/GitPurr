@@ -22,7 +22,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
 use git2::{Oid, Repository, Sort};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::error::{AppError, AppResult};
 
@@ -405,17 +405,75 @@ fn label_order(a: &RefLabel, b: &RefLabel) -> Ordering {
         .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
 }
 
+/// Which branches seed the history walk.
+#[derive(Debug, Clone, Copy, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum RefScope {
+    /// Every branch and tag.
+    #[default]
+    All,
+    /// Only the checked-out branch (or the detached HEAD).
+    Current,
+    /// Every branch except those listed in [`GraphFilter::hidden`].
+    Selected,
+}
+
+/// What the graph shows. The default shows everything.
+#[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct GraphFilter {
+    pub scope: RefScope,
+    /// Full ref names (`refs/heads/x`, `refs/remotes/origin/x`) hidden in `Selected` scope.
+    pub hidden: Vec<String>,
+    pub hide_remotes: bool,
+    /// Case-insensitive substring of the author name or email.
+    pub author: String,
+    /// File or folder the commits must touch (relative to the repository root).
+    pub path: String,
+}
+
+impl GraphFilter {
+    /// True when the branch tips are restricted (tags then stop being walk tips).
+    fn restricts_refs(&self) -> bool {
+        self.hide_remotes
+            || self.scope == RefScope::Current
+            || (self.scope == RefScope::Selected && !self.hidden.is_empty())
+    }
+
+    /// True when commits are dropped by author or path.
+    pub fn filters_commits(&self) -> bool {
+        !self.author.trim().is_empty() || !normalize_path(&self.path).is_empty()
+    }
+
+    fn branch_visible(&self, full: &str, kind: RefKind, is_current: bool) -> bool {
+        if kind == RefKind::Remote && self.hide_remotes {
+            return false;
+        }
+        match self.scope {
+            RefScope::All => true,
+            RefScope::Current => kind == RefKind::Local && is_current,
+            RefScope::Selected => !self.hidden.iter().any(|h| h == full),
+        }
+    }
+}
+
+/// Forward slashes, no leading or trailing slash.
+fn normalize_path(path: &str) -> String {
+    path.trim().replace('\\', "/").trim_matches('/').to_string()
+}
+
 struct Collected {
     tips: Vec<Oid>,
     labels: HashMap<Oid, Vec<RefLabel>>,
 }
 
-fn collect_refs(repo: &Repository) -> AppResult<Collected> {
+fn collect_refs(repo: &Repository, filter: &GraphFilter) -> AppResult<Collected> {
     let head_ref = repo.head().ok();
     let current_branch = head_ref
         .as_ref()
         .filter(|h| h.is_branch())
         .and_then(|h| h.name().ok().map(str::to_string));
+    let restricted = filter.restricts_refs();
     let mut tips = Vec::new();
     let mut labels: HashMap<Oid, Vec<RefLabel>> = HashMap::new();
     let mut add = |oid: Oid, label: RefLabel, tip: bool| {
@@ -444,6 +502,14 @@ fn collect_refs(repo: &Repository) -> AppResult<Collected> {
             continue;
         };
         let is_current = kind == RefKind::Local && current_branch.as_deref() == Some(full);
+        // Tags only seed the walk while no branch is hidden; otherwise they stay as labels.
+        let tip = match kind {
+            RefKind::Tag => !restricted,
+            _ => filter.branch_visible(full, kind, is_current),
+        };
+        if kind != RefKind::Tag && !tip {
+            continue;
+        }
         add(
             commit.id(),
             RefLabel {
@@ -451,7 +517,7 @@ fn collect_refs(repo: &Repository) -> AppResult<Collected> {
                 kind,
                 is_current,
             },
-            true,
+            tip,
         );
     }
 
@@ -477,17 +543,90 @@ fn collect_refs(repo: &Repository) -> AppResult<Collected> {
     Ok(Collected { tips, labels })
 }
 
-/// Builds the full graph for the repository at `path`.
-pub fn build_graph(path: &str) -> AppResult<Graph> {
-    let mut repo = Repository::open(path)?;
-    let Collected { tips, mut labels } = collect_refs(&repo)?;
+/// Kept commits in display order and their rewritten parents.
+type Simplified = (Vec<Oid>, HashMap<Oid, Vec<Oid>>);
 
-    // Stash commits: (stash commit, its first parent, index).
+/// Commits matching the author/path filter, with their parents rewritten to the nearest kept
+/// ancestors so the lane layout stays connected. `order` is children-first.
+fn simplify_history(
+    repo: &Repository,
+    order: &[Oid],
+    filter: &GraphFilter,
+) -> AppResult<Simplified> {
+    let author = filter.author.trim().to_lowercase();
+    let path = normalize_path(&filter.path);
+    let mut resolved: HashMap<Oid, Vec<Oid>> = HashMap::with_capacity(order.len());
+    // Id of the filtered path's entry per commit (`None` when absent).
+    let mut entries: HashMap<Oid, Option<Oid>> = HashMap::new();
+    let mut display: HashMap<Oid, Vec<Oid>> = HashMap::new();
+    let mut kept: HashSet<Oid> = HashSet::new();
+    for &oid in order.iter().rev() {
+        let commit = repo.find_commit(oid)?;
+        let mut parents: Vec<Oid> = Vec::new();
+        for parent in commit.parent_ids() {
+            if let Some(list) = resolved.get(&parent) {
+                for &p in list {
+                    if !parents.contains(&p) {
+                        parents.push(p);
+                    }
+                }
+            }
+        }
+        let mut keep = true;
+        if !author.is_empty() {
+            let a = commit.author();
+            let text = format!("{} <{}>", lossy(a.name_bytes()), lossy(a.email_bytes()));
+            keep = text.to_lowercase().contains(&author);
+        }
+        if !path.is_empty() {
+            let entry = commit
+                .tree()?
+                .get_path(std::path::Path::new(&path))
+                .ok()
+                .map(|e| e.id());
+            entries.insert(oid, entry);
+            // A commit touches the path when it differs from every parent (or is a root).
+            let touches = match commit.parent_count() {
+                0 => entry.is_some(),
+                _ => commit
+                    .parent_ids()
+                    .all(|p| entries.get(&p).copied().flatten() != entry),
+            };
+            keep = keep && touches;
+        }
+        if keep {
+            kept.insert(oid);
+            display.insert(oid, parents);
+            resolved.insert(oid, vec![oid]);
+        } else {
+            resolved.insert(oid, parents);
+        }
+    }
+    let kept_order = order.iter().copied().filter(|o| kept.contains(o)).collect();
+    Ok((kept_order, display))
+}
+
+/// Builds the full, unfiltered graph for the repository at `path`.
+#[cfg(test)]
+pub fn build_graph(path: &str) -> AppResult<Graph> {
+    build_graph_filtered(path, &GraphFilter::default())
+}
+
+/// Builds the graph for the repository at `path`, showing only what `filter` allows.
+pub fn build_graph_filtered(path: &str, filter: &GraphFilter) -> AppResult<Graph> {
+    let mut repo = Repository::open(path)?;
+    let Collected { tips, mut labels } = collect_refs(&repo, filter)?;
+    let commit_filter = filter.filters_commits();
+    let restricted = filter.restricts_refs();
+
+    // Stash commits: (stash commit, its first parent, index). Hidden while commits are filtered.
     let mut stash_list: Vec<(Oid, usize)> = Vec::new();
-    repo.stash_foreach(|index, _, oid| {
-        stash_list.push((*oid, index));
-        true
-    })?;
+    if !commit_filter {
+        repo.stash_foreach(|index, _, oid| {
+            stash_list.push((*oid, index));
+            true
+        })?;
+    }
     let mut stash_base: HashMap<Oid, Oid> = HashMap::new();
     let mut stash_entries: Vec<(Oid, Oid)> = Vec::new();
     for (oid, index) in &stash_list {
@@ -503,11 +642,27 @@ pub fn build_graph(path: &str) -> AppResult<Graph> {
         });
     }
 
-    // Walk everything except stashes; the walk includes each stash's base commit.
+    // Walk everything except stashes; the walk includes each stash's base commit unless
+    // branches are hidden, in which case only stashes sitting on visible commits remain.
     let mut walk = repo.revwalk()?;
     walk.set_sorting(Sort::TOPOLOGICAL | Sort::TIME)?;
     for tip in &tips {
         walk.push(*tip)?;
+    }
+    if restricted {
+        let mut probe = repo.revwalk()?;
+        for tip in &tips {
+            probe.push(*tip)?;
+        }
+        let reachable: HashSet<Oid> = probe.collect::<Result<_, _>>()?;
+        stash_entries.retain(|(stash, base)| {
+            let keep = reachable.contains(base);
+            if !keep {
+                stash_base.remove(stash);
+                labels.remove(stash);
+            }
+            keep
+        });
     }
     for (_, base) in &stash_entries {
         walk.push(*base)?;
@@ -530,6 +685,13 @@ pub fn build_graph(path: &str) -> AppResult<Graph> {
         order.insert(at, *stash);
     }
 
+    let mut simplified: Option<HashMap<Oid, Vec<Oid>>> = None;
+    if commit_filter {
+        let (kept, parents) = simplify_history(&repo, &order, filter)?;
+        order = kept;
+        simplified = Some(parents);
+    }
+
     let present: HashSet<Oid> = order.iter().copied().collect();
     let mut input = LayoutInput::with_capacity(order.len());
     let mut parent_buf: Vec<Oid> = Vec::with_capacity(4);
@@ -537,6 +699,8 @@ pub fn build_graph(path: &str) -> AppResult<Graph> {
         parent_buf.clear();
         if let Some(base) = stash_base.get(oid) {
             parent_buf.push(*base);
+        } else if let Some(map) = &simplified {
+            parent_buf.extend(map.get(oid).into_iter().flatten().copied());
         } else {
             let commit = repo.find_commit(*oid)?;
             parent_buf.extend(commit.parent_ids().filter(|p| present.contains(p)));
@@ -560,6 +724,21 @@ pub fn build_graph(path: &str) -> AppResult<Graph> {
         stashes,
         head_sha,
     })
+}
+
+/// Resolves a sha prefix, branch, tag or any revision expression to a commit id.
+pub fn resolve_commit(path: &str, query: &str) -> AppResult<Option<String>> {
+    let query = query.trim();
+    if query.is_empty() {
+        return Ok(None);
+    }
+    let repo = Repository::open(path)?;
+    // Ambiguous or unknown names simply do not resolve.
+    Ok(repo
+        .revparse_single(query)
+        .ok()
+        .and_then(|obj| obj.peel_to_commit().ok())
+        .map(|c| c.id().to_string()))
 }
 
 pub(crate) fn lossy(bytes: &[u8]) -> String {
@@ -1044,5 +1223,342 @@ mod tests {
         assert_eq!(cache.get("x").unwrap().total(), 1);
         cache.remove("x");
         assert!(cache.get("x").is_err());
+    }
+
+    // ------------------------------------------------------------------ filters
+
+    use git2::Signature;
+
+    fn names(graph: &Graph, fx: &Fixture) -> Vec<String> {
+        graph
+            .rows(fx.path_str(), 0, usize::MAX)
+            .unwrap()
+            .into_iter()
+            .map(|r| r.summary)
+            .collect()
+    }
+
+    fn filtered(fx: &Fixture, filter: &GraphFilter) -> Graph {
+        build_graph_filtered(fx.path_str(), filter).unwrap()
+    }
+
+    /// Commits `file` on the current HEAD as `author`.
+    fn commit_by(fx: &Fixture, file: &str, content: &str, message: &str, author: &str) -> Oid {
+        std::fs::write(fx.dir.path().join(file), content).unwrap();
+        let mut index = fx.repo.index().unwrap();
+        index.add_path(std::path::Path::new(file)).unwrap();
+        index.write().unwrap();
+        let tree = fx.repo.find_tree(index.write_tree().unwrap()).unwrap();
+        let sig =
+            Signature::now(author, &format!("{}@example.com", author.to_lowercase())).unwrap();
+        let parents: Vec<git2::Commit> = match fx.repo.head() {
+            Ok(h) => vec![h.peel_to_commit().unwrap()],
+            Err(_) => vec![],
+        };
+        let refs: Vec<&git2::Commit> = parents.iter().collect();
+        fx.repo
+            .commit(Some("HEAD"), &sig, &sig, message, &tree, &refs)
+            .unwrap()
+    }
+
+    /// base on main, then `side` (from base) with one commit and `main` with one commit.
+    fn forked() -> (Fixture, Oid, Oid, Oid) {
+        let fx = Fixture::new();
+        let base = fx.commit("a.txt", "base", "base");
+        fx.branch("side", base);
+        let main = fx.commit("a.txt", "main", "on main");
+        fx.repo.set_head("refs/heads/side").unwrap();
+        let side = fx.commit("s.txt", "side", "on side");
+        fx.repo.set_head("refs/heads/main").unwrap();
+        (fx, base, main, side)
+    }
+
+    #[test]
+    fn default_filter_changes_nothing() {
+        let (fx, ..) = forked();
+        assert_eq!(filtered(&fx, &GraphFilter::default()).total(), 3);
+        assert_eq!(build_graph(fx.path_str()).unwrap().total(), 3);
+    }
+
+    #[test]
+    fn hidden_branch_is_not_walked_or_labelled() {
+        let (fx, _, _, side) = forked();
+        let filter = GraphFilter {
+            scope: RefScope::Selected,
+            hidden: vec!["refs/heads/side".into()],
+            ..GraphFilter::default()
+        };
+        let graph = filtered(&fx, &filter);
+        assert_eq!(names(&graph, &fx), ["on main", "base"]);
+        assert!(graph.find_row(&side.to_string()).is_none());
+        let rows = graph.rows(fx.path_str(), 0, 10).unwrap();
+        assert!(rows.iter().flat_map(|r| &r.refs).all(|l| l.name != "side"));
+    }
+
+    #[test]
+    fn selected_scope_without_hidden_refs_shows_everything() {
+        let (fx, ..) = forked();
+        let filter = GraphFilter {
+            scope: RefScope::Selected,
+            ..GraphFilter::default()
+        };
+        assert_eq!(filtered(&fx, &filter).total(), 3);
+    }
+
+    #[test]
+    fn current_scope_walks_only_head() {
+        let (fx, _, _, side) = forked();
+        let filter = GraphFilter {
+            scope: RefScope::Current,
+            ..GraphFilter::default()
+        };
+        let graph = filtered(&fx, &filter);
+        assert_eq!(names(&graph, &fx), ["on main", "base"]);
+        assert!(graph.find_row(&side.to_string()).is_none());
+        // The checked-out branch follows HEAD.
+        fx.repo.set_head("refs/heads/side").unwrap();
+        assert_eq!(names(&filtered(&fx, &filter), &fx), ["on side", "base"]);
+    }
+
+    #[test]
+    fn current_scope_keeps_a_detached_head() {
+        let (fx, base, ..) = forked();
+        fx.repo.set_head_detached(base).unwrap();
+        let filter = GraphFilter {
+            scope: RefScope::Current,
+            ..GraphFilter::default()
+        };
+        assert_eq!(names(&filtered(&fx, &filter), &fx), ["base"]);
+    }
+
+    #[test]
+    fn hiding_remotes_drops_their_unique_commits() {
+        let (fx, _, _, side) = forked();
+        // Only a remote-tracking ref reaches the side commit.
+        fx.remote_ref("origin", "side", side);
+        fx.repo
+            .find_branch("side", git2::BranchType::Local)
+            .unwrap()
+            .delete()
+            .unwrap();
+        assert_eq!(filtered(&fx, &GraphFilter::default()).total(), 3);
+        let filter = GraphFilter {
+            hide_remotes: true,
+            ..GraphFilter::default()
+        };
+        let graph = filtered(&fx, &filter);
+        assert_eq!(graph.total(), 2);
+        assert!(graph.find_row(&side.to_string()).is_none());
+    }
+
+    #[test]
+    fn tags_do_not_resurrect_hidden_branches() {
+        let (fx, _, _, side) = forked();
+        fx.lightweight_tag("v1", side);
+        let hide = GraphFilter {
+            scope: RefScope::Selected,
+            hidden: vec!["refs/heads/side".into()],
+            ..GraphFilter::default()
+        };
+        assert_eq!(filtered(&fx, &hide).total(), 2);
+        // Tags are still decorations of visible commits.
+        let main_tag = fx.commit("a.txt", "again", "tagged");
+        fx.lightweight_tag("v2", main_tag);
+        let graph = filtered(&fx, &hide);
+        let rows = graph.rows(fx.path_str(), 0, 10).unwrap();
+        assert!(rows[0].refs.iter().any(|l| l.name == "v2"));
+        assert_eq!(filtered(&fx, &GraphFilter::default()).total(), 4);
+    }
+
+    #[test]
+    fn stash_on_a_hidden_commit_disappears() {
+        let (mut fx, _, _, _) = forked();
+        let stash = fx.stash("a.txt", "wip");
+        let all = filtered(&fx, &GraphFilter::default());
+        assert!(all.find_row(&stash.to_string()).is_some());
+        let current = GraphFilter {
+            scope: RefScope::Current,
+            ..GraphFilter::default()
+        };
+        assert!(
+            filtered(&fx, &current)
+                .find_row(&stash.to_string())
+                .is_some()
+        );
+        // On the side branch the stash base (main tip) is no longer visible.
+        fx.repo.set_head("refs/heads/side").unwrap();
+        assert!(
+            filtered(&fx, &current)
+                .find_row(&stash.to_string())
+                .is_none()
+        );
+        // Commit filters hide stashes altogether.
+        let by_author = GraphFilter {
+            author: "tester".into(),
+            ..GraphFilter::default()
+        };
+        assert!(
+            filtered(&fx, &by_author)
+                .find_row(&stash.to_string())
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn author_filter_matches_name_or_email_case_insensitively() {
+        let fx = Fixture::new();
+        commit_by(&fx, "a.txt", "1", "ann one", "Ann");
+        commit_by(&fx, "a.txt", "2", "bob one", "Bob");
+        commit_by(&fx, "a.txt", "3", "ann two", "Ann");
+        let by = |author: &str| GraphFilter {
+            author: author.into(),
+            ..GraphFilter::default()
+        };
+        assert_eq!(
+            names(&filtered(&fx, &by("ANN")), &fx),
+            ["ann two", "ann one"]
+        );
+        assert_eq!(names(&filtered(&fx, &by("bob@example")), &fx), ["bob one"]);
+        assert_eq!(filtered(&fx, &by("nobody")).total(), 0);
+        assert_eq!(filtered(&fx, &by("  ")).total(), 3);
+    }
+
+    #[test]
+    fn author_filter_keeps_the_lane_layout_connected() {
+        // base(Ann) <- m1(Bob) <- M(Ann, merge of m1 and s1); s1(Ann) <- base
+        let fx = Fixture::new();
+        let base = commit_by(&fx, "a.txt", "base", "base", "Ann");
+        fx.branch("side", base);
+        let m1 = commit_by(&fx, "a.txt", "m1", "m1", "Bob");
+        fx.repo.set_head("refs/heads/side").unwrap();
+        let s1 = commit_by(&fx, "s.txt", "s1", "s1", "Ann");
+        fx.repo.set_head("refs/heads/main").unwrap();
+        let sig = Signature::now("Ann", "ann@example.com").unwrap();
+        let m1c = fx.repo.find_commit(m1).unwrap();
+        let s1c = fx.repo.find_commit(s1).unwrap();
+        let tree = m1c.tree().unwrap();
+        let merge = fx
+            .repo
+            .commit(Some("HEAD"), &sig, &sig, "M", &tree, &[&m1c, &s1c])
+            .unwrap();
+
+        let filter = GraphFilter {
+            author: "ann".into(),
+            ..GraphFilter::default()
+        };
+        let graph = filtered(&fx, &filter);
+        assert_eq!(graph.total(), 3);
+        assert!(graph.find_row(&m1.to_string()).is_none());
+        check_invariants(&graph.layout);
+        // M links straight to base (through the dropped m1) and merges s1: two lanes.
+        assert_eq!(graph.find_row(&merge.to_string()), Some(0));
+        assert_eq!(graph.layout.lines_of(0).len(), 2);
+        assert!(graph.layout.lines_of(0).iter().any(|l| l.is_merge));
+        // Nothing dangles below the last row.
+        assert!(graph.layout.lines_of(graph.total() - 1).is_empty());
+        assert_eq!(graph.layout.max_columns, 2);
+    }
+
+    #[test]
+    fn path_filter_keeps_only_commits_that_touch_it() {
+        let fx = Fixture::new();
+        fx.commit("a.txt", "1", "add a");
+        std::fs::create_dir(fx.dir.path().join("dir")).unwrap();
+        fx.commit("dir/b.txt", "1", "add b");
+        fx.commit("a.txt", "2", "change a");
+        fx.commit("dir/b.txt", "2", "change b");
+        let by = |path: &str| GraphFilter {
+            path: path.into(),
+            ..GraphFilter::default()
+        };
+        assert_eq!(
+            names(&filtered(&fx, &by("a.txt")), &fx),
+            ["change a", "add a"]
+        );
+        assert_eq!(
+            names(&filtered(&fx, &by("dir/b.txt")), &fx),
+            ["change b", "add b"]
+        );
+        // Folders and Windows separators work too.
+        assert_eq!(
+            names(&filtered(&fx, &by("dir")), &fx),
+            ["change b", "add b"]
+        );
+        assert_eq!(
+            names(&filtered(&fx, &by("\\dir\\")), &fx),
+            ["change b", "add b"]
+        );
+        assert_eq!(filtered(&fx, &by("missing.txt")).total(), 0);
+        let graph = filtered(&fx, &by("a.txt"));
+        check_invariants(&graph.layout);
+        assert!(graph.layout.lines_of(graph.total() - 1).is_empty());
+    }
+
+    #[test]
+    fn author_and_path_filters_combine() {
+        let fx = Fixture::new();
+        commit_by(&fx, "a.txt", "1", "ann a", "Ann");
+        commit_by(&fx, "b.txt", "1", "ann b", "Ann");
+        commit_by(&fx, "a.txt", "2", "bob a", "Bob");
+        let filter = GraphFilter {
+            author: "ann".into(),
+            path: "a.txt".into(),
+            ..GraphFilter::default()
+        };
+        assert_eq!(names(&filtered(&fx, &filter), &fx), ["ann a"]);
+    }
+
+    #[test]
+    fn commit_filters_apply_together_with_hidden_branches() {
+        let (fx, _, _, side) = forked();
+        let filter = GraphFilter {
+            scope: RefScope::Current,
+            path: "s.txt".into(),
+            ..GraphFilter::default()
+        };
+        // s.txt only exists on the hidden branch.
+        assert_eq!(filtered(&fx, &filter).total(), 0);
+        let all = GraphFilter {
+            path: "s.txt".into(),
+            ..GraphFilter::default()
+        };
+        assert_eq!(filtered(&fx, &all).find_row(&side.to_string()), Some(0));
+    }
+
+    #[test]
+    fn filter_deserializes_from_the_frontend_shape() {
+        let filter: GraphFilter = serde_json::from_str(
+            r#"{"scope":"selected","hidden":["refs/heads/x"],"hideRemotes":true,"author":"a","path":"p"}"#,
+        )
+        .unwrap();
+        assert_eq!(filter.scope, RefScope::Selected);
+        assert!(filter.hide_remotes && filter.filters_commits());
+        let empty: GraphFilter = serde_json::from_str("{}").unwrap();
+        assert_eq!(empty, GraphFilter::default());
+    }
+
+    #[test]
+    fn resolves_prefixes_branches_and_tags() {
+        let (fx, base, main, side) = forked();
+        fx.lightweight_tag("v1", base);
+        fx.annotated_tag("v2", side);
+        let p = fx.path_str();
+        let sha = |o: Oid| Some(o.to_string());
+        assert_eq!(
+            resolve_commit(p, &main.to_string()[..8]).unwrap(),
+            sha(main)
+        );
+        assert_eq!(resolve_commit(p, "side").unwrap(), sha(side));
+        assert_eq!(resolve_commit(p, " main ").unwrap(), sha(main));
+        assert_eq!(resolve_commit(p, "v1").unwrap(), sha(base));
+        assert_eq!(
+            resolve_commit(p, "v2").unwrap(),
+            sha(side),
+            "annotated tags peel"
+        );
+        assert_eq!(resolve_commit(p, "HEAD~1").unwrap(), sha(base));
+        assert_eq!(resolve_commit(p, "nope").unwrap(), None);
+        assert_eq!(resolve_commit(p, "").unwrap(), None);
+        assert_eq!(resolve_commit(p, "zzzzzzz").unwrap(), None);
     }
 }

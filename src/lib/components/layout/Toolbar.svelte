@@ -10,6 +10,7 @@
   import { getRepoOps } from "$lib/stores/ops.svelte";
   import { prefs } from "$lib/stores/prefs.svelte";
   import { progressFor } from "$lib/stores/progress.svelte";
+  import { openClone, openNewRepo } from "$lib/stores/repodialogs.svelte";
   import { openSettings, openShortcuts } from "$lib/stores/settings.svelte";
   import { toggleDetail, toggleSidebar } from "$lib/stores/layout";
   import { withHint } from "$lib/stores/shortcuts";
@@ -253,6 +254,39 @@
     />
   </div>
   <div class="spacer"></div>
+  <button
+    class="icon"
+    title={withHint(t("toolbar.clone"), "cloneRepo")}
+    aria-label={t("toolbar.clone")}
+    onclick={openClone}
+  >
+    <svg viewBox="0 0 16 16" aria-hidden="true">
+      <path
+        d="M8 2v8m0 0L5 7m3 3 3-3M3 13h10"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="1.5"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+      />
+    </svg>
+  </button>
+  <button
+    class="icon"
+    title={withHint(t("toolbar.newRepo"), "newRepo")}
+    aria-label={t("toolbar.newRepo")}
+    onclick={openNewRepo}
+  >
+    <svg viewBox="0 0 16 16" aria-hidden="true">
+      <path
+        d="M8 3v10M3 8h10"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="1.6"
+        stroke-linecap="round"
+      />
+    </svg>
+  </button>
   {#if !welcome}
     <button
       class="icon"

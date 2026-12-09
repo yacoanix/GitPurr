@@ -25,6 +25,9 @@
   import { withHint } from "$lib/stores/shortcuts";
   import { runRepoAction } from "$lib/stores/menuactions";
   import { repoMenu } from "./tabs";
+  import { getFilter } from "$lib/stores/graphfilter.svelte";
+  import { isRefVisible, isRemoteKey, localKey, remoteKey } from "$lib/stores/graphfilter";
+  import { toggleBranch } from "$lib/stores/graphfilteractions";
 
   const collapsed = $derived(prefs.sidebarCollapsed);
   let dragWidth = $state<number | null>(null);
@@ -65,6 +68,17 @@
 
   const tab = $derived(activeTab());
   const refs = $derived(tab?.refs ?? null);
+  const filter = $derived(tab ? getFilter(tab.id) : null);
+  const currentKey = $derived(tab?.info.head ? localKey(tab.info.head) : null);
+
+  function visible(key: string): boolean {
+    return filter ? isRefVisible(filter, key, currentKey) : true;
+  }
+
+  function toggleVisible(event: Event, key: string): void {
+    event.stopPropagation();
+    if (tab) toggleBranch(tab.id, key, refs, currentKey);
+  }
 
   let selected = $state<string | null>(null);
 
@@ -134,6 +148,38 @@
   }
 </script>
 
+{#snippet eye(key: string)}
+  {@const shown = visible(key)}
+  {@const locked = isRemoteKey(key) && !!filter?.hideRemotes}
+  <span
+    class="eye"
+    class:off={!shown}
+    class:locked
+    role="button"
+    tabindex="-1"
+    title={shown ? t("sidebar.hideBranch") : t("sidebar.showBranch")}
+    aria-label={shown ? t("sidebar.hideBranch") : t("sidebar.showBranch")}
+    aria-pressed={shown}
+    onpointerdown={(e) => e.stopPropagation()}
+    onclick={(e) => !locked && toggleVisible(e, key)}
+    onkeydown={() => {}}
+  >
+    <svg viewBox="0 0 16 16" aria-hidden="true">
+      <path
+        d="M1.5 8s2.5-4.5 6.5-4.5S14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8z"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="1.3"
+      />
+      {#if shown}
+        <circle cx="8" cy="8" r="2" fill="currentColor" />
+      {:else}
+        <path d="M2.5 13.5l11-11" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" />
+      {/if}
+    </svg>
+  </span>
+{/snippet}
+
 {#snippet empty()}
   <p class="empty">{t("sidebar.empty")}</p>
 {/snippet}
@@ -168,6 +214,7 @@
             class="item"
             class:selected={selected === key}
             class:head={branch.isHead}
+            class:dim={!visible(localKey(branch.name))}
             class:drop-over={drag.over === dropKey(branch.name)}
             data-drop-branch={branch.name}
             title={branch.upstream ? `${branch.name} → ${branch.upstream}` : branch.name}
@@ -194,6 +241,7 @@
                 ↓{branch.behind}
               </span>
             {/if}
+            {@render eye(localKey(branch.name))}
           </button>
         {:else}
           {@render empty()}
@@ -221,6 +269,7 @@
             <button
               class="item nested"
               class:selected={selected === key}
+              class:dim={!visible(remoteKey(branch.fullName))}
               title={branch.fullName}
               onclick={() => select(key, branch.sha)}
               ondblclick={() => checkout(branch.fullName, true)}
@@ -234,6 +283,7 @@
                 })}
             >
               <span class="name">{branch.name}</span>
+              {@render eye(remoteKey(branch.fullName))}
             </button>
           {/each}
         {:else}
@@ -498,6 +548,36 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+  .item.dim .name {
+    opacity: 0.45;
+  }
+  .eye {
+    margin-left: auto;
+    display: grid;
+    place-items: center;
+    width: 18px;
+    height: 18px;
+    flex-shrink: 0;
+    border-radius: 4px;
+    color: var(--text-faint);
+    opacity: 0;
+  }
+  .eye svg {
+    width: 14px;
+    height: 14px;
+  }
+  .item:hover .eye,
+  .eye.off {
+    opacity: 1;
+  }
+  .eye:hover:not(.locked) {
+    background: var(--hover);
+    color: var(--accent);
+  }
+  .eye.locked {
+    cursor: default;
+    opacity: 0.4;
   }
   .marker {
     flex-shrink: 0;

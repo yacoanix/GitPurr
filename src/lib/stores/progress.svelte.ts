@@ -9,6 +9,7 @@ const RANGES: Record<ProgressPhase, [number, number]> = {
   writing: [25, 90],
   resolving: [80, 98],
   checking: [90, 100],
+  updating: [90, 100],
 };
 
 /** Maps the percentage of one phase to the percentage of the whole operation. */

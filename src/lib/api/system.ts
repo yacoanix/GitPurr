@@ -31,3 +31,18 @@ export function openExternal(url: string): Promise<void> {
     return Promise.reject(new Error("only http(s) links are allowed"));
   return openUrl(url);
 }
+
+export interface GitCheck {
+  /** A git executable was found. */
+  available: boolean;
+  version: string | null;
+  /** Global identity; missing values mean commits would fail. */
+  identity: Identity;
+}
+
+/** Startup check of the git installation; never rejects because git is missing. */
+export const gitCheck = () => invoke<GitCheck>("git_check");
+
+/** Saves `user.name` and `user.email` in the global git configuration. */
+export const setGitIdentity = (name: string, email: string) =>
+  invoke<void>("set_git_identity", { name, email });

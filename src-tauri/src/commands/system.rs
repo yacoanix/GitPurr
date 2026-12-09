@@ -67,6 +67,65 @@ pub async fn git_version() -> AppResult<GitVersion> {
     .await
 }
 
+/// Result of the startup check of the git installation.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct GitCheck {
+    /// A git executable was found in `PATH`.
+    pub available: bool,
+    pub version: Option<String>,
+    /// Global identity; `None` values mean commits would fail.
+    pub identity: Identity,
+}
+
+impl GitCheck {
+    fn missing() -> Self {
+        GitCheck {
+            available: false,
+            version: None,
+            identity: Identity::default(),
+        }
+    }
+}
+
+/// Never fails: a missing git is reported as `available: false`.
+fn check_git() -> GitCheck {
+    if git_executable().is_err() {
+        return GitCheck::missing();
+    }
+    let Ok(output) = run_git(".", &["--version"], None) else {
+        return GitCheck::missing();
+    };
+    GitCheck {
+        available: true,
+        version: Some(parse_version(&output)),
+        identity: identity(".", "--global"),
+    }
+}
+
+#[tauri::command]
+pub async fn git_check() -> AppResult<GitCheck> {
+    blocking(|| Ok(check_git())).await
+}
+
+/// Sets `user.name` and `user.email` in the given git config scope.
+fn write_identity(repo: &str, scope: &str, name: &str, email: &str) -> AppResult<()> {
+    let (name, email) = (name.trim(), email.trim());
+    if name.is_empty() || email.is_empty() || !email.contains('@') {
+        return Err(AppError::Other(
+            "name and a valid email are required".into(),
+        ));
+    }
+    run_git(repo, &["config", scope, "user.name", name], None)?;
+    run_git(repo, &["config", scope, "user.email", email], None)?;
+    Ok(())
+}
+
+/// Saves the identity in the user's global git configuration.
+#[tauri::command]
+pub async fn set_git_identity(name: String, email: String) -> AppResult<()> {
+    blocking(move || write_identity(".", "--global", &name, &email)).await
+}
+
 #[tauri::command]
 pub async fn git_identity(path: Option<String>) -> AppResult<GitIdentity> {
     blocking(move || {
@@ -164,6 +223,42 @@ mod tests {
         let local = got.local.unwrap();
         assert_eq!(local.name.as_deref(), Some("Tester"));
         assert_eq!(local.email, None);
+    }
+
+    #[test]
+    fn check_reports_the_installed_git() {
+        let check = check_git();
+        assert!(check.available);
+        assert!(check.version.is_some_and(|v| !v.is_empty()));
+    }
+
+    #[test]
+    fn writes_and_validates_the_identity() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = dir.path().to_str().unwrap();
+        run_git(repo, &["init", "-q"], None).unwrap();
+        assert!(write_identity(repo, "--local", "", "a@b.c").is_err());
+        assert!(write_identity(repo, "--local", "Ann", "nope").is_err());
+        write_identity(repo, "--local", " Ann ", "ann@example.com").unwrap();
+        let local = identity(repo, "--local");
+        assert_eq!(local.name.as_deref(), Some("Ann"));
+        assert_eq!(local.email.as_deref(), Some("ann@example.com"));
+    }
+
+    #[test]
+    fn missing_identity_values_are_none() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = dir.path().to_str().unwrap();
+        run_git(repo, &["init", "-q"], None).unwrap();
+        assert_eq!(identity(repo, "--local"), Identity::default());
+    }
+
+    #[test]
+    fn missing_git_is_reported_not_raised() {
+        let check = GitCheck::missing();
+        assert!(!check.available);
+        assert!(check.version.is_none());
+        assert_eq!(check.identity, Identity::default());
     }
 
     #[test]
