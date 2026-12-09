@@ -3,6 +3,10 @@
 use reqwest::header::HeaderMap;
 use serde_json::Value;
 
+use serde_json::json;
+
+use super::hosting::HostingInfo;
+use super::pullrequest::{self, NewPullRequest, PrFilter, PrUser, PullRequest};
 use super::{
     Account, ApiRequest, Provider, ProviderKind, RepoSummary, Secret, UserInfo, require, str_field,
 };
@@ -118,6 +122,124 @@ impl Provider for GitHub {
         format!(
             "https://{host}/settings/tokens/new?scopes=repo,read:user,read:org&description=GitPurr"
         )
+    }
+
+    fn pr_list_request(
+        &self,
+        repo: &HostingInfo,
+        filter: PrFilter,
+        page: u32,
+        per_page: u32,
+    ) -> ApiRequest {
+        // GitHub has no "merged" state: merged ones are closed and filtered after parsing.
+        let state = match filter {
+            PrFilter::Open => "open",
+            PrFilter::Closed | PrFilter::Merged => "closed",
+            PrFilter::All => "all",
+        };
+        pullrequest::request(
+            format!("/repos/{}/pulls", repo.path),
+            vec![
+                ("state", state.to_string()),
+                ("sort", "updated".into()),
+                ("direction", "desc".into()),
+                ("per_page", per_page.to_string()),
+                ("page", page.to_string()),
+            ],
+        )
+    }
+
+    fn pr_detail_path(&self, repo: &HostingInfo, number: u64) -> String {
+        format!("/repos/{}/pulls/{number}", repo.path)
+    }
+
+    fn pr_create_request(&self, repo: &HostingInfo, new: &NewPullRequest) -> (String, Value) {
+        (
+            format!("/repos/{}/pulls", repo.path),
+            json!({
+                "title": new.title.trim(),
+                "head": new.source,
+                "base": new.target,
+                "body": new.body,
+                "draft": new.draft,
+            }),
+        )
+    }
+
+    fn parse_pr(&self, json: &Value) -> AppResult<PullRequest> {
+        let number = json
+            .get("number")
+            .and_then(Value::as_u64)
+            .ok_or_else(|| AppError::Network("unexpected answer: missing field 'number'".into()))?;
+        let merged = json.get("merged_at").is_some_and(|v| !v.is_null());
+        let closed = str_field(json, "state").as_deref() == Some("closed");
+        let head_repo = json.pointer("/head/repo");
+        let source_repo = head_repo.and_then(|r| str_field(r, "full_name"));
+        let base_repo = json
+            .pointer("/base/repo")
+            .and_then(|r| str_field(r, "full_name"));
+        let same_repo = source_repo.is_some() && source_repo == base_repo;
+        let author = json.get("user").and_then(|u| {
+            let username = str_field(u, "login")?;
+            Some(PrUser {
+                display_name: username.clone(),
+                avatar_url: str_field(u, "avatar_url"),
+                username,
+            })
+        });
+        Ok(PullRequest {
+            number,
+            title: require(json, "title")?,
+            body: str_field(json, "body"),
+            state: pullrequest::pr_state_from_flags(merged, closed),
+            draft: json.get("draft").and_then(Value::as_bool).unwrap_or(false),
+            author,
+            source_branch: json
+                .pointer("/head/ref")
+                .and_then(Value::as_str)
+                .map(str::to_string)
+                .ok_or_else(|| AppError::Network("unexpected answer: missing source".into()))?,
+            target_branch: json
+                .pointer("/base/ref")
+                .and_then(Value::as_str)
+                .map(str::to_string)
+                .ok_or_else(|| AppError::Network("unexpected answer: missing target".into()))?,
+            source_clone_url: head_repo.and_then(|r| str_field(r, "clone_url")),
+            source_repo,
+            same_repo,
+            created_at: str_field(json, "created_at"),
+            updated_at: str_field(json, "updated_at"),
+            web_url: require(json, "html_url")?,
+        })
+    }
+
+    fn repo_path(&self, repo: &HostingInfo) -> String {
+        format!("/repos/{}", repo.path)
+    }
+
+    fn parse_default_branch(&self, json: &Value) -> Option<String> {
+        str_field(json, "default_branch")
+    }
+
+    fn error_message(&self, json: &Value) -> Option<String> {
+        let details: Vec<String> = json
+            .get("errors")
+            .and_then(Value::as_array)
+            .map(|errs| {
+                errs.iter()
+                    .filter_map(|e| {
+                        e.as_str()
+                            .map(str::to_string)
+                            .or_else(|| str_field(e, "message"))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        if details.is_empty() {
+            str_field(json, "message")
+        } else {
+            Some(details.join("; "))
+        }
     }
 }
 

@@ -6,6 +6,9 @@
   import { getDetail } from "$lib/stores/detail.svelte";
   import { getRepoOps } from "$lib/stores/ops.svelte";
   import { repos } from "$lib/stores/repos.svelte";
+  import { openPrDetail } from "$lib/stores/prdialogs.svelte";
+  import { getPullRequests } from "$lib/stores/pullrequests.svelte";
+  import { prForRef } from "$lib/stores/pullrequests";
   import { dropKey, type DragSource } from "./dnd";
   import type { MenuTarget } from "./menus";
   import { fitPills, groupRefs, type RefPill } from "./refs";
@@ -83,6 +86,13 @@
     beginDrag(event, source, (target, x, y) => showDropMenu(path, source, target, x, y));
   }
 
+  const prStore = $derived(getPullRequests(path));
+
+  /** Open pull request coming from the branch of a pill (cheap lookup by source branch). */
+  function prOf(pill: RefPill) {
+    return prForRef(prStore.bySource, prStore.hosting, pill);
+  }
+
   const pills = $derived(groupRefs(refs));
   const fit = $derived(fitPills(pills, width - 12));
   const hiddenTitle = $derived(fit.hidden.map((p) => p.title).join("\n"));
@@ -150,6 +160,23 @@
         {/if}
         <span class="label">{pill.label}</span>
         {#if pill.current}<span class="check" aria-label={t("graph.current")}>✓</span>{/if}
+        {#if prOf(pill)}
+          {@const pr = prOf(pill)}
+          {#if pr}
+            <button
+              class="pr"
+              title={t("pr.badge.title", { number: pr.number, title: pr.title })}
+              onpointerdown={(e) => e.stopPropagation()}
+              ondblclick={(e) => e.stopPropagation()}
+              onclick={(e) => {
+                e.stopPropagation();
+                openPrDetail(path, pr);
+              }}
+            >
+              PR #{pr.number}
+            </button>
+          {/if}
+        {/if}
       </span>
     {/each}
     {#if fit.hidden.length > 0}
@@ -207,6 +234,23 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+  .pr {
+    flex-shrink: 0;
+    margin-left: 2px;
+    padding: 0 5px;
+    border: none;
+    border-radius: 8px;
+    background: var(--c);
+    color: var(--accent-contrast);
+    font: inherit;
+    font-size: calc(10px * var(--ui-scale, 1));
+    font-weight: 600;
+    line-height: 14px;
+    cursor: pointer;
+  }
+  .pr:hover {
+    filter: brightness(1.15);
   }
   .check {
     flex-shrink: 0;

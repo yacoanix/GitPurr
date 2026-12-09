@@ -7,12 +7,14 @@ import { dialogForError } from "$lib/stores/neterrors";
 import { getRepoOps, type RunOutcome } from "$lib/stores/ops.svelte";
 import { prefs, type PullPref } from "$lib/stores/prefs.svelte";
 import { repos } from "$lib/stores/repos.svelte";
+import { pullRequestsAfterFetch } from "$lib/stores/pullrequests.svelte";
 
 /** When each repository was last fetched successfully (ms since epoch, this session). */
 export const lastFetched: Record<string, number> = $state({});
 
 export function markFetched(path: string, at: number = Date.now()): void {
   lastFetched[path] = at;
+  pullRequestsAfterFetch(path);
 }
 
 /** Pull mode forced by the settings; `null` lets git decide from its configuration. */
@@ -75,6 +77,8 @@ export async function pullCurrent(path: string, mode?: PullMode | null): Promise
 }
 
 export interface PushOptions {
+  /** Remote to push to; the default remote of the branch when omitted. */
+  remote?: string | null;
   branch?: string | null;
   setUpstream?: boolean;
   force?: ForceMode;
@@ -82,8 +86,10 @@ export interface PushOptions {
 
 /** Pushes a branch, walking the user through the missing upstream and rejected pushes. */
 export async function pushBranch(path: string, options: PushOptions = {}): Promise<RunOutcome> {
-  const { branch = null, setUpstream = false, force = "none" } = options;
-  const outcome = await getRepoOps(path).run(() => api.push(path, { branch, setUpstream, force }), {
+  const { branch = null, remote = null, setUpstream = false, force = "none" } = options;
+  // `remote` is only sent when chosen, so the backend keeps picking the default one otherwise.
+  const target = remote ? { branch, remote, setUpstream, force } : { branch, setUpstream, force };
+  const outcome = await getRepoOps(path).run(() => api.push(path, target), {
     label: t("ops.label.push"),
     success: t("ops.done.push"),
     silentKinds: ["noUpstream", "pushRejected"],
