@@ -174,6 +174,67 @@ pub fn get_rebase_plan(path: &str, base: Option<&str>) -> AppResult<RebasePlan> 
     })
 }
 
+/// What a quick action on one commit would touch, so the UI can warn before running it.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct RewriteScope {
+    /// The commit is the tip of the current branch.
+    pub is_head: bool,
+    /// The commit is reachable from the current branch (and HEAD is on a branch).
+    pub on_branch: bool,
+    pub is_merge: bool,
+    pub has_parent: bool,
+    /// The commit is already contained in the upstream branch.
+    pub pushed: bool,
+    /// Its parent is contained in the upstream branch (squash and move-down rewrite it).
+    pub parent_pushed: bool,
+    pub dirty: bool,
+    /// Full message, to prefill a reword.
+    pub message: String,
+}
+
+pub fn get_rewrite_scope(path: &str, sha: &str) -> AppResult<RewriteScope> {
+    let repo = Repository::open(path)?;
+    let head = repo.head()?;
+    let target = repo.revparse_single(sha)?.peel_to_commit()?;
+    let head_oid = head.peel_to_commit()?.id();
+    let on_branch = head.is_branch()
+        && (head_oid == target.id() || repo.graph_descendant_of(head_oid, target.id())?);
+    let upstream_oid = head
+        .is_branch()
+        .then(|| {
+            repo.find_branch(head.shorthand().ok()?, BranchType::Local)
+                .ok()?
+                .upstream()
+                .ok()?
+                .get()
+                .target()
+        })
+        .flatten();
+    let pushed_of = |oid: git2::Oid| {
+        upstream_oid.is_some_and(|u| u == oid || repo.graph_descendant_of(u, oid).unwrap_or(false))
+    };
+    let parent_pushed = target.parent_ids().next().is_some_and(&pushed_of);
+    let mut opts = git2::StatusOptions::new();
+    opts.include_untracked(false).include_ignored(false);
+    let dirty = repo
+        .statuses(Some(&mut opts))?
+        .iter()
+        .any(|e| e.status() != git2::Status::CURRENT);
+    Ok(RewriteScope {
+        is_head: head_oid == target.id(),
+        on_branch,
+        is_merge: target.parent_count() > 1,
+        has_parent: target.parent_count() > 0,
+        pushed: pushed_of(target.id()),
+        parent_pushed,
+        dirty,
+        message: String::from_utf8_lossy(target.message_bytes())
+            .trim_end()
+            .to_string(),
+    })
+}
+
 /// `'quoted'` for `sh`, with backslashes turned into slashes (MSYS paths).
 fn sh_path(path: &Path) -> String {
     let text = path.to_string_lossy().replace('\\', "/");
@@ -517,6 +578,28 @@ mod tests {
         assert_eq!(plan.upstream.as_deref(), Some("origin/main"));
         assert_eq!(plan.branch, "main");
         assert!(!plan.has_merges && !plan.dirty);
+    }
+
+    #[test]
+    fn scope_reports_position_and_pushed_state() {
+        let (fx, shas) = history();
+        g(&fx, &["update-ref", "refs/remotes/origin/main", &shas[1]]);
+        g(
+            &fx,
+            &["remote", "add", "origin", "https://example.invalid/x.git"],
+        );
+        g(&fx, &["branch", "--set-upstream-to=origin/main", "main"]);
+        let head = get_rewrite_scope(fx.path_str(), &shas[3]).unwrap();
+        assert!(head.is_head && head.on_branch && !head.pushed && !head.parent_pushed);
+        let c = get_rewrite_scope(fx.path_str(), &shas[2]).unwrap();
+        assert!(!c.pushed && c.parent_pushed && c.has_parent && !c.is_merge);
+        assert_eq!(c.message, "c");
+        let a = get_rewrite_scope(fx.path_str(), &shas[0]).unwrap();
+        assert!(a.pushed);
+        g(&fx, &["switch", "-c", "other", &shas[0]]);
+        let off = commit(&fx, "o.txt", "o\n", "off");
+        g(&fx, &["switch", "main"]);
+        assert!(!get_rewrite_scope(fx.path_str(), &off).unwrap().on_branch);
     }
 
     #[test]

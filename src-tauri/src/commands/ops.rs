@@ -6,7 +6,7 @@ use crate::git::journal::{self, JournalKindResult, UndoInfo};
 use crate::git::ops::{
     self, ConflictVersions, FastForward, NameCheck, OpResult, OperationState, ResetMode, Side,
 };
-use crate::git::rewrite::{self, QuickAction, RebasePlan, TodoEntry};
+use crate::git::rewrite::{self, QuickAction, RebasePlan, RewriteScope, TodoEntry};
 
 #[tauri::command]
 pub async fn get_rebase_plan(path: String, base: Option<String>) -> AppResult<RebasePlan> {
@@ -33,6 +33,11 @@ pub async fn quick_rewrite(
 ) -> AppResult<OpResult> {
     blocking(move || rewrite::quick_rewrite(&path, &sha, action, message.as_deref(), autostash))
         .await
+}
+
+#[tauri::command]
+pub async fn get_rewrite_scope(path: String, sha: String) -> AppResult<RewriteScope> {
+    blocking(move || rewrite::get_rewrite_scope(&path, &sha)).await
 }
 
 #[tauri::command]

@@ -87,6 +87,7 @@ pub fn run() {
             commands::ops::get_rebase_plan,
             commands::ops::rebase_interactive,
             commands::ops::quick_rewrite,
+            commands::ops::get_rewrite_scope,
             commands::ops::get_undo_info,
             commands::ops::undo_last,
             commands::ops::redo_last,
