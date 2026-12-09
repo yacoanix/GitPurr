@@ -9,16 +9,29 @@
 
 A free, open source desktop Git client focused on a **visual, mouse-driven commit graph**. Fast, lightweight and good-looking, for **Windows** and **Linux**.
 
-> Status: early development (pre-0.1). Not usable yet.
+> Status: public beta. Everyday Git works; expect rough edges until 1.0.
 
-## Goals
+## Install
 
-- Beautiful commit graph with colored branch lanes, refs and tags
-- Click, double-click and drag & drop for everyday Git: checkout, merge, rebase, cherry-pick, reset…
-- Staging by file, hunk or line; commit and amend
-- Fetch / pull / push and stash with one click
+Download the latest installer from [Releases](https://github.com/yacoanix/GitPurr/releases):
+
+- **Windows**: `GitPurr_<version>_x64-setup.exe`
+- **Linux**: `.deb` (Ubuntu/Debian), `.rpm` or `.AppImage`
+
+GitPurr needs `git` installed and on your `PATH`. Installed copies update themselves.
+
+## Features
+
+- Commit graph with colored branch lanes, refs and tags, virtualized for large repositories
+- Click, double-click and drag & drop for everyday Git: checkout, merge, rebase, cherry-pick, revert, reset
+- Visual interactive rebase, quick history edits and undo
+- Staging by file, hunk or line; commit and amend; conflict resolution
+- Fetch / pull / push, auto-fetch and stash with one click
+- Diffs with word-level highlighting, file history, blame and commit comparison
+- Tags, submodules and worktrees
 - Uses your system `git`: your SSH keys, credential manager, hooks and signing just work
-- Dark theme by default, light theme and custom themes; English and Spanish UI
+- Dark theme by default, light theme and a theme editor; English and Spanish UI
+- Keyboard shortcuts and multi-repo tabs
 
 ## Tech
 
