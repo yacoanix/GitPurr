@@ -19,6 +19,30 @@
     parseDepth,
     saveParent,
   } from "./clone";
+  import { listAccountRepos, type RepoSummary } from "$lib/api/integrations";
+  import { accounts, loadAccounts } from "$lib/stores/accounts.svelte";
+  import {
+    REPO_SEARCH_DELAY_MS,
+    accountOptionLabel,
+    integrationErrorKey,
+    mergeRepos,
+    repoCloneUrl,
+    type CloneProtocol,
+  } from "$lib/stores/integrations";
+
+  type Mode = "url" | "account";
+  let mode = $state<Mode>("url");
+  let accountId = $state("");
+  let search = $state("");
+  let repos = $state<RepoSummary[]>([]);
+  let repoPage = $state(1);
+  let hasMore = $state(false);
+  let listing = $state(false);
+  let listError = $state<string | null>(null);
+  let picked = $state<RepoSummary | null>(null);
+  let protocol = $state<CloneProtocol>("https");
+  let searchTimer: ReturnType<typeof setTimeout> | undefined;
+  let listRequest = 0;
 
   let url = $state("");
   let parent = $state(loadParent(CLONE_PARENT_KEY, globalThis.localStorage));
@@ -40,6 +64,91 @@
   const urlBad = $derived(url.trim() !== "" && parseCloneUrl(url) === null);
   const target = $derived(parent.trim() !== "" && name.trim() !== "" ? joinPath(parent, name) : "");
 
+  function setMode(next: Mode): void {
+    if (running || next === mode) return;
+    mode = next;
+    error = null;
+    if (next === "account") {
+      if (!accounts.loaded) {
+        loadAccounts()
+          .then(selectFirstAccount)
+          .catch((e) => (listError = errorMessage(e)));
+      } else {
+        selectFirstAccount();
+      }
+      applyPicked();
+    } else {
+      url = "";
+      name = "";
+      nameTouched = false;
+      queueMicrotask(() => urlInput?.focus());
+    }
+  }
+
+  function selectFirstAccount(): void {
+    if (accountId === "" && accounts.list.length > 0) {
+      accountId = (accounts.list.find((a) => a.isDefault) ?? accounts.list[0]).id;
+      void fetchRepos(true);
+    }
+  }
+
+  async function fetchRepos(reset: boolean): Promise<void> {
+    if (accountId === "") return;
+    const request = ++listRequest;
+    listing = true;
+    listError = null;
+    if (reset) {
+      repos = [];
+      repoPage = 1;
+      hasMore = false;
+    }
+    try {
+      const page = await listAccountRepos(
+        accountId,
+        search.trim() || null,
+        reset ? 1 : repoPage + 1,
+      );
+      if (request !== listRequest) return;
+      repos = reset ? page.repos : mergeRepos(repos, page.repos);
+      repoPage = page.page;
+      hasMore = page.hasMore;
+    } catch (e) {
+      if (request !== listRequest) return;
+      const key = integrationErrorKey(errorKind(e));
+      listError = key ? t(key) : errorMessage(e);
+    } finally {
+      if (request === listRequest) listing = false;
+    }
+  }
+
+  function onSearch(): void {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(() => void fetchRepos(true), REPO_SEARCH_DELAY_MS);
+  }
+
+  function onAccount(): void {
+    picked = null;
+    applyPicked();
+    void fetchRepos(true);
+  }
+
+  function setProtocol(next: CloneProtocol): void {
+    protocol = next;
+    applyPicked();
+  }
+
+  function pickRepo(repo: RepoSummary): void {
+    picked = repo;
+    if (protocol === "ssh" && !repo.cloneSsh) protocol = "https";
+    applyPicked();
+    if (!nameTouched) name = deriveFolderName(repo.name);
+  }
+
+  /** Mirrors the picked repository and protocol into the shared URL field. */
+  function applyPicked(): void {
+    url = picked ? repoCloneUrl(picked, protocol) : "";
+  }
+
   onMount(() => {
     urlInput?.focus();
     void onCloneProgress((e) => {
@@ -48,7 +157,10 @@
       percent = Math.max(percent ?? 0, overallPercent(e.phase, e.percent));
     }).then((fn) => (unlisten = fn));
   });
-  onDestroy(() => unlisten?.());
+  onDestroy(() => {
+    unlisten?.();
+    clearTimeout(searchTimer);
+  });
 
   function onUrl(): void {
     if (!nameTouched) name = deriveFolderName(url);
@@ -105,7 +217,12 @@
       event.preventDefault();
       event.stopPropagation();
       void cancel();
-    } else if (event.key === "Enter" && !(event.target instanceof HTMLButtonElement)) {
+    } else if (
+      event.key === "Enter" &&
+      !(event.target instanceof HTMLButtonElement) &&
+      !(event.target instanceof HTMLSelectElement) &&
+      !(event.target instanceof HTMLInputElement && event.target.type === "search")
+    ) {
       event.preventDefault();
       void submit();
     }
@@ -126,22 +243,123 @@
   >
     <h3 id="clone-title">{t("clone.title")}</h3>
 
-    <label class="field">
-      <span>{t("clone.url")}</span>
+    <div class="tabs" role="tablist">
+      <button
+        class="tab"
+        role="tab"
+        aria-selected={mode === "url"}
+        class:active={mode === "url"}
+        onclick={() => setMode("url")}
+      >
+        {t("clone.mode.url")}
+      </button>
+      <button
+        class="tab"
+        role="tab"
+        aria-selected={mode === "account"}
+        class:active={mode === "account"}
+        onclick={() => setMode("account")}
+      >
+        {t("clone.mode.account")}
+      </button>
+    </div>
+
+    {#if mode === "url"}
+      <label class="field">
+        <span>{t("clone.url")}</span>
+        <input
+          bind:this={urlInput}
+          bind:value={url}
+          oninput={onUrl}
+          class:invalid={urlBad}
+          disabled={running}
+          placeholder="https://github.com/user/repo.git"
+          spellcheck="false"
+          autocomplete="off"
+        />
+      </label>
+      <p class="status" class:error={urlBad}>
+        {urlBad ? t("clone.url.invalid") : t("clone.url.hint")}
+      </p>
+    {:else if accounts.loaded && accounts.list.length === 0}
+      <p class="status">{t("clone.account.none")}</p>
+    {:else}
+      <label class="field">
+        <span>{t("clone.account")}</span>
+        <select bind:value={accountId} onchange={onAccount} disabled={running}>
+          {#each accounts.list as account (account.id)}
+            <option value={account.id}>{accountOptionLabel(account)}</option>
+          {/each}
+        </select>
+      </label>
       <input
-        bind:this={urlInput}
-        bind:value={url}
-        oninput={onUrl}
-        class:invalid={urlBad}
+        class="search"
+        type="search"
+        bind:value={search}
+        oninput={onSearch}
         disabled={running}
-        placeholder="https://github.com/user/repo.git"
+        placeholder={t("clone.account.search")}
+        aria-label={t("clone.account.search")}
         spellcheck="false"
         autocomplete="off"
       />
-    </label>
-    <p class="status" class:error={urlBad}>
-      {urlBad ? t("clone.url.invalid") : t("clone.url.hint")}
-    </p>
+      <ul class="repos" aria-label={t("clone.account.repos")}>
+        {#each repos as repo (repo.fullName)}
+          <li>
+            <button
+              class="repo"
+              class:selected={picked?.fullName === repo.fullName}
+              disabled={running}
+              onclick={() => pickRepo(repo)}
+            >
+              <span class="repo-name">
+                {repo.fullName}
+                {#if repo.private}<span class="badge">{t("clone.account.private")}</span>{/if}
+              </span>
+              {#if repo.description}<span class="repo-desc">{repo.description}</span>{/if}
+            </button>
+          </li>
+        {/each}
+        {#if listing}
+          <li class="repo-note">{t("status.loading")}</li>
+        {:else if repos.length === 0 && !listError}
+          <li class="repo-note">{t("clone.account.empty")}</li>
+        {/if}
+        {#if hasMore && !listing}
+          <li>
+            <button class="repo more" onclick={() => void fetchRepos(false)}>
+              {t("clone.account.more")}
+            </button>
+          </li>
+        {/if}
+      </ul>
+      {#if listError}<p class="failure" role="alert">{listError}</p>{/if}
+      {#if picked}
+        <div class="protocol" role="radiogroup" aria-label={t("clone.account.protocol")}>
+          <label>
+            <input
+              type="radio"
+              value="https"
+              bind:group={protocol}
+              onchange={() => setProtocol("https")}
+              disabled={running}
+            />
+            HTTPS
+          </label>
+          <label>
+            <input
+              type="radio"
+              value="ssh"
+              bind:group={protocol}
+              onchange={() => setProtocol("ssh")}
+              disabled={running || !picked.cloneSsh}
+            />
+            SSH
+          </label>
+        </div>
+        <p class="status">{url}</p>
+      {/if}
+    {/if}
 
     <label class="field">
       <span>{t("clone.parent")}</span>
@@ -216,7 +434,11 @@
       </div>
     {/if}
     {#if error}<p class="failure" role="alert">{error}</p>{/if}
-    <p class="note">{t("clone.credentials")}</p>
+    <p class="note">
+      {mode === "account" && protocol === "https"
+        ? t("clone.credentials.account")
+        : t("clone.credentials")}
+    </p>
 
     <div class="actions">
       <button class="btn" onclick={() => void cancel()}>
@@ -268,13 +490,124 @@
     display: flex;
     gap: 8px;
   }
+  .tabs {
+    display: flex;
+    gap: 4px;
+    margin-bottom: 10px;
+    border-bottom: 1px solid var(--border);
+  }
+  .tab {
+    padding: 6px 12px;
+    border: none;
+    border-bottom: 2px solid transparent;
+    background: transparent;
+    color: var(--text-muted);
+    font: inherit;
+    font-size: calc(13px * var(--ui-scale, 1));
+    cursor: pointer;
+  }
+  .tab:hover {
+    color: var(--text);
+  }
+  .tab.active {
+    border-bottom-color: var(--accent);
+    color: var(--text);
+  }
+  select {
+    width: 100%;
+    padding: 6px 9px;
+    border: 1px solid var(--border-strong);
+    border-radius: 6px;
+    background: var(--bg);
+    color: var(--text);
+    font: inherit;
+    font-size: calc(13px * var(--ui-scale, 1));
+  }
+  .search {
+    margin-top: 6px;
+  }
+  .repos {
+    max-height: 190px;
+    margin: 6px 0 0;
+    padding: 0;
+    overflow-y: auto;
+    list-style: none;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--surface-1);
+  }
+  .repo {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    width: 100%;
+    padding: 6px 9px;
+    border: none;
+    border-left: 2px solid transparent;
+    background: transparent;
+    color: var(--text);
+    font: inherit;
+    font-size: calc(13px * var(--ui-scale, 1));
+    text-align: left;
+    cursor: pointer;
+  }
+  .repo:hover:not(:disabled) {
+    background: var(--hover);
+  }
+  .repo.selected {
+    border-left-color: var(--accent);
+    background: var(--surface-3);
+  }
+  .repo.more {
+    color: var(--accent);
+    text-align: center;
+  }
+  .repo-name {
+    font-weight: 600;
+  }
+  .repo-desc,
+  .repo-note {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: calc(11px * var(--ui-scale, 1));
+    color: var(--text-muted);
+  }
+  .repo-note {
+    padding: 8px 9px;
+  }
+  .badge {
+    margin-left: 6px;
+    padding: 0 6px;
+    border: 1px solid var(--border-strong);
+    border-radius: 8px;
+    color: var(--text-muted);
+    font-size: calc(10px * var(--ui-scale, 1));
+    font-weight: 500;
+  }
+  .protocol {
+    display: flex;
+    gap: 16px;
+    margin-top: 8px;
+    font-size: calc(13px * var(--ui-scale, 1));
+  }
+  .protocol label {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    cursor: pointer;
+  }
+  .protocol input {
+    width: auto;
+    accent-color: var(--accent);
+  }
   .grid {
     display: grid;
     grid-template-columns: 1fr 1fr;
     gap: 10px;
     margin-top: 6px;
   }
-  input:not([type="checkbox"]) {
+  input:not([type="checkbox"]):not([type="radio"]) {
     width: 100%;
     padding: 6px 9px;
     border: 1px solid var(--border-strong);

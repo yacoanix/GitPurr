@@ -1,0 +1,184 @@
+//! GitHub and GitHub Enterprise (REST v3, token as Bearer).
+
+use reqwest::header::HeaderMap;
+use serde_json::Value;
+
+use super::{
+    Account, ApiRequest, Provider, ProviderKind, RepoSummary, Secret, UserInfo, require, str_field,
+};
+use crate::error::{AppError, AppResult};
+
+pub struct GitHub;
+
+impl Provider for GitHub {
+    fn kind(&self) -> ProviderKind {
+        ProviderKind::Github
+    }
+
+    fn api_base(&self, host: &str) -> String {
+        if host == "github.com" {
+            "https://api.github.com".to_string()
+        } else {
+            format!("https://{host}/api/v3")
+        }
+    }
+
+    fn auth_headers(&self, secret: &Secret) -> Vec<(String, String)> {
+        vec![
+            ("Authorization".into(), format!("Bearer {}", secret.token())),
+            ("X-GitHub-Api-Version".into(), "2022-11-28".into()),
+        ]
+    }
+
+    fn user_path(&self) -> &'static str {
+        "/user"
+    }
+
+    fn parse_user(&self, json: &Value) -> AppResult<UserInfo> {
+        let username = require(json, "login")?;
+        Ok(UserInfo {
+            display_name: str_field(json, "name").unwrap_or_else(|| username.clone()),
+            avatar_url: str_field(json, "avatar_url"),
+            username,
+        })
+    }
+
+    fn server_search(&self) -> bool {
+        false
+    }
+
+    fn repos_request(
+        &self,
+        _user: &UserInfo,
+        _query: &str,
+        page: u32,
+        per_page: u32,
+    ) -> ApiRequest {
+        ApiRequest {
+            path: "/user/repos".into(),
+            query: vec![
+                ("per_page".into(), per_page.to_string()),
+                ("page".into(), page.to_string()),
+                ("sort".into(), "updated".into()),
+                (
+                    "affiliation".into(),
+                    "owner,collaborator,organization_member".into(),
+                ),
+            ],
+        }
+    }
+
+    fn parse_repos(&self, json: &Value) -> AppResult<Vec<RepoSummary>> {
+        let items = json
+            .as_array()
+            .ok_or_else(|| AppError::Network("unexpected answer: repositories".into()))?;
+        items
+            .iter()
+            .map(|r| {
+                let full_name = require(r, "full_name")?;
+                Ok(RepoSummary {
+                    name: require(r, "name")?,
+                    owner: r
+                        .get("owner")
+                        .and_then(|o| str_field(o, "login"))
+                        .unwrap_or_else(|| full_name.split('/').next().unwrap_or("").to_string()),
+                    full_name,
+                    description: str_field(r, "description"),
+                    private: r.get("private").and_then(Value::as_bool).unwrap_or(false),
+                    clone_https: require(r, "clone_url")?,
+                    clone_ssh: str_field(r, "ssh_url"),
+                    default_branch: str_field(r, "default_branch"),
+                    updated_at: str_field(r, "pushed_at").or_else(|| str_field(r, "updated_at")),
+                    web_url: require(r, "html_url")?,
+                })
+            })
+            .collect()
+    }
+
+    /// Classic tokens report their scopes; fine-grained ones do not (and are accepted).
+    fn check_scopes(&self, headers: &HeaderMap) -> AppResult<()> {
+        let Some(scopes) = headers.get("x-oauth-scopes").and_then(|v| v.to_str().ok()) else {
+            return Ok(());
+        };
+        let has = |s: &str| scopes.split(',').any(|x| x.trim() == s);
+        if has("repo") || has("public_repo") {
+            Ok(())
+        } else {
+            Err(AppError::InsufficientScopes(
+                "the token needs the 'repo' scope".into(),
+            ))
+        }
+    }
+
+    fn git_username(&self, account: &Account) -> String {
+        account.username.clone()
+    }
+
+    fn token_url(&self, host: &str) -> String {
+        format!(
+            "https://{host}/settings/tokens/new?scopes=repo,read:user,read:org&description=GitPurr"
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn parses_user() {
+        let u = GitHub
+            .parse_user(&json!({"login":"octo","name":"Octo Cat","avatar_url":"https://a/1"}))
+            .unwrap();
+        assert_eq!(u.username, "octo");
+        assert_eq!(u.display_name, "Octo Cat");
+        assert_eq!(u.avatar_url.as_deref(), Some("https://a/1"));
+        let u = GitHub
+            .parse_user(&json!({"login":"x","name":null}))
+            .unwrap();
+        assert_eq!(u.display_name, "x");
+        assert!(GitHub.parse_user(&json!({})).is_err());
+    }
+
+    #[test]
+    fn parses_repos() {
+        let repos = GitHub
+            .parse_repos(&json!([{
+                "name":"hello","full_name":"octo/hello","owner":{"login":"octo"},
+                "description":"hi","private":true,
+                "clone_url":"https://github.com/octo/hello.git",
+                "ssh_url":"git@github.com:octo/hello.git","default_branch":"main",
+                "pushed_at":"2024-01-02T03:04:05Z","updated_at":"2024-01-01T00:00:00Z",
+                "html_url":"https://github.com/octo/hello"
+            }]))
+            .unwrap();
+        assert_eq!(repos.len(), 1);
+        let r = &repos[0];
+        assert_eq!(r.full_name, "octo/hello");
+        assert_eq!(r.owner, "octo");
+        assert!(r.private);
+        assert_eq!(
+            r.clone_ssh.as_deref(),
+            Some("git@github.com:octo/hello.git")
+        );
+        assert_eq!(r.updated_at.as_deref(), Some("2024-01-02T03:04:05Z"));
+        assert!(GitHub.parse_repos(&json!({"message":"x"})).is_err());
+    }
+
+    #[test]
+    fn api_base_for_enterprise() {
+        assert_eq!(GitHub.api_base("github.com"), "https://api.github.com");
+        assert_eq!(GitHub.api_base("ghe.example"), "https://ghe.example/api/v3");
+    }
+
+    #[test]
+    fn scopes_are_checked_when_reported() {
+        let mut h = HeaderMap::new();
+        assert!(GitHub.check_scopes(&h).is_ok());
+        h.insert("x-oauth-scopes", "read:user".parse().unwrap());
+        assert!(GitHub.check_scopes(&h).is_err());
+        h.insert("x-oauth-scopes", "read:user, repo".parse().unwrap());
+        assert!(GitHub.check_scopes(&h).is_ok());
+    }
+}

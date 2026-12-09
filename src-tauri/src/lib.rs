@@ -1,6 +1,7 @@
 mod commands;
 mod error;
 mod git;
+mod integrations;
 mod launch;
 mod recent;
 mod watcher;
@@ -34,6 +35,13 @@ pub fn run() {
         .manage(git::graph::GraphCache::default())
         .manage(watcher::Watchers::default())
         .manage(commands::clone::CloneJobs::default())
+        .setup(|app| {
+            use tauri::Manager;
+            if let Ok(dir) = app.path().app_config_dir() {
+                integrations::store::init(dir);
+            }
+            Ok(())
+        })
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
@@ -138,7 +146,19 @@ pub fn run() {
             commands::stash::stash_branch,
             commands::watch::watch_repo,
             commands::watch::unwatch_repo,
+            commands::integrations::list_accounts,
+            commands::integrations::add_account,
+            commands::integrations::remove_account,
+            commands::integrations::set_default_account,
+            commands::integrations::set_use_for_git,
+            commands::integrations::list_account_repos,
+            commands::integrations::account_token_url,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
+}
+
+/// Runs the askpass mode when git started this executable as `GIT_ASKPASS`; returns whether it did.
+pub fn askpass_requested() -> bool {
+    integrations::askpass::run_if_requested()
 }

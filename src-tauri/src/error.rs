@@ -37,6 +37,21 @@ pub enum AppError {
     /// The user cancelled a long-running command.
     #[error("{0}")]
     Cancelled(String),
+    /// A provider rejected the token of an integration account.
+    #[error("{0}")]
+    InvalidToken(String),
+    /// The token works but lacks the permissions GitPurr needs.
+    #[error("{0}")]
+    InsufficientScopes(String),
+    /// The provider host cannot be reached (DNS, connection, TLS).
+    #[error("{0}")]
+    HostUnreachable(String),
+    /// A provider API call failed for another network or protocol reason.
+    #[error("{0}")]
+    Network(String),
+    /// The OS keychain is missing or refused access; secrets are never stored elsewhere.
+    #[error("{0}")]
+    SecretStorage(String),
 }
 
 impl AppError {
@@ -55,6 +70,11 @@ impl AppError {
             AppError::Timeout(_) => "timeout",
             AppError::NothingToStash(_) => "nothingToStash",
             AppError::Cancelled(_) => "cancelled",
+            AppError::InvalidToken(_) => "invalidToken",
+            AppError::InsufficientScopes(_) => "insufficientScopes",
+            AppError::HostUnreachable(_) => "hostUnreachable",
+            AppError::Network(_) => "network",
+            AppError::SecretStorage(_) => "secretStorage",
         }
     }
 }
