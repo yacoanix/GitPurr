@@ -1,7 +1,7 @@
 //! Commands for the working tree: status, working diffs, staging, discard and patch selection.
 
 use crate::error::{AppError, AppResult};
-use crate::git::diff::FileDiff;
+use crate::git::diff::{DiffSettings, FileDiff};
 use crate::git::staging::{self, PatchAction};
 use crate::git::status::{self, WorkingStatus};
 
@@ -28,8 +28,10 @@ pub async fn get_working_diff(
     file_path: String,
     staged: bool,
     context_lines: Option<u32>,
+    ignore_whitespace: Option<bool>,
 ) -> AppResult<FileDiff> {
-    blocking(move || status::get_working_diff(&path, &file_path, staged, context_lines)).await
+    let settings = DiffSettings::new(context_lines, ignore_whitespace);
+    blocking(move || status::get_working_diff_with(&path, &file_path, staged, settings)).await
 }
 
 #[tauri::command]
