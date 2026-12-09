@@ -133,11 +133,17 @@ mod tests {
     use crate::git::status::{get_status, get_working_diff};
     use crate::git::test_utils::Fixture;
 
-    /// Recent git refuses `file://` submodule transports unless told otherwise.
-    const ALLOW_FILE: [(&str, &str); 3] = [
-        ("GIT_CONFIG_COUNT", "1"),
+    /// Recent git refuses `file://` submodule transports unless told otherwise. The
+    /// identity covers commits made inside the cloned submodule, which has no local config
+    /// (CI runners have no global identity either).
+    const ALLOW_FILE: [(&str, &str); 7] = [
+        ("GIT_CONFIG_COUNT", "3"),
         ("GIT_CONFIG_KEY_0", "protocol.file.allow"),
         ("GIT_CONFIG_VALUE_0", "always"),
+        ("GIT_CONFIG_KEY_1", "user.name"),
+        ("GIT_CONFIG_VALUE_1", "GitPurr Test"),
+        ("GIT_CONFIG_KEY_2", "user.email"),
+        ("GIT_CONFIG_VALUE_2", "test@gitpurr.invalid"),
     ];
 
     fn g(path: &str, args: &[&str]) -> String {

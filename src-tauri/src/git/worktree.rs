@@ -145,14 +145,16 @@ pub fn add_worktree(path: &str, dir: &str, branch: &WorktreeBranch) -> AppResult
 /// Removes the linked worktree at `worktree`; `force` also drops one with local changes or
 /// a lock.
 pub fn remove_worktree(path: &str, worktree: &str, force: bool) -> AppResult<()> {
-    let known = list_worktrees(path)?
+    let key = path_key(worktree);
+    let Some(known) = list_worktrees(path)?
         .into_iter()
-        .any(|w| !w.is_main && w.path == normalize_path(Path::new(worktree)));
-    if !known {
+        .find(|w| !w.is_main && path_key(&w.path) == key)
+    else {
         return Err(AppError::Other(format!(
             "not a linked worktree: {worktree}"
         )));
-    }
+    };
+    let worktree = known.path.as_str();
     let mut args = vec!["worktree", "remove"];
     if force {
         // Twice: a locked worktree needs a second --force.
@@ -160,6 +162,20 @@ pub fn remove_worktree(path: &str, worktree: &str, force: bool) -> AppResult<()>
     }
     args.extend(["--", worktree]);
     run_git(path, &args, None).map(|_| ())
+}
+
+/// A comparable form of a path: resolved through the filesystem when it exists (which
+/// expands Windows 8.3 short names such as `RUNNER~1`), with forward slashes, and
+/// case-folded on Windows.
+fn path_key(p: &str) -> String {
+    let resolved = std::fs::canonicalize(p)
+        .map(|c| {
+            let s = c.to_string_lossy().into_owned();
+            s.strip_prefix(r"\\?\").map(str::to_string).unwrap_or(s)
+        })
+        .unwrap_or_else(|_| p.to_string());
+    let n = normalize_path(Path::new(&resolved));
+    if cfg!(windows) { n.to_lowercase() } else { n }
 }
 
 /// Forgets worktrees whose directory no longer exists.
@@ -206,7 +222,7 @@ mod tests {
         assert_eq!(list.len(), 2);
         let wt = list.iter().find(|w| !w.is_main).unwrap();
         assert_eq!(wt.branch.as_deref(), Some("feature"));
-        assert_eq!(wt.path, normalize_path(Path::new(&dir)));
+        assert_eq!(path_key(&wt.path), path_key(&dir));
         assert!(!wt.locked && !wt.prunable && !wt.is_current);
     }
 
