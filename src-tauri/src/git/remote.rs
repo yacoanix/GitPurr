@@ -201,7 +201,9 @@ fn pull_configured(path: &str) -> bool {
 /// `PullNeedsStrategy`.
 pub fn pull(path: &str, mode: Option<PullMode>, progress: ProgressSink) -> AppResult<OpResult> {
     let configured = mode.is_none() && pull_configured(path);
-    pull_with(path, mode, configured, progress)
+    crate::git::journal::tracked(path, crate::git::journal::JournalKind::Pull, || {
+        pull_with(path, mode, configured, progress)
+    })
 }
 
 fn pull_with(
