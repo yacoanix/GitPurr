@@ -14,7 +14,7 @@
 
   const initial = untrack(() => config.initial ?? config.options?.[0] ?? "");
   let value = $state(initial);
-  let secondary = $state("");
+  let secondary = $state(untrack(() => config.secondaryInitial ?? ""));
   let validation = $state<ValidationState>(IDLE_VALIDATION);
   let input = $state<HTMLInputElement | HTMLSelectElement>();
 

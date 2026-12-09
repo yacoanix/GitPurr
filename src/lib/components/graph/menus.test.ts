@@ -20,10 +20,34 @@ describe("commit menu", () => {
       "cherry-pick",
       "revert",
       "reset",
+      "rebase-interactive",
+      "rewrite",
       "copy-sha",
       "copy-short-sha",
       "copy-message",
     ]);
+  });
+
+  it("nests the quick history actions and marks drop as dangerous", () => {
+    const rewrite = find(commit, "rewrite");
+    expect(rewrite?.children?.map((c) => c.id)).toEqual([
+      "rewrite-reword",
+      "rewrite-squash",
+      "rewrite-move-up",
+      "rewrite-move-down",
+      "rewrite-drop",
+    ]);
+    expect(rewrite?.children?.find((c) => c.id === "rewrite-drop")?.danger).toBe(true);
+  });
+
+  it("disables history editing on a detached HEAD and quick actions on merge commits", () => {
+    const detached = { ...ctx, current: null };
+    expect(find(commit, "rebase-interactive", detached)?.disabled).toBe(true);
+    expect(find(commit, "rewrite", detached)?.disabled).toBe(true);
+    const merge = { ...commit, isMerge: true } as MenuTarget;
+    expect(find(merge, "rebase-interactive")?.disabled).toBe(false);
+    expect(find(merge, "rewrite")?.disabled).toBe(true);
+    expect(find(commit, "rewrite")?.disabled).toBe(false);
   });
 
   it("offers opening the commit on a known host only", () => {

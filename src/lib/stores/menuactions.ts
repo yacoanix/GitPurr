@@ -14,6 +14,7 @@ import { getRepoOps, notify, warn } from "$lib/stores/ops.svelte";
 import { repos } from "$lib/stores/repos.svelte";
 import { compareWithSelected } from "$lib/stores/compare";
 import { getHistory } from "$lib/stores/history.svelte";
+import { openRebaseEditor, runQuickRewrite } from "$lib/stores/rewrite";
 
 function tab(path: string) {
   return repos.tabs.find((tb) => tb.id === path) ?? null;
@@ -328,6 +329,12 @@ export async function runToolbarAction(path: string, id: string): Promise<void> 
     case "pop":
       await ops.stashPop(0);
       return;
+    case "undo":
+      await ops.undo();
+      return;
+    case "redo":
+      await ops.redo();
+      return;
   }
 }
 
@@ -381,6 +388,18 @@ async function commitAction(
       if (ok) await ops.reset(target.sha, "hard");
       return;
     }
+    case "rebase-interactive":
+      return openRebaseEditor(path, target.sha);
+    case "rewrite-reword":
+      return runQuickRewrite(path, target.sha, "reword");
+    case "rewrite-squash":
+      return runQuickRewrite(path, target.sha, "squash-into-parent");
+    case "rewrite-drop":
+      return runQuickRewrite(path, target.sha, "drop");
+    case "rewrite-move-up":
+      return runQuickRewrite(path, target.sha, "move-up");
+    case "rewrite-move-down":
+      return runQuickRewrite(path, target.sha, "move-down");
     case "copy-sha":
       return copy(target.sha);
     case "copy-short-sha":

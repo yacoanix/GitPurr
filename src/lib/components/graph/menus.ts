@@ -17,6 +17,8 @@ export type MenuTarget =
       sha: string;
       summary: string;
       isStash: boolean;
+      /** The commit has several parents: it cannot be rewritten with the quick actions. */
+      isMerge?: boolean;
       /** Commit that was selected before this one was right-clicked, to compare against. */
       compareBase?: string | null;
     }
@@ -65,6 +67,28 @@ function commitMenu(target: Extract<MenuTarget, { type: "commit" }>, ctx: MenuCo
           },
         ]
       : [];
+  // History editing needs a checked-out branch; merge commits only allow the full editor.
+  const noBranch = off || ctx.current === null;
+  const rewrite: MenuItem[] = [
+    {
+      id: "rebase-interactive",
+      label: t("menu.rebaseInteractive"),
+      disabled: noBranch,
+      separator: true,
+    },
+    {
+      id: "rewrite",
+      label: t("menu.rewrite"),
+      disabled: noBranch || !!target.isMerge,
+      children: [
+        { id: "rewrite-reword", label: t("menu.rewrite.reword") },
+        { id: "rewrite-squash", label: t("menu.rewrite.squash") },
+        { id: "rewrite-move-up", label: t("menu.rewrite.moveUp") },
+        { id: "rewrite-move-down", label: t("menu.rewrite.moveDown") },
+        { id: "rewrite-drop", label: t("menu.rewrite.drop"), danger: true, separator: true },
+      ],
+    },
+  ];
   return [
     { id: "checkout-commit", label: t("menu.checkoutCommit"), disabled: off },
     { id: "create-branch", label: t("menu.createBranchHere"), disabled: off },
@@ -81,6 +105,7 @@ function commitMenu(target: Extract<MenuTarget, { type: "commit" }>, ctx: MenuCo
         { id: "reset-hard", label: t("menu.reset.hard"), danger: true },
       ],
     },
+    ...rewrite,
     ...compare,
     ...copy,
   ];
