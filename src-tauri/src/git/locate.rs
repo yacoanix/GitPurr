@@ -70,6 +70,7 @@ pub fn candidates_in(paths: &OsString) -> Vec<PathBuf> {
 }
 
 /// Expands `%VAR%` references; unknown variables are left untouched.
+#[cfg_attr(not(windows), allow(dead_code))]
 pub fn expand_env_vars(text: &str, lookup: impl Fn(&str) -> Option<String>) -> String {
     let mut out = String::new();
     let mut rest = text;
@@ -98,6 +99,7 @@ pub fn expand_env_vars(text: &str, lookup: impl Fn(&str) -> Option<String>) -> S
 }
 
 /// Value of a `REG_SZ` / `REG_EXPAND_SZ` entry in `reg query` output.
+#[cfg_attr(not(windows), allow(dead_code))]
 pub fn parse_reg_value(output: &str, name: &str) -> Option<String> {
     output.lines().find_map(|line| {
         let mut tokens = line.split_whitespace();
@@ -115,6 +117,7 @@ pub fn parse_reg_value(output: &str, name: &str) -> Option<String> {
 }
 
 /// Joins the machine and user `PATH` values the way Windows builds a new process environment.
+#[cfg_attr(not(windows), allow(dead_code))]
 pub fn merge_registry_paths(
     machine: Option<&str>,
     user: Option<&str>,
