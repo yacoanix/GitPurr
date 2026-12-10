@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::hosting::HostingInfo;
-use super::{Account, ApiRequest, Secret, get, send_json};
+use super::{Account, ApiRequest, ApiResponse, Secret, get, get_anonymous, send_json};
 use crate::error::{AppError, AppResult};
 
 /// Items per page and pages read when listing: at most [`PAGE_SIZE`] x [`MAX_PAGES`] results.
@@ -95,25 +95,51 @@ pub fn encode_segment(s: &str) -> String {
     out
 }
 
-/// Lists pull requests, following pages up to the cap. Newest first as the provider orders them.
-pub fn list(
-    account: &Account,
-    secret: &Secret,
+/// Credentials of a read: a connected account, or none for a public repository of a cloud host.
+pub type Auth<'a> = Option<(&'a Account, &'a Secret)>;
+
+/// A failed anonymous read of a repository most likely means it is private (or gone): the user
+/// has to connect an account. A spent quota keeps its own error.
+pub fn anonymous_error(err: AppError) -> AppError {
+    match err {
+        AppError::InvalidToken(_) | AppError::InsufficientScopes(_) | AppError::NotFound(_) => {
+            AppError::NoAccount(
+                "this repository is private or not visible without an account".into(),
+            )
+        }
+        other => other,
+    }
+}
+
+/// GET against the API of the hosting repository, with the account or anonymously.
+fn read(
+    auth: Auth,
     repo: &HostingInfo,
-    filter: PrFilter,
-) -> AppResult<Vec<PullRequest>> {
-    let provider = account.provider.implementation();
-    let mut out: Vec<PullRequest> = Vec::new();
-    for page in 1..=MAX_PAGES {
-        let req = provider.pr_list_request(repo, filter, page, PAGE_SIZE);
-        let resp = get(
+    path: &str,
+    query: &[(String, String)],
+) -> AppResult<ApiResponse> {
+    let provider = repo.provider.implementation();
+    match auth {
+        Some((account, secret)) => get(
             provider,
             &account.host,
             secret,
-            &req.path,
-            &req.query,
+            path,
+            query,
             super::ErrorContext::Repo,
-        )?;
+        ),
+        None => get_anonymous(provider, &repo.host, path, query, super::ErrorContext::Repo)
+            .map_err(anonymous_error),
+    }
+}
+
+/// Lists pull requests, following pages up to the cap. Newest first as the provider orders them.
+pub fn list(auth: Auth, repo: &HostingInfo, filter: PrFilter) -> AppResult<Vec<PullRequest>> {
+    let provider = repo.provider.implementation();
+    let mut out: Vec<PullRequest> = Vec::new();
+    for page in 1..=MAX_PAGES {
+        let req = provider.pr_list_request(repo, filter, page, PAGE_SIZE);
+        let resp = read(auth, repo, &req.path, &req.query)?;
         let items = provider.pr_items(&resp.json)?;
         let count = items.len();
         for item in items {
@@ -130,21 +156,9 @@ pub fn list(
 }
 
 /// One pull request by number.
-pub fn detail(
-    account: &Account,
-    secret: &Secret,
-    repo: &HostingInfo,
-    number: u64,
-) -> AppResult<PullRequest> {
-    let provider = account.provider.implementation();
-    let resp = get(
-        provider,
-        &account.host,
-        secret,
-        &provider.pr_detail_path(repo, number),
-        &[],
-        super::ErrorContext::Repo,
-    )?;
+pub fn detail(auth: Auth, repo: &HostingInfo, number: u64) -> AppResult<PullRequest> {
+    let provider = repo.provider.implementation();
+    let resp = read(auth, repo, &provider.pr_detail_path(repo, number), &[])?;
     provider.parse_pr(&resp.json)
 }
 
@@ -182,20 +196,9 @@ pub fn create(
 }
 
 /// Default branch of the hosting repository, `None` when it cannot be read.
-pub fn default_branch(
-    account: &Account,
-    secret: &Secret,
-    repo: &HostingInfo,
-) -> AppResult<Option<String>> {
-    let provider = account.provider.implementation();
-    let resp = get(
-        provider,
-        &account.host,
-        secret,
-        &provider.repo_path(repo),
-        &[],
-        super::ErrorContext::Repo,
-    )?;
+pub fn default_branch(auth: Auth, repo: &HostingInfo) -> AppResult<Option<String>> {
+    let provider = repo.provider.implementation();
+    let resp = read(auth, repo, &provider.repo_path(repo), &[])?;
     Ok(provider.parse_default_branch(&resp.json))
 }
 

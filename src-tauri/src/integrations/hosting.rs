@@ -191,6 +191,12 @@ pub fn resolve(
     })
 }
 
+/// Whether reads may go out without credentials: no account is connected and the repository is
+/// on a public cloud host (self-hosted instances stay account-only).
+pub fn anonymous_read_allowed(info: &HostingInfo) -> bool {
+    info.account_id.is_none() && provider_of_known_host(&info.host) == Some(info.provider)
+}
+
 /// Remotes of a repository (`(name, fetch url)`) and the remote its current branch tracks.
 pub struct RemoteSet {
     pub remotes: Vec<(String, String)>,
@@ -405,5 +411,22 @@ mod tests {
         // No account for the host of the remote: still recognised, without account.
         let r = remotes(&[("origin", "https://bitbucket.org/w/r.git")]);
         assert_eq!(resolve(&r, None, &accounts).unwrap().account_id, None);
+    }
+
+    #[test]
+    fn anonymous_reads_only_for_public_cloud_hosts_without_account() {
+        let cloud = remotes(&[("origin", "https://gitlab.com/g/r.git")]);
+        let info = resolve(&cloud, None, &[]).unwrap();
+        assert!(anonymous_read_allowed(&info));
+        // With an account connected the account is used instead.
+        let accounts = vec![acct(ProviderKind::Gitlab, "gitlab.com", "carol", true)];
+        let info = resolve(&cloud, None, &accounts).unwrap();
+        assert!(!anonymous_read_allowed(&info));
+        // Self-hosted instances are account-only, even when the account is for that host.
+        let corp = remotes(&[("origin", "https://git.corp/team/app.git")]);
+        let accounts = vec![acct(ProviderKind::Gitlab, "git.corp", "me", true)];
+        let mut info = resolve(&corp, None, &accounts).unwrap();
+        info.account_id = None;
+        assert!(!anonymous_read_allowed(&info));
     }
 }
