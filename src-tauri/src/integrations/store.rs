@@ -155,7 +155,7 @@ impl<B: SecretBackend> AccountStore<B> {
         }
     }
 
-    fn set_needs_reauth(&self, id: &str, value: bool) -> AppResult<()> {
+    pub fn set_needs_reauth(&self, id: &str, value: bool) -> AppResult<()> {
         let _guard = write_guard();
         let mut list = self.list();
         if let Some(account) = list.iter_mut().find(|a| a.id == id)

@@ -311,6 +311,7 @@
   "net.force.title": "Force push?",
   "net.force.message": "The remote branch of {branch} will be overwritten with your local commits, unless someone pushed there since your last fetch. Other people's work may be lost.",
   "net.force.confirm": "Force push with lease",
+  "ops.error.reauth": "Your sign-in expired. Open Settings > Integrations and sign in again, then retry.",
   "ops.error.auth": "The remote refused the credentials. Check your credential manager (HTTPS) or SSH keys and agent, then try again.",
   "ops.error.timeout": "The operation took too long and was stopped. Check your connection and credentials.",
   "ops.error.nothingToStash": "There are no local changes to stash.",

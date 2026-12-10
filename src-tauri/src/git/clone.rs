@@ -172,7 +172,7 @@ pub fn clone_repository(
     args.extend(["--", opts.url.trim(), name]);
 
     // A connected account for the host supplies the credentials of this command only.
-    let auth = git_auth::for_url(opts.url.trim());
+    let auth = git_auth::for_url(opts.url.trim())?;
     let mut full_args: Vec<&str> = Vec::new();
     let mut env: Vec<(&str, &str)> = Vec::new();
     if let Some(a) = &auth {

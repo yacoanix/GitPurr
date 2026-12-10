@@ -3,6 +3,7 @@ import * as api from "$lib/api/remote";
 import type { ForceMode, PullMode } from "$lib/api/remote";
 import { t } from "$lib/i18n";
 import { askChoice, askConfirm } from "$lib/stores/dialogs.svelte";
+import { loadAccounts } from "$lib/stores/accounts.svelte";
 import { dialogForError } from "$lib/stores/neterrors";
 import { getRepoOps, type RunOutcome } from "$lib/stores/ops.svelte";
 import { prefs, type PullPref } from "$lib/stores/prefs.svelte";
@@ -11,6 +12,12 @@ import { pullRequestsAfterFetch } from "$lib/stores/pullrequests.svelte";
 
 /** When each repository was last fetched successfully (ms since epoch, this session). */
 export const lastFetched: Record<string, number> = $state({});
+
+/** A refused OAuth refresh marks the account on the backend: reload the accounts list. */
+function syncAccountsOnReauth(outcome: RunOutcome): RunOutcome {
+  if (outcome.error?.kind === "oauthReauth") void loadAccounts().catch(() => undefined);
+  return outcome;
+}
 
 export function markFetched(path: string, at: number = Date.now()): void {
   lastFetched[path] = at;
@@ -55,7 +62,7 @@ export async function fetchAll(path: string, options: FetchOptions = {}): Promis
     },
   );
   if (outcome.ok) markFetched(path);
-  return outcome;
+  return syncAccountsOnReauth(outcome);
 }
 
 /** Pulls the current branch; `mode` `undefined` uses the setting, `null` the git config. */
@@ -68,6 +75,7 @@ export async function pullCurrent(path: string, mode?: PullMode | null): Promise
     activity: "pull",
   });
   if (outcome.ok) markFetched(path);
+  syncAccountsOnReauth(outcome);
   if (outcome.error?.kind === "pullNeedsStrategy") {
     const dialog = dialogForError("pullNeedsStrategy", dialogContext(path, null));
     const choice = dialog ? await askChoice(dialog) : null;
@@ -95,6 +103,7 @@ export async function pushBranch(path: string, options: PushOptions = {}): Promi
     silentKinds: ["noUpstream", "pushRejected"],
     activity: "push",
   });
+  syncAccountsOnReauth(outcome);
   const kind = outcome.error?.kind;
   if (kind !== "noUpstream" && kind !== "pushRejected") return outcome;
   const dialog = dialogForError(kind, dialogContext(path, branch));
