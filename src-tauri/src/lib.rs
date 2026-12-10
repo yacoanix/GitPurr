@@ -96,6 +96,7 @@ pub fn run() {
             commands::status::unstage_all,
             commands::status::discard_files,
             commands::status::apply_patch_selection,
+            commands::status::remove_index_lock,
             commands::commit::commit,
             commands::commit::get_last_commit_message,
             commands::commit::get_commit_template_info,

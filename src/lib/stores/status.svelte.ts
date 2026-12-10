@@ -7,6 +7,7 @@ import {
   discardFiles,
   getStatus,
   getWorkingDiff,
+  removeIndexLock,
   stageAll,
   stageFiles,
   unstageAll,
@@ -15,6 +16,9 @@ import {
   type RepoChangedEvent,
   type WorkingStatus,
 } from "$lib/api/status";
+import { errorKind } from "$lib/components/common/clone";
+import { t } from "$lib/i18n";
+import { askConfirm } from "$lib/stores/dialogs.svelte";
 import { getGraph, loadGraphFor } from "$lib/stores/graph.svelte";
 import { diffContextArgs, prefs } from "$lib/stores/prefs.svelte";
 import { repos } from "$lib/stores/repos.svelte";
@@ -235,7 +239,21 @@ export class RepoStatus {
   private async act(run: () => Promise<void>): Promise<boolean> {
     this.busy = true;
     try {
-      await run();
+      try {
+        await run();
+      } catch (e) {
+        if (errorKind(e) !== "indexLocked") throw e;
+        // The backend already retried; offer to remove a stale lock (never done automatically).
+        const remove = await askConfirm({
+          title: t("staging.lock.title"),
+          message: t("staging.lock.message"),
+          confirmLabel: t("staging.lock.confirm"),
+          danger: true,
+        });
+        if (!remove) throw e;
+        await removeIndexLock(this.path);
+        await run();
+      }
       return true;
     } catch (e) {
       repos.error = errorMessage(e);

@@ -76,6 +76,10 @@ pub enum AppError {
     /// The OS keychain is missing or refused access; secrets are never stored elsewhere.
     #[error("{0}")]
     SecretStorage(String),
+    /// `index.lock` exists and did not go away: another program is using the repository, or a
+    /// crashed git left the lock behind. The UI offers to remove it.
+    #[error("git error: {0}")]
+    IndexLocked(String),
 }
 
 impl AppError {
@@ -107,6 +111,7 @@ impl AppError {
             AppError::OAuthUnavailable(_) => "oauthUnavailable",
             AppError::OAuthReauth(_) => "oauthReauth",
             AppError::OAuthPortInUse(_) => "oauthPortInUse",
+            AppError::IndexLocked(_) => "indexLocked",
         }
     }
 }

@@ -471,6 +471,42 @@ mod tests {
     }
 
     #[test]
+    fn concurrent_line_staging_never_hits_the_index_lock() {
+        let fx = Fixture::new();
+        for i in 0..6 {
+            fx.commit(&format!("f{i}.txt"), &numbered(10), "add");
+        }
+        for i in 0..6 {
+            let changed = numbered(10).replace("l5\n", "X5\nY5\n");
+            write(&fx, &format!("f{i}.txt"), &changed);
+        }
+        let path = fx.path_str().to_string();
+        let handles: Vec<_> = (0..6)
+            .map(|i| {
+                let path = path.clone();
+                std::thread::spawn(move || {
+                    // Stage the added line only (indices: 3 ctx, -l5, +X5, +Y5 ...).
+                    apply_patch_selection(
+                        &path,
+                        &format!("f{i}.txt"),
+                        false,
+                        0,
+                        None,
+                        Some(&[4]),
+                        PatchAction::Stage,
+                    )
+                })
+            })
+            .collect();
+        for h in handles {
+            let r = h.join().unwrap();
+            assert!(r.is_ok(), "{r:?}");
+        }
+        let cached = git_out(&fx, &["diff", "--cached", "--name-only"]);
+        assert_eq!(cached.lines().count(), 6);
+    }
+
+    #[test]
     fn discard_one_hunk() {
         let fx = Fixture::new();
         two_hunk_file(&fx);

@@ -1,11 +1,13 @@
 //! Runs the system git CLI. All writes go through here so hooks, signing,
 //! credential helpers and user configuration are respected.
 
+use std::collections::HashSet;
 use std::io::{Read, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
+use std::sync::{Condvar, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use crate::error::{AppError, AppResult};
@@ -17,8 +19,160 @@ pub fn git_executable() -> AppResult<PathBuf> {
     })
 }
 
-fn command(repo: &str) -> AppResult<Command> {
+/// How a git invocation interacts with the repository's locks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Access {
+    /// Only reads: never takes `index.lock` (`--no-optional-locks`) and is not serialized.
+    Read,
+    /// Talks to a remote without touching the index (`fetch`, `push`, ...): not serialized, so a
+    /// slow network call does not block staging.
+    Network,
+    /// May write the index, refs or config: serialized per repository.
+    Write,
+}
+
+/// Subcommands that only read the repository.
+const READ_COMMANDS: [&str; 16] = [
+    "log",
+    "rev-parse",
+    "rev-list",
+    "show",
+    "diff",
+    "blame",
+    "check-ignore",
+    "cat-file",
+    "var",
+    "for-each-ref",
+    "ls-files",
+    "ls-tree",
+    "merge-base",
+    "describe",
+    "show-ref",
+    "check-ref-format",
+];
+
+/// Subcommands that use the network but never write the index.
+const NETWORK_COMMANDS: [&str; 4] = ["fetch", "push", "ls-remote", "clone"];
+
+/// The subcommand of `args`, skipping global options such as `-c key=value`.
+fn subcommand<'a>(args: &[&'a str]) -> Option<&'a str> {
+    let mut it = args.iter().copied();
+    while let Some(a) = it.next() {
+        match a {
+            "-c" | "-C" => {
+                it.next();
+            }
+            _ if a.starts_with('-') => {}
+            _ => return Some(a),
+        }
+    }
+    None
+}
+
+fn access_of(args: &[&str]) -> Access {
+    match subcommand(args) {
+        // `git --version` and friends have no subcommand.
+        None => Access::Read,
+        Some(c) if READ_COMMANDS.contains(&c) => Access::Read,
+        Some(c) if NETWORK_COMMANDS.contains(&c) => Access::Network,
+        Some(_) => Access::Write,
+    }
+}
+
+/// Repositories that have a write command running, plus the waiters.
+struct WriteQueue {
+    busy: Mutex<HashSet<String>>,
+    freed: Condvar,
+}
+
+fn write_queue() -> &'static WriteQueue {
+    static QUEUE: OnceLock<WriteQueue> = OnceLock::new();
+    QUEUE.get_or_init(|| WriteQueue {
+        busy: Mutex::new(HashSet::new()),
+        freed: Condvar::new(),
+    })
+}
+
+/// Key identifying a repository regardless of how its path is spelled.
+fn repo_key(repo: &str) -> String {
+    let path = std::fs::canonicalize(repo).unwrap_or_else(|_| PathBuf::from(repo));
+    let key = path.to_string_lossy().replace('\\', "/");
+    if cfg!(windows) {
+        key.to_lowercase()
+    } else {
+        key
+    }
+}
+
+/// Holds the write queue of one repository: while alive, no other GitPurr git command that
+/// writes to the same repository runs. This is what keeps two quick stage operations from
+/// fighting over `index.lock`.
+pub(crate) struct RepoGuard {
+    key: String,
+}
+
+impl Drop for RepoGuard {
+    fn drop(&mut self) {
+        let q = write_queue();
+        q.busy
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(&self.key);
+        q.freed.notify_all();
+    }
+}
+
+/// Blocks until this thread owns the write queue of `repo`.
+pub(crate) fn lock_repo(repo: &str) -> RepoGuard {
+    let key = repo_key(repo);
+    let q = write_queue();
+    let mut busy = q.busy.lock().unwrap_or_else(|e| e.into_inner());
+    while busy.contains(&key) {
+        busy = q.freed.wait(busy).unwrap_or_else(|e| e.into_inner());
+    }
+    busy.insert(key.clone());
+    RepoGuard { key }
+}
+
+/// Backoff between attempts when another process holds `index.lock` (about 1s in total).
+const LOCK_RETRY_DELAYS_MS: [u64; 6] = [40, 80, 160, 240, 240, 240];
+
+/// Whether git failed because `<git dir>/index.lock` already exists.
+pub fn is_index_lock_error(message: &str) -> bool {
+    message.contains("index.lock") && message.contains("File exists")
+}
+
+fn lock_error(message: String) -> AppError {
+    if is_index_lock_error(&message) {
+        AppError::IndexLocked(message)
+    } else {
+        AppError::Git(message)
+    }
+}
+
+/// Removes the stale `index.lock` of `repo` after the user agreed. Takes the write queue so a
+/// lock held by one of our own commands is never removed.
+pub fn remove_index_lock(repo: &str) -> AppResult<()> {
+    let _guard = lock_repo(repo);
+    let repository = git2::Repository::open(repo)?;
+    remove_lock_file(&repository.path().join("index.lock"))
+}
+
+fn remove_lock_file(lock: &Path) -> AppResult<()> {
+    match std::fs::remove_file(lock) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(e.into()),
+    }
+}
+
+fn command(repo: &str, access: Access) -> AppResult<Command> {
     let mut cmd = Command::new(git_executable()?);
+    if access == Access::Read {
+        // Plain reads (e.g. a refreshed stat cache) must never take index.lock.
+        cmd.arg("--no-optional-locks");
+        cmd.env("GIT_OPTIONAL_LOCKS", "0");
+    }
     cmd.arg("-C").arg(repo);
     cmd.env("GIT_TERMINAL_PROMPT", "0");
     // Paths coming from the UI are literal file names, never globs.
@@ -57,7 +211,32 @@ pub fn run_git_env(
     input: Option<&[u8]>,
     env: &[(&str, &str)],
 ) -> AppResult<String> {
-    let mut cmd = command(repo)?;
+    let access = access_of(args);
+    if access != Access::Write {
+        return run_once(repo, args, input, env, access);
+    }
+    let _guard = lock_repo(repo);
+    let mut delays = LOCK_RETRY_DELAYS_MS.iter();
+    loop {
+        match run_once(repo, args, input, env, access) {
+            Err(AppError::IndexLocked(m)) => match delays.next() {
+                // Another program (an editor, a terminal) holds the lock: wait for it briefly.
+                Some(ms) => std::thread::sleep(Duration::from_millis(*ms)),
+                None => return Err(AppError::IndexLocked(m)),
+            },
+            other => return other,
+        }
+    }
+}
+
+fn run_once(
+    repo: &str,
+    args: &[&str],
+    input: Option<&[u8]>,
+    env: &[(&str, &str)],
+    access: Access,
+) -> AppResult<String> {
+    let mut cmd = command(repo, access)?;
     cmd.envs(env.iter().copied());
     cmd.args(args)
         .stdin(if input.is_some() {
@@ -87,7 +266,7 @@ pub fn run_git_env(
     if output.status.success() {
         Ok(stdout)
     } else {
-        Err(AppError::Git(failure_message(&stdout, &stderr)))
+        Err(lock_error(failure_message(&stdout, &stderr)))
     }
 }
 
@@ -161,7 +340,9 @@ pub fn run_git_cancellable(
     cancel: Option<&AtomicBool>,
     on_line: &mut dyn FnMut(&str) -> bool,
 ) -> AppResult<String> {
-    let mut cmd = command(repo)?;
+    let access = access_of(args);
+    let _guard = (access == Access::Write).then(|| lock_repo(repo));
+    let mut cmd = command(repo, access)?;
     cmd.envs(env.iter().copied());
     cmd.args(args)
         .stdin(Stdio::null())
@@ -238,7 +419,7 @@ pub fn run_git_cancellable(
     if status.is_some_and(|s| s.success()) {
         Ok(stdout)
     } else {
-        Err(AppError::Git(failure_message(&stdout, &kept.join("\n"))))
+        Err(lock_error(failure_message(&stdout, &kept.join("\n"))))
     }
 }
 
@@ -337,6 +518,110 @@ mod tests {
         .unwrap_err();
         assert!(matches!(err, AppError::Timeout(_)), "{err:?}");
         assert!(started.elapsed() < Duration::from_secs(10));
+    }
+
+    #[test]
+    fn classifies_commands_by_access() {
+        assert_eq!(access_of(&["log", "-1"]), Access::Read);
+        assert_eq!(access_of(&["-c", "a=b", "diff", "--cached"]), Access::Read);
+        assert_eq!(access_of(&["--version"]), Access::Read);
+        assert_eq!(access_of(&["fetch", "--all"]), Access::Network);
+        assert_eq!(access_of(&["apply", "--cached", "-"]), Access::Write);
+        assert_eq!(access_of(&["add", "--", "a"]), Access::Write);
+        assert_eq!(access_of(&["commit", "-m", "x"]), Access::Write);
+    }
+
+    #[test]
+    fn detects_index_lock_errors() {
+        let msg = "fatal: Unable to create 'D:/p/.git/index.lock': File exists.\n\nAnother git process seems to be running";
+        assert!(is_index_lock_error(msg));
+        assert!(matches!(
+            lock_error(msg.to_string()),
+            AppError::IndexLocked(_)
+        ));
+        assert!(!is_index_lock_error("fatal: not a git repository"));
+        assert!(!is_index_lock_error(
+            "fatal: Unable to create '/p/.git/refs/heads/x.lock': File exists."
+        ));
+        assert!(matches!(
+            lock_error("boom".into()),
+            AppError::Git(m) if m == "boom"
+        ));
+    }
+
+    #[test]
+    fn repo_key_ignores_separator_style() {
+        let fx = Fixture::new();
+        let a = repo_key(fx.path_str());
+        let b = repo_key(&fx.path_str().replace('\\', "/"));
+        assert_eq!(a, b);
+    }
+
+    #[test]
+    fn writes_wait_for_a_short_lived_index_lock() {
+        let fx = Fixture::new();
+        fx.commit("a.txt", "1\n", "first");
+        std::fs::write(fx.dir.path().join("a.txt"), "2\n").unwrap();
+        let lock = fx.dir.path().join(".git").join("index.lock");
+        std::fs::write(&lock, "").unwrap();
+        let remover = std::thread::spawn({
+            let lock = lock.clone();
+            move || {
+                std::thread::sleep(Duration::from_millis(250));
+                std::fs::remove_file(lock).unwrap();
+            }
+        });
+        run_git(fx.path_str(), &["add", "a.txt"], None).unwrap();
+        remover.join().unwrap();
+    }
+
+    #[test]
+    fn a_stuck_index_lock_is_reported_and_can_be_removed() {
+        let fx = Fixture::new();
+        fx.commit("a.txt", "1\n", "first");
+        std::fs::write(fx.dir.path().join("a.txt"), "2\n").unwrap();
+        let lock = fx.dir.path().join(".git").join("index.lock");
+        std::fs::write(&lock, "").unwrap();
+        let err = run_git(fx.path_str(), &["add", "a.txt"], None).unwrap_err();
+        assert!(matches!(err, AppError::IndexLocked(_)), "{err:?}");
+        remove_index_lock(fx.path_str()).unwrap();
+        assert!(!lock.exists());
+        run_git(fx.path_str(), &["add", "a.txt"], None).unwrap();
+    }
+
+    #[test]
+    fn reads_do_not_take_the_index_lock() {
+        let fx = Fixture::new();
+        fx.commit("a.txt", "1\n", "first");
+        let lock = fx.dir.path().join(".git").join("index.lock");
+        std::fs::write(&lock, "").unwrap();
+        run_git(fx.path_str(), &["diff", "--stat"], None).unwrap();
+        run_git(fx.path_str(), &["log", "-1"], None).unwrap();
+    }
+
+    #[test]
+    fn concurrent_writes_to_one_repo_are_serialized() {
+        let fx = Fixture::new();
+        fx.commit("seed.txt", "s\n", "first");
+        let n = 12;
+        for i in 0..n {
+            std::fs::write(fx.dir.path().join(format!("f{i}.txt")), format!("{i}\n")).unwrap();
+        }
+        let path = fx.path_str().to_string();
+        let handles: Vec<_> = (0..n)
+            .map(|i| {
+                let path = path.clone();
+                std::thread::spawn(move || {
+                    let file = format!("f{i}.txt");
+                    run_git(&path, &["add", "--", &file], None)
+                })
+            })
+            .collect();
+        for h in handles {
+            h.join().unwrap().unwrap();
+        }
+        let staged = run_git(&path, &["diff", "--cached", "--name-only"], None).unwrap();
+        assert_eq!(staged.lines().count(), n);
     }
 
     #[test]
