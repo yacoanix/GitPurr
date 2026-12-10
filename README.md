@@ -11,6 +11,11 @@ A free, open source desktop Git client focused on a **visual, mouse-driven commi
 
 > Status: public beta. Everyday Git works; expect rough edges until 1.0.
 
+<p align="center">
+  <a href="https://github.com/sponsors/yacoanix"><img src="https://img.shields.io/badge/Sponsor-GitPurr-ea4aaa?logo=githubsponsors&logoColor=white" alt="Sponsor GitPurr" /></a>
+  <a href="https://ko-fi.com/gitpurr"><img src="https://img.shields.io/badge/Ko--fi-Donate-121024?logo=kofi&logoColor=white" alt="Donate on Ko-fi" /></a>
+</p>
+
 ## Install
 
 Download the latest installer from [Releases](https://github.com/yacoanix/GitPurr/releases):
@@ -18,7 +23,9 @@ Download the latest installer from [Releases](https://github.com/yacoanix/GitPur
 - **Windows**: `GitPurr_<version>_x64-setup.exe`
 - **Linux**: `.deb` (Ubuntu/Debian), `.rpm` or `.AppImage`
 
-GitPurr needs `git` installed and on your `PATH`. Installed copies update themselves.
+GitPurr needs `git` installed and on your `PATH` (the Windows installer offers to install it with winget; the `.deb`/`.rpm` packages depend on `git`). Installed copies update themselves.
+
+On Windows the installer asks whether to install for **just you** (no administrator rights, `%LOCALAPPDATA%`) or for **all users** (`Program Files`, asks for administrator permission). Installing into a folder you cannot write to is refused with an explanation, and updates of an administrator install ask Windows for permission when needed.
 
 ## Features
 
@@ -53,3 +60,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for the branch model and commit conventio
 ## License
 
 [GPL-3.0](LICENSE)
+
+## Support
+
+GitPurr is free and open source. If it saves you time, you can support its development through [GitHub Sponsors](https://github.com/sponsors/yacoanix) or with a one-time donation on [Ko-fi](https://ko-fi.com/gitpurr).

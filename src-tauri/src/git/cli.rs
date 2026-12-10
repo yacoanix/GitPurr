@@ -2,34 +2,19 @@
 //! credential helpers and user configuration are respected.
 
 use std::io::{Read, Write};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::{Command, Stdio};
-use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
 use crate::error::{AppError, AppResult};
 
-static GIT: OnceLock<Option<PathBuf>> = OnceLock::new();
-
-fn find_in_path() -> Option<PathBuf> {
-    let paths = std::env::var_os("PATH")?;
-    let names: &[&str] = if cfg!(windows) {
-        &["git.exe", "git.cmd"]
-    } else {
-        &["git"]
-    };
-    std::env::split_paths(&paths)
-        .flat_map(|dir| names.iter().map(move |n| dir.join(n)))
-        .find(|candidate| candidate.is_file())
-}
-
-/// Path of the git executable, resolved once from `PATH`.
-pub fn git_executable() -> AppResult<&'static Path> {
-    GIT.get_or_init(find_in_path)
-        .as_deref()
-        .ok_or_else(|| AppError::Git("git executable not found in PATH; install git".into()))
+/// Path of the git executable; resolved lazily and refreshable (see [`super::locate`]).
+pub fn git_executable() -> AppResult<PathBuf> {
+    super::locate::current().ok_or_else(|| {
+        AppError::Git("git executable not found; install git or set its path".into())
+    })
 }
 
 fn command(repo: &str) -> AppResult<Command> {
@@ -108,7 +93,7 @@ pub fn run_git_env(
 
 /// Splits a stream into lines on `\n` and `\r` (git redraws progress with `\r`).
 /// Stops early when `f` returns `false`.
-fn read_lines(mut reader: impl Read, mut f: impl FnMut(String) -> bool) {
+pub(crate) fn read_lines(mut reader: impl Read, mut f: impl FnMut(String) -> bool) {
     let mut buf = [0u8; 4096];
     let mut line: Vec<u8> = Vec::new();
     loop {

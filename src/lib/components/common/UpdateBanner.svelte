@@ -27,6 +27,9 @@
         </div>
       {:else}
         <span>{t("update.available", { version: updater.version ?? "" })}</span>
+        {#if updater.needsAdmin}
+          <span class="note">{t("update.needsAdmin")}</span>
+        {/if}
         {#if updater.error}
           <span class="error">{t("update.installFailed", { message: updater.error })}</span>
         {/if}
@@ -73,6 +76,9 @@
     flex-direction: column;
     gap: 8px;
     min-width: 0;
+  }
+  .note {
+    color: var(--text-muted);
   }
   .error {
     color: var(--text-muted);

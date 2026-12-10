@@ -2,7 +2,15 @@
   import { onMount } from "svelte";
   import { t } from "$lib/i18n";
   import { errorMessage } from "$lib/api/repo";
-  import { gitIdentity, gitVersion, type GitIdentity, type GitVersion } from "$lib/api/system";
+  import { open } from "@tauri-apps/plugin-dialog";
+  import {
+    gitIdentity,
+    gitVersion,
+    setGitPath,
+    type GitIdentity,
+    type GitVersion,
+  } from "$lib/api/system";
+  import { recheckGit } from "$lib/stores/firstrun.svelte";
   import { activeTab } from "$lib/stores/repos.svelte";
   import SettingsRow from "./SettingsRow.svelte";
 
@@ -11,6 +19,25 @@
   let error = $state<string | null>(null);
   const tab = $derived(activeTab());
   const none = $derived(t("settings.git.notSet"));
+
+  async function apply(path: string | null): Promise<void> {
+    try {
+      version = await setGitPath(path);
+      error = null;
+      void recheckGit();
+    } catch (e) {
+      error = t("settings.git.pathError", { error: errorMessage(e) });
+    }
+  }
+
+  async function choose(): Promise<void> {
+    const picked = await open({
+      multiple: false,
+      directory: false,
+      title: t("nogit.pickTitle"),
+    });
+    if (typeof picked === "string") await apply(picked);
+  }
 
   onMount(async () => {
     try {
@@ -29,14 +56,29 @@
 <h4>{t("settings.git.executable")}</h4>
 {#if error}
   <p class="error">{error}</p>
-{:else}
+{/if}
+{#if version}
   <SettingsRow label={t("settings.git.path")}>
-    <code title={version?.path}>{version?.path ?? t("status.loading")}</code>
+    <code title={version.path}>{version.path}</code>
   </SettingsRow>
   <SettingsRow label={t("settings.git.version")}>
-    <code>{version?.version ?? t("status.loading")}</code>
+    <code>{version.version}</code>
   </SettingsRow>
+  {#if !version.meetsMinimum}
+    <p class="error">{t("settings.git.outdated", { min: version.minVersion })}</p>
+  {/if}
+{:else if !error}
+  <p class="hint">{t("status.loading")}</p>
 {/if}
+<SettingsRow label={t("settings.git.custom")}>
+  <code title={version?.customPath ?? ""}>
+    {version?.customPath ?? t("settings.git.automatic")}
+  </code>
+  <button onclick={() => void choose()}>{t("settings.git.choose")}</button>
+  <button disabled={!version?.customPath} onclick={() => void apply(null)}>
+    {t("settings.git.reset")}
+  </button>
+</SettingsRow>
 
 <h4>{t("settings.git.identity")}</h4>
 <SettingsRow label={t("settings.git.globalName")}>
@@ -74,6 +116,20 @@
     white-space: nowrap;
     font-size: calc(12px * var(--ui-scale, 1));
     color: var(--text-muted);
+  }
+  button {
+    height: 26px;
+    padding: 0 10px;
+    border: 1px solid var(--border-strong);
+    border-radius: 6px;
+    background: var(--surface-2);
+    color: var(--text);
+    font: inherit;
+    cursor: pointer;
+  }
+  button:disabled {
+    opacity: 0.5;
+    cursor: default;
   }
   .hint {
     margin: 12px 0 0;

@@ -43,6 +43,7 @@ pub fn run() {
         .setup(|app| {
             use tauri::Manager;
             if let Ok(dir) = app.path().app_config_dir() {
+                git::locate::init(dir.clone());
                 integrations::store::init(dir);
             }
             Ok(())
@@ -51,9 +52,15 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
             commands::app::app_info,
+            commands::updater::update_needs_elevation,
+            commands::updater::install_update_elevated,
             commands::system::git_version,
             commands::system::git_identity,
             commands::system::git_check,
+            commands::system::git_recheck,
+            commands::system::set_git_path,
+            commands::system::git_install_plan,
+            commands::system::git_install,
             commands::system::set_git_identity,
             commands::clone::clone_repository,
             commands::clone::cancel_clone,

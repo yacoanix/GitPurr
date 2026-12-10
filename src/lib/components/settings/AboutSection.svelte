@@ -9,6 +9,8 @@
   import { checkUpdates, updater } from "$lib/stores/updater.svelte";
 
   const REPO_URL = "https://github.com/yacoanix/GitPurr";
+  const SPONSOR_URL = "https://github.com/sponsors/yacoanix";
+  const KOFI_URL = "https://ko-fi.com/gitpurr";
 
   let info = $state<AppInfo | null>(null);
   let git = $state<GitVersion | null>(null);
@@ -26,9 +28,9 @@
     }
   });
 
-  async function openRepo(): Promise<void> {
+  async function openLink(url: string): Promise<void> {
     try {
-      await openExternal(REPO_URL);
+      await openExternal(url);
     } catch (e) {
       warn(errorMessage(e));
     }
@@ -62,7 +64,20 @@
   {/if}
   <p>{t("settings.about.tagline")}</p>
   <p class="meta">{t("settings.about.license")}</p>
-  <button class="link" onclick={openRepo}>{REPO_URL}</button>
+  <button class="link" onclick={() => void openLink(REPO_URL)}>{REPO_URL}</button>
+  <div class="sponsor">
+    <p class="meta">{t("settings.about.sponsorHint")}</p>
+    <div class="sponsor-links">
+      <button class="check" onclick={() => void openLink(SPONSOR_URL)}>
+        <span class="heart" aria-hidden="true">&#9829;</span>
+        {t("settings.about.sponsor")}
+      </button>
+      <button class="check" onclick={() => void openLink(KOFI_URL)}>
+        <span aria-hidden="true">&#9749;</span>
+        {t("settings.about.kofi")}
+      </button>
+    </div>
+  </div>
   <p class="meta credits">{t("settings.about.credits")}</p>
 </div>
 
@@ -111,6 +126,23 @@
   .check:disabled {
     opacity: 0.6;
     cursor: default;
+  }
+  .sponsor {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    max-width: 380px;
+    margin-top: 10px;
+  }
+  .sponsor-links {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 8px;
+  }
+  .heart {
+    color: var(--status-deleted);
   }
   .credits {
     max-width: 380px;
