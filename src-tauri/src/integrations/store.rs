@@ -65,6 +65,29 @@ impl SecretBackend for KeyringBackend {
     }
 }
 
+/// Replaces an expired OAuth `secret` of `account` with a refreshed one, saving it. When the
+/// provider cannot refresh, the secret is returned as is.
+pub fn refreshed<B: SecretBackend>(
+    backend: &B,
+    account: &Account,
+    secret: Secret,
+) -> AppResult<Secret> {
+    if !secret.is_expired(now_secs()) {
+        return Ok(secret);
+    }
+    match account
+        .provider
+        .implementation()
+        .refresh_oauth(account, &secret)?
+    {
+        Some(fresh) => {
+            backend.set(&account.id, &fresh)?;
+            Ok(fresh)
+        }
+        None => Ok(secret),
+    }
+}
+
 pub struct AccountStore<B: SecretBackend> {
     file: PathBuf,
     backend: B,
@@ -102,10 +125,15 @@ impl<B: SecretBackend> AccountStore<B> {
             .ok_or_else(|| AppError::Other(format!("unknown account: {id}")))
     }
 
+    /// The secret of an account; an expired OAuth token is refreshed (and saved) first.
     pub fn secret(&self, id: &str) -> AppResult<Secret> {
-        self.backend.get(id)?.ok_or_else(|| {
+        let secret = self.backend.get(id)?.ok_or_else(|| {
             AppError::SecretStorage("the token of this account is missing from the keychain".into())
-        })
+        })?;
+        if secret.is_expired(now_secs()) {
+            return refreshed(&self.backend, &self.get(id)?, secret);
+        }
+        Ok(secret)
     }
 
     /// Saves (or refreshes) the account of `user` on `host`. The secret is stored first so a
@@ -134,6 +162,7 @@ impl<B: SecretBackend> AccountStore<B> {
             created_at: existing.map_or_else(now_secs, |i| list[i].created_at),
             use_for_git: existing.is_none_or(|i| list[i].use_for_git),
             is_default: existing.map_or(first_of_host, |i| list[i].is_default || first_of_host),
+            auth_kind: secret.auth_kind(),
         };
         match existing {
             Some(i) => list[i] = account.clone(),
@@ -215,6 +244,7 @@ pub fn write_guard() -> std::sync::MutexGuard<'static, ()> {
 #[cfg(test)]
 pub mod tests {
     use super::*;
+    use crate::integrations::AuthKind;
     use std::cell::RefCell;
     use std::collections::HashMap;
 
@@ -360,6 +390,86 @@ pub mod tests {
         assert!(s.set_use_for_git("nope", true).is_err());
         assert!(s.secret("nope").is_err());
         assert!(s.remove("nope").is_ok());
+    }
+
+    #[test]
+    fn old_token_secret_json_still_parses() {
+        let old = r#"{"type":"token","token":"abc","authUser":null}"#;
+        let parsed: Secret = serde_json::from_str(old).unwrap();
+        assert_eq!(parsed, secret("abc"));
+        assert_eq!(parsed.auth_kind(), AuthKind::Token);
+    }
+
+    #[test]
+    fn oauth_secret_round_trips_and_exposes_the_access_token() {
+        let oauth = Secret::OAuth {
+            access_token: "gho_1".into(),
+            refresh_token: Some("r".into()),
+            expires_at: Some(5000),
+            scopes: vec!["repo".into()],
+        };
+        let raw = serde_json::to_string(&oauth).unwrap();
+        assert!(raw.contains(r#""type":"oauth""#));
+        assert_eq!(serde_json::from_str::<Secret>(&raw).unwrap(), oauth);
+        assert_eq!(oauth.token(), "gho_1");
+        assert_eq!(oauth.auth_user(), None);
+        assert_eq!(oauth.auth_kind(), AuthKind::Oauth);
+        assert!(!oauth.is_expired(1000));
+        assert!(oauth.is_expired(4950), "inside the safety margin");
+        assert!(!secret("t").is_expired(u64::MAX));
+    }
+
+    #[test]
+    fn account_metadata_without_auth_kind_defaults_to_token() {
+        let old = r#"[{"id":"github:github.com:o","provider":"github","host":"github.com",
+            "username":"o","displayName":"O","avatarUrl":null,"createdAt":1,
+            "useForGit":true,"isDefault":true}]"#;
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join(FILE_NAME);
+        std::fs::write(&file, old).unwrap();
+        assert_eq!(load(&file)[0].auth_kind, AuthKind::Token);
+    }
+
+    #[test]
+    fn adding_with_an_oauth_secret_marks_the_account() {
+        let dir = tempfile::tempdir().unwrap();
+        let s = store(dir.path());
+        let oauth = Secret::OAuth {
+            access_token: "gho_1".into(),
+            refresh_token: None,
+            expires_at: None,
+            scopes: vec![],
+        };
+        let a = s
+            .add(ProviderKind::Github, "github.com", &user("o"), &oauth)
+            .unwrap();
+        assert_eq!(a.auth_kind, AuthKind::Oauth);
+        assert_eq!(s.secret(&a.id).unwrap(), oauth);
+        let again = s
+            .add(
+                ProviderKind::Github,
+                "github.com",
+                &user("o"),
+                &secret("pat"),
+            )
+            .unwrap();
+        assert_eq!(again.auth_kind, AuthKind::Token);
+    }
+
+    #[test]
+    fn expired_oauth_without_refresh_support_is_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let s = store(dir.path());
+        let expired = Secret::OAuth {
+            access_token: "old".into(),
+            refresh_token: Some("r".into()),
+            expires_at: Some(1),
+            scopes: vec![],
+        };
+        let a = s
+            .add(ProviderKind::Github, "github.com", &user("o"), &expired)
+            .unwrap();
+        assert_eq!(s.secret(&a.id).unwrap(), expired);
     }
 
     #[test]

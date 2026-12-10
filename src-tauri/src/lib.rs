@@ -39,6 +39,7 @@ pub fn run() {
         .manage(git::graph::GraphCache::default())
         .manage(watcher::Watchers::default())
         .manage(commands::clone::CloneJobs::default())
+        .manage(integrations::oauth::OAuthSessions::default())
         .setup(|app| {
             use tauri::Manager;
             if let Ok(dir) = app.path().app_config_dir() {
@@ -162,6 +163,10 @@ pub fn run() {
             commands::browser::ensure_directory,
             commands::browser::list_local_clones,
             commands::integrations::account_token_url,
+            commands::integrations::oauth_available,
+            commands::integrations::oauth_start,
+            commands::integrations::oauth_complete,
+            commands::integrations::oauth_cancel,
             commands::pullrequest::repo_hosting_info,
             commands::pullrequest::list_pull_requests,
             commands::pullrequest::create_pull_request,

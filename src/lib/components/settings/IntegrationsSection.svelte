@@ -10,7 +10,7 @@
     makeDefault,
     toggleUseForGit,
   } from "$lib/stores/accounts.svelte";
-  import { PROVIDERS, accountsOf } from "$lib/stores/integrations";
+  import { PROVIDERS, REVOKE_URLS, accountsOf } from "$lib/stores/integrations";
   import AccountAvatar from "./AccountAvatar.svelte";
   import ConfirmDialog from "$lib/components/common/ConfirmDialog.svelte";
   import ConnectAccountDialog from "./ConnectAccountDialog.svelte";
@@ -31,6 +31,17 @@
     } catch (e) {
       error = errorMessage(e);
     }
+  }
+
+  function removalMessage(account: Account | null): string {
+    if (!account) return "";
+    const base = t("integrations.remove.message", {
+      name: `@${account.username} (${account.host})`,
+    });
+    const url = REVOKE_URLS[account.provider];
+    if (account.authKind !== "oauth" || !url) return base;
+    const provider = t(`integrations.provider.${account.provider}`);
+    return `${base} ${t("integrations.remove.oauthNote", { provider, url })}`;
   }
 
   async function confirmRemove(): Promise<void> {
@@ -68,6 +79,13 @@
             {/if}
           </span>
           <span class="meta">@{account.username} · {account.host}</span>
+          <span class="meta">
+            {account.authKind === "oauth"
+              ? t("integrations.authKind.oauth", {
+                  provider: t(`integrations.provider.${account.provider}`),
+                })
+              : t("integrations.authKind.token")}
+          </span>
         </div>
         <label class="toggle">
           <input
@@ -99,9 +117,7 @@
 <ConfirmDialog
   open={removing !== null}
   title={t("integrations.remove.title")}
-  message={t("integrations.remove.message", {
-    name: removing ? `@${removing.username} (${removing.host})` : "",
-  })}
+  message={removalMessage(removing)}
   confirmLabel={t("integrations.remove")}
   danger
   onconfirm={() => void confirmRemove()}

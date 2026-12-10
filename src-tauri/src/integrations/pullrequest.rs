@@ -285,7 +285,7 @@ pub(crate) fn request(path: String, query: Vec<(&str, String)>) -> ApiRequest {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::integrations::ProviderKind;
+    use crate::integrations::{AuthKind, ProviderKind};
 
     fn info(provider: ProviderKind) -> HostingInfo {
         HostingInfo {
@@ -397,6 +397,7 @@ mod tests {
             created_at: 0,
             use_for_git: false,
             is_default: true,
+            auth_kind: AuthKind::Token,
         };
         let secret = Secret::Token {
             token: "t".into(),

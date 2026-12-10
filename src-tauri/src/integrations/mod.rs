@@ -12,6 +12,8 @@ pub mod github;
 pub mod gitlab;
 pub mod hosting;
 pub mod localrepos;
+pub mod oauth;
+pub mod oauth_config;
 pub mod pullrequest;
 pub mod store;
 
@@ -67,8 +69,7 @@ impl ProviderKind {
     }
 }
 
-/// How an account proves who it is. Only tokens today; OAuth would add a variant (with refresh
-/// data) without touching the account metadata.
+/// How an account proves who it is: a pasted token, or tokens obtained through OAuth.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum Secret {
@@ -78,20 +79,61 @@ pub enum Secret {
         /// Login used for HTTP Basic auth (Bitbucket: the Atlassian e-mail).
         auth_user: Option<String>,
     },
+    #[serde(rename = "oauth", rename_all = "camelCase")]
+    OAuth {
+        access_token: String,
+        refresh_token: Option<String>,
+        /// Unix timestamp in seconds; `None` for tokens that never expire.
+        expires_at: Option<u64>,
+        scopes: Vec<String>,
+    },
 }
 
+/// Seconds before the real expiry at which an OAuth token is already treated as expired.
+const EXPIRY_MARGIN_SECS: u64 = 60;
+
 impl Secret {
+    /// The credential sent to the provider: the pasted token or the OAuth access token.
     pub fn token(&self) -> &str {
         match self {
             Secret::Token { token, .. } => token,
+            Secret::OAuth { access_token, .. } => access_token,
         }
     }
 
     pub fn auth_user(&self) -> Option<&str> {
         match self {
             Secret::Token { auth_user, .. } => auth_user.as_deref(),
+            Secret::OAuth { .. } => None,
         }
     }
+
+    pub fn auth_kind(&self) -> AuthKind {
+        match self {
+            Secret::Token { .. } => AuthKind::Token,
+            Secret::OAuth { .. } => AuthKind::Oauth,
+        }
+    }
+
+    /// Whether an OAuth token is (about to be) expired at `now`.
+    pub fn is_expired(&self, now: u64) -> bool {
+        matches!(
+            self,
+            Secret::OAuth { expires_at: Some(at), .. }
+                if now.saturating_add(EXPIRY_MARGIN_SECS) >= *at
+        )
+    }
+}
+
+/// How an account was connected; shown in the UI.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AuthKind {
+    /// Personal access token pasted by the user.
+    #[default]
+    Token,
+    /// Signed in through the provider (OAuth).
+    Oauth,
 }
 
 /// A connected account. Never contains a secret.
@@ -109,6 +151,9 @@ pub struct Account {
     pub use_for_git: bool,
     /// Default account of its provider and host.
     pub is_default: bool,
+    /// Accounts saved before OAuth existed have no value: they are token accounts.
+    #[serde(default)]
+    pub auth_kind: AuthKind,
 }
 
 /// What the "current user" endpoint tells about the token owner.
@@ -288,6 +333,11 @@ pub trait Provider: Sync {
     fn git_username(&self, account: &Account) -> String;
     /// Page where the user creates a token.
     fn token_url(&self, host: &str) -> String;
+    /// Exchanges the refresh token of an expired OAuth secret for a new one. `None` means the
+    /// provider has no expiring tokens (GitHub OAuth Apps) or cannot refresh: the secret is kept.
+    fn refresh_oauth(&self, _account: &Account, _secret: &Secret) -> AppResult<Option<Secret>> {
+        Ok(None)
+    }
 
     // ---- pull requests
 

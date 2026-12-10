@@ -4,8 +4,11 @@ import {
   accountOptionLabel,
   accountsOf,
   connectReady,
+  formatCountdown,
   hostEditable,
   integrationErrorKey,
+  isGithubDotCom,
+  secondsLeft,
   mergeRepos,
   needsUsername,
   repoCloneUrl,
@@ -22,9 +25,33 @@ function account(over: Partial<Account>): Account {
     createdAt: 0,
     useForGit: true,
     isDefault: false,
+    authKind: "token",
     ...over,
   };
 }
+
+describe("oauth helpers", () => {
+  it("formats the countdown", () => {
+    expect(formatCountdown(900)).toBe("15:00");
+    expect(formatCountdown(61)).toBe("1:01");
+    expect(formatCountdown(-5)).toBe("0:00");
+    expect(secondsLeft(10_000, 8_500)).toBe(2);
+    expect(secondsLeft(10_000, 20_000)).toBe(0);
+  });
+
+  it("only github.com supports signing in", () => {
+    expect(isGithubDotCom("github", "")).toBe(true);
+    expect(isGithubDotCom("github", " GitHub.com ")).toBe(true);
+    expect(isGithubDotCom("github", "ghe.corp")).toBe(false);
+    expect(isGithubDotCom("gitlab", "github.com")).toBe(false);
+  });
+
+  it("maps oauth errors to messages", () => {
+    expect(integrationErrorKey("oauthDenied")).toBe("integrations.oauth.error.denied");
+    expect(integrationErrorKey("oauthExpired")).toBe("integrations.oauth.error.expired");
+    expect(integrationErrorKey("oauthUnavailable")).toBe("integrations.oauth.error.unavailable");
+  });
+});
 
 describe("provider rules", () => {
   it("only bitbucket needs a username and has a fixed host", () => {
