@@ -7,8 +7,8 @@ use serde::Serialize;
 
 use crate::error::{AppError, AppResult};
 use crate::git::diff::{
-    DiffSettings, FileChange, FileDiff, FileStatus, build_file_diff, find_delta, path_of,
-    status_of, submodule_change,
+    DiffSettings, FileChange, FileDiff, FileStatus, blob_line_stats, build_file_diff, find_delta,
+    path_of, status_of, submodule_change,
 };
 use crate::git::graph::lossy;
 
@@ -74,13 +74,131 @@ pub fn unstaged_diff_with<'r>(
     Ok(repo.diff_index_to_workdir(None, Some(&mut opts))?)
 }
 
-/// Changed files of a diff with line counts, skipping `skip` paths and non-content deltas.
-fn changes(
+/// Line counts, additions, deletions and the binary flag, of a libgit2 patch.
+type Counts = (u32, u32, bool);
+
+/// A file whose counts still need a libgit2 patch: its position in the result list, the
+/// index of its delta and the path used to check that the delta is the same in another diff.
+type PendingPatch = (usize, usize, Option<String>);
+
+/// Below this many patches the work stays on the calling thread.
+const PARALLEL_PATCH_MIN: usize = 48;
+
+/// Counts of an untracked file read straight from disk: every line is an addition. `None` when
+/// the file cannot be read as a plain file (the caller then asks libgit2).
+fn count_untracked(repo: &Repository, rel: &str) -> Option<Counts> {
+    let full = repo.workdir()?.join(rel);
+    if !std::fs::symlink_metadata(&full).ok()?.is_file() {
+        return None;
+    }
+    let data = std::fs::read(&full).ok()?;
+    if data.iter().take(8000).any(|&b| b == 0) {
+        return Some((0, 0, true));
+    }
+    let mut lines = data.iter().filter(|&&b| b == b'\n').count();
+    if data.last().is_some_and(|&b| b != b'\n') {
+        lines += 1;
+    }
+    Some((lines as u32, 0, false))
+}
+
+fn patch_counts(diff: &Diff<'_>, idx: usize) -> AppResult<Counts> {
+    Ok(match Patch::from_diff(diff, idx)? {
+        Some(p) => {
+            let (_, a, d) = p.line_stats()?;
+            (a as u32, d as u32, p.delta().flags().is_binary())
+        }
+        None => (
+            0,
+            0,
+            diff.get_delta(idx).is_some_and(|d| d.flags().is_binary()),
+        ),
+    })
+}
+
+/// Fills in the counts of `pending` files with libgit2 patches. Patches are slow (attribute
+/// and filter lookups per file), so large batches are split across threads, each with its own
+/// repository handle and its own copy of the diff built by `rebuild`.
+fn resolve_patches<F>(
+    repo: &Repository,
     diff: &Diff<'_>,
+    rebuild: &F,
+    files: &mut [FileChange],
+    pending: &[PendingPatch],
+) -> AppResult<()>
+where
+    F: for<'r> Fn(&'r Repository) -> AppResult<Diff<'r>> + Sync,
+{
+    let apply = |file: &mut FileChange, counts: Counts| {
+        (file.additions, file.deletions, file.is_binary) = counts;
+    };
+    let workers = std::thread::available_parallelism()
+        .map_or(1, |n| n.get())
+        .min(8);
+    if pending.len() < PARALLEL_PATCH_MIN || workers < 2 {
+        for (pos, idx, _) in pending {
+            apply(&mut files[*pos], patch_counts(diff, *idx)?);
+        }
+        return Ok(());
+    }
+    let git_dir = repo.path().to_path_buf();
+    let results: Vec<Vec<(usize, Counts)>> = std::thread::scope(|scope| {
+        let handles: Vec<_> = (0..workers)
+            .map(|worker| {
+                let git_dir = &git_dir;
+                scope.spawn(move || {
+                    let mut out = Vec::new();
+                    let Ok(repo) = Repository::open(git_dir) else {
+                        return out;
+                    };
+                    let Ok(diff) = rebuild(&repo) else {
+                        return out;
+                    };
+                    for (n, (pos, idx, key)) in pending.iter().enumerate() {
+                        if n % workers != worker {
+                            continue;
+                        }
+                        // The working tree may have changed since the first diff.
+                        let same = diff
+                            .get_delta(*idx)
+                            .is_some_and(|d| delta_key(&d).as_ref() == key.as_ref());
+                        if same && let Ok(counts) = patch_counts(&diff, *idx) {
+                            out.push((*pos, counts));
+                        }
+                    }
+                    out
+                })
+            })
+            .collect();
+        handles
+            .into_iter()
+            .map(|h| h.join().unwrap_or_default())
+            .collect()
+    });
+    for (pos, counts) in results.into_iter().flatten() {
+        apply(&mut files[pos], counts);
+    }
+    Ok(())
+}
+
+fn delta_key(delta: &git2::DiffDelta<'_>) -> Option<String> {
+    path_of(delta.new_file()).or_else(|| path_of(delta.old_file()))
+}
+
+/// Changed files of a diff with line counts, skipping `skip` paths and non-content deltas.
+/// `rebuild` recreates the same diff on another repository handle (see [`resolve_patches`]).
+fn changes<F>(
+    repo: &Repository,
+    diff: &Diff<'_>,
+    rebuild: F,
     skip: &BTreeSet<String>,
     untracked: &mut u32,
-) -> AppResult<Vec<FileChange>> {
+) -> AppResult<Vec<FileChange>>
+where
+    F: for<'r> Fn(&'r Repository) -> AppResult<Diff<'r>> + Sync,
+{
     let mut files = Vec::with_capacity(diff.deltas().len());
+    let mut pending: Vec<PendingPatch> = Vec::new();
     for idx in 0..diff.deltas().len() {
         let Some(delta) = diff.get_delta(idx) else {
             continue;
@@ -107,13 +225,15 @@ fn changes(
         let (additions, deletions, is_binary) = if skip_count || submodule.is_some() {
             (0, 0, false)
         } else {
-            match Patch::from_diff(diff, idx)? {
-                Some(p) => {
-                    let (_, a, d) = p.line_stats()?;
-                    (a as u32, d as u32, p.delta().flags().is_binary())
-                }
-                None => (0, 0, delta.flags().is_binary()),
-            }
+            let fast = if delta.status() == Delta::Untracked {
+                count_untracked(repo, &path)
+            } else {
+                blob_line_stats(repo, &delta)
+            };
+            fast.unwrap_or_else(|| {
+                pending.push((files.len(), idx, delta_key(&delta)));
+                (0, 0, delta.flags().is_binary())
+            })
         };
         files.push(FileChange {
             path,
@@ -125,6 +245,7 @@ fn changes(
             submodule,
         });
     }
+    resolve_patches(repo, diff, &rebuild, &mut files, &pending)?;
     files.sort_by(|a, b| a.path.cmp(&b.path));
     Ok(files)
 }
@@ -149,9 +270,21 @@ pub fn get_status(path: &str) -> AppResult<WorkingStatus> {
     let repo = Repository::open(path)?;
     let conflicted = conflicted_paths(&repo)?;
     let mut untracked = 0;
-    let staged = changes(&staged_diff(&repo, 0)?, &conflicted, &mut untracked)?;
+    let staged = changes(
+        &repo,
+        &staged_diff(&repo, 0)?,
+        |r| staged_diff(r, 0),
+        &conflicted,
+        &mut untracked,
+    )?;
     untracked = 0;
-    let unstaged = changes(&unstaged_diff(&repo, 0, None)?, &conflicted, &mut untracked)?;
+    let unstaged = changes(
+        &repo,
+        &unstaged_diff(&repo, 0, None)?,
+        |r| unstaged_diff(r, 0, None),
+        &conflicted,
+        &mut untracked,
+    )?;
     Ok(WorkingStatus {
         staged,
         unstaged,
@@ -311,6 +444,62 @@ mod tests {
         let s = get_status(fx.path_str()).unwrap();
         let f = find(&s.unstaged, "big.txt");
         assert_eq!((f.additions, f.deletions), (0, 0));
+    }
+
+    #[test]
+    fn untracked_files_are_counted_from_disk() {
+        let fx = Fixture::new();
+        fx.commit("a.txt", "x\n", "first");
+        write(&fx, "three.txt", "one\ntwo\nthree");
+        write(&fx, "crlf.txt", "a\r\nb\r\n");
+        write(&fx, "empty.txt", "");
+        std::fs::write(fx.dir.path().join("bin.dat"), [1u8, 0, 2, 3]).unwrap();
+        let s = get_status(fx.path_str()).unwrap();
+        assert_eq!(find(&s.unstaged, "three.txt").additions, 3);
+        assert_eq!(find(&s.unstaged, "crlf.txt").additions, 2);
+        assert_eq!(find(&s.unstaged, "empty.txt").additions, 0);
+        let bin = find(&s.unstaged, "bin.dat");
+        assert!(bin.is_binary);
+        assert_eq!((bin.additions, bin.deletions), (0, 0));
+        assert_eq!(s.untracked_count, 4);
+    }
+
+    #[test]
+    fn many_modified_files_get_exact_counts() {
+        // Above the threshold the libgit2 patches are computed on several threads.
+        let fx = Fixture::new();
+        let n = PARALLEL_PATCH_MIN + 20;
+        for i in 0..n {
+            fx.commit(&format!("f{i:03}.txt"), "a\nb\nc\n", &format!("add {i}"));
+        }
+        for i in 0..n {
+            // One line replaced and `i % 3` lines appended.
+            let extra = "x\n".repeat(i % 3);
+            write(&fx, &format!("f{i:03}.txt"), &format!("a\nB\nc\n{extra}"));
+        }
+        let s = get_status(fx.path_str()).unwrap();
+        assert_eq!(s.unstaged.len(), n);
+        for i in 0..n {
+            let f = find(&s.unstaged, &format!("f{i:03}.txt"));
+            assert_eq!(
+                (f.additions, f.deletions),
+                ((1 + i % 3) as u32, 1),
+                "file {i}"
+            );
+        }
+    }
+
+    #[test]
+    fn staged_counts_come_from_blobs() {
+        let fx = Fixture::new();
+        fx.commit("a.txt", "1\n2\n3\n", "first");
+        write(&fx, "a.txt", "1\n3\n4\n5\n");
+        write(&fx, "new.txt", "n1\nn2\n");
+        crate::git::cli::run_git(fx.path_str(), &["add", "-A"], None).unwrap();
+        let s = get_status(fx.path_str()).unwrap();
+        let a = find(&s.staged, "a.txt");
+        assert_eq!((a.additions, a.deletions), (2, 1));
+        assert_eq!(find(&s.staged, "new.txt").additions, 2);
     }
 
     #[test]

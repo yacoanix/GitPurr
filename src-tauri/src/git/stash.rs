@@ -130,7 +130,7 @@ pub fn stash_untracked_files(path: &str, sha: &str) -> AppResult<Vec<FileChange>
         return Ok(Vec::new());
     };
     let diff = trees_diff(&repo, None, &tree, DiffSettings::new(Some(0), None))?;
-    Ok(changes_of(&diff)?.0)
+    Ok(changes_of(&repo, &diff)?.0)
 }
 
 /// Line diff of one untracked file of the stash commit `sha`.
