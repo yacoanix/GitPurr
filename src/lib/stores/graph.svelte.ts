@@ -10,9 +10,12 @@ import { errorMessage } from "$lib/api/repo";
 import { refreshRefs } from "$lib/stores/repos.svelte";
 import { getFilter } from "$lib/stores/graphfilter.svelte";
 import { toBackend } from "$lib/stores/graphfilter";
+import { getOrCreate } from "$lib/stores/registry.svelte";
 
 export const PAGE_SIZE = 200;
 export const MAX_PAGES = 20;
+/** Page requests allowed in flight at once while scrolling. */
+export const MAX_INFLIGHT = 3;
 
 export interface RevealRequest {
   index: number;
@@ -39,6 +42,8 @@ export class RepoGraph {
   wipSelected = $state(false);
   /** Row index of the HEAD commit, `null` when unknown or unborn. */
   headIndex = $state<number | null>(null);
+  /** Only the first page of a big repository is known; the full history is still loading. */
+  partial = $state(false);
   /** Last scroll offset, restored when the tab is shown again. */
   scrollTop = 0;
 
@@ -47,6 +52,8 @@ export class RepoGraph {
   private pages = new Map<number, CommitRow[]>();
   // eslint-disable-next-line svelte/prefer-svelte-reactivity
   private inflight = new Map<number, Promise<void>>();
+  /** Pages wanted by the view but not requested yet (newest last). */
+  private queue: number[] = [];
   private generation = 0;
   private revealNonce = 0;
   /** Page most recently moved to the end of `pages` (cheap LRU check). */
@@ -75,8 +82,39 @@ export class RepoGraph {
       this.touch(page, rows);
       return rows[index - page * PAGE_SIZE];
     }
-    void this.fetchPage(page);
+    this.enqueue(page);
     return undefined;
+  }
+
+  /**
+   * Tells the store which commit rows are on screen. Queued page requests the user has
+   * already scrolled past are dropped, so dragging the scrollbar does not fetch every page
+   * on the way.
+   */
+  setVisible(first: number, last: number): void {
+    const lo = Math.floor(first / PAGE_SIZE);
+    const hi = Math.floor(last / PAGE_SIZE);
+    this.queue = this.queue.filter((p) => p >= lo && p <= hi);
+  }
+
+  /** Pages waiting for a request slot (for tests and diagnostics). */
+  get queuedPages(): number[] {
+    return [...this.queue];
+  }
+
+  private enqueue(page: number): void {
+    if (this.inflight.has(page) || this.queue.includes(page)) return;
+    this.queue.push(page);
+    this.pump();
+  }
+
+  /** Starts queued requests (newest first) while request slots are free. */
+  private pump(): void {
+    while (this.inflight.size < MAX_INFLIGHT && this.queue.length > 0) {
+      const page = this.queue.pop();
+      if (page === undefined) break;
+      void this.fetchPage(page).then(() => this.pump());
+    }
   }
 
   private touch(page: number, rows: CommitRow[]): void {
@@ -120,6 +158,7 @@ export class RepoGraph {
   async load(): Promise<void> {
     const generation = ++this.generation;
     this.inflight.clear();
+    this.queue = [];
     this.loading = true;
     this.error = null;
     try {
@@ -138,6 +177,7 @@ export class RepoGraph {
               maxColumns: preview.maxColumns,
               headSha: preview.headSha,
             };
+            this.partial = true;
             this.version++;
           })
           .catch(() => {});
@@ -158,7 +198,10 @@ export class RepoGraph {
     } catch (e) {
       if (generation === this.generation) this.error = errorMessage(e);
     } finally {
-      if (generation === this.generation) this.loading = false;
+      if (generation === this.generation) {
+        this.loading = false;
+        this.partial = false;
+      }
     }
   }
 
@@ -231,12 +274,7 @@ export class RepoGraph {
 const graphs = new Map<string, RepoGraph>();
 
 export function getGraph(path: string): RepoGraph {
-  let graph = graphs.get(path);
-  if (!graph) {
-    graph = new RepoGraph(path);
-    graphs.set(path, graph);
-  }
-  return graph;
+  return getOrCreate(graphs, path, () => new RepoGraph(path));
 }
 
 /** Loads the graph the first time a tab is shown. */

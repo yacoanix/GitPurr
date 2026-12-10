@@ -4,6 +4,7 @@
   import { getRepoCommit } from "$lib/stores/commit.svelte";
   import { getRepoStatus } from "$lib/stores/status.svelte";
   import { SUMMARY_WARN_LENGTH, summaryLength, summaryState } from "./commit";
+  import AiGenerate from "./AiGenerate.svelte";
 
   let { path }: { path: string } = $props();
 
@@ -69,6 +70,8 @@
     oninput={(e) => draft.setBody(e.currentTarget.value)}
     onkeydown={onKeydown}
     disabled={draft.busy}></textarea>
+
+  <AiGenerate {path} />
 
   <label class="amend">
     <input

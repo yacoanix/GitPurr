@@ -46,6 +46,7 @@
   <div class="update">
     <button
       class="check"
+      data-testid="check-updates"
       disabled={updater.phase !== "idle"}
       onclick={() => void checkUpdates(false)}
     >
@@ -65,19 +66,54 @@
   <p>{t("settings.about.tagline")}</p>
   <p class="meta">{t("settings.about.license")}</p>
   <button class="link" onclick={() => void openLink(REPO_URL)}>{REPO_URL}</button>
-  <div class="sponsor">
+  <section class="sponsor" aria-labelledby="sponsor-title">
+    <h4 id="sponsor-title">
+      <svg class="heart" viewBox="0 0 16 16" aria-hidden="true">
+        <path
+          d="M8 14s-5.5-3.4-5.5-7.4A3.1 3.1 0 0 1 8 4.7a3.1 3.1 0 0 1 5.5 1.9C13.5 10.6 8 14 8 14z"
+          fill="currentColor"
+        />
+      </svg>
+      {t("settings.about.supportTitle")}
+    </h4>
     <p class="meta">{t("settings.about.sponsorHint")}</p>
     <div class="sponsor-links">
-      <button class="check" onclick={() => void openLink(SPONSOR_URL)}>
-        <span class="heart" aria-hidden="true">&#9829;</span>
+      <button class="sponsor-btn sponsors" onclick={() => void openLink(SPONSOR_URL)}>
+        <svg class="ico" viewBox="0 0 16 16" aria-hidden="true">
+          <path
+            d="M8 14s-5.5-3.4-5.5-7.4A3.1 3.1 0 0 1 8 4.7a3.1 3.1 0 0 1 5.5 1.9C13.5 10.6 8 14 8 14z"
+            fill="currentColor"
+          />
+        </svg>
         {t("settings.about.sponsor")}
       </button>
-      <button class="check" onclick={() => void openLink(KOFI_URL)}>
-        <span aria-hidden="true">&#9749;</span>
+      <button class="sponsor-btn kofi" onclick={() => void openLink(KOFI_URL)}>
+        <svg class="ico" viewBox="0 0 16 16" aria-hidden="true">
+          <path
+            d="M2.5 6h8.5v3.2A3.8 3.8 0 0 1 7.2 13h-0.9a3.8 3.8 0 0 1-3.8-3.8z"
+            fill="currentColor"
+            stroke="currentColor"
+            stroke-width="1.4"
+            stroke-linejoin="round"
+          />
+          <path
+            d="M11 7.2h1.2a1.7 1.7 0 0 1 0 3.4H10.6"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.4"
+            stroke-linecap="round"
+          />
+          <path
+            d="M5 1.8v2M7.6 1.8v2"
+            stroke="currentColor"
+            stroke-width="1.4"
+            stroke-linecap="round"
+          />
+        </svg>
         {t("settings.about.kofi")}
       </button>
     </div>
-  </div>
+  </section>
   <p class="meta credits">{t("settings.about.credits")}</p>
 </div>
 
@@ -86,8 +122,11 @@
     display: flex;
     flex-direction: column;
     align-items: center;
+    justify-content: center;
     gap: 6px;
-    padding-top: 16px;
+    min-height: 100%;
+    padding: 8px 0;
+    box-sizing: border-box;
     text-align: center;
   }
   h3 {
@@ -131,18 +170,61 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 6px;
-    max-width: 380px;
-    margin-top: 10px;
+    gap: 10px;
+    width: min(480px, 100%);
+    margin-top: 16px;
+    padding: 18px 20px;
+    border: 1px solid var(--border-strong);
+    border-radius: 10px;
+    background: var(--surface-1);
+  }
+  h4 {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0;
+    font-size: calc(17px * var(--ui-scale, 1));
   }
   .sponsor-links {
     display: flex;
     flex-wrap: wrap;
     justify-content: center;
+    gap: 12px;
+    margin-top: 4px;
+  }
+  .sponsor-btn {
+    display: inline-flex;
+    align-items: center;
     gap: 8px;
+    height: calc(42px * var(--ui-scale, 1));
+    padding: 0 20px;
+    border: none;
+    border-radius: 8px;
+    color: var(--brand-contrast);
+    font: inherit;
+    font-size: calc(15px * var(--ui-scale, 1));
+    font-weight: 600;
+    cursor: pointer;
+    transition: filter 0.12s ease-out;
+  }
+  .sponsor-btn:hover {
+    filter: brightness(1.12);
+  }
+  .sponsor-btn.sponsors {
+    background: var(--brand-sponsors);
+  }
+  .sponsor-btn.kofi {
+    background: var(--brand-kofi);
   }
   .heart {
-    color: var(--status-deleted);
+    width: 18px;
+    height: 18px;
+    color: var(--brand-sponsors);
+  }
+  .ico {
+    flex-shrink: 0;
+    width: 18px;
+    height: 18px;
   }
   .credits {
     max-width: 380px;

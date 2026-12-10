@@ -13,6 +13,10 @@ export interface HistoryEntry {
   /** Previous path when the commit renamed the file. */
   oldPath: string | null;
   status: FileStatus;
+  /** Lines this commit added to the file (0 for binary files). */
+  additions: number;
+  /** Lines this commit removed from the file (0 for binary files). */
+  deletions: number;
 }
 
 export interface HistoryPage {
@@ -70,6 +74,11 @@ export function getFileHistory(
     trackedPath: cursor?.trackedPath,
     limit,
   });
+}
+
+/** Paths of the files tracked at HEAD, in tree order. */
+export function listRepoFiles(path: string): Promise<string[]> {
+  return invoke<string[]>("list_repo_files", { path });
 }
 
 /** Per-line authorship of `filePath` as of `sha` (HEAD when `null`). */

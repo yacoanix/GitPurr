@@ -2,6 +2,7 @@
   import { t } from "$lib/i18n";
   import { closeSettings, SETTINGS_SECTIONS, settingsUi } from "$lib/stores/settings.svelte";
   import AboutSection from "$lib/components/settings/AboutSection.svelte";
+  import AiSection from "$lib/components/settings/AiSection.svelte";
   import AppearanceSection from "$lib/components/settings/AppearanceSection.svelte";
   import GeneralSection from "$lib/components/settings/GeneralSection.svelte";
   import GitSection from "$lib/components/settings/GitSection.svelte";
@@ -36,6 +37,7 @@
       {#each SETTINGS_SECTIONS as section (section)}
         <button
           class="nav-item"
+          data-testid="settings-nav-{section}"
           class:active={settingsUi.section === section}
           aria-current={settingsUi.section === section ? "page" : undefined}
           onclick={() => (settingsUi.section = section)}
@@ -55,6 +57,8 @@
           <ThemeEditor />
         {:else if settingsUi.section === "git"}
           <GitSection />
+        {:else if settingsUi.section === "ai"}
+          <AiSection />
         {:else if settingsUi.section === "integrations"}
           <IntegrationsSection />
         {:else}
@@ -80,8 +84,8 @@
   }
   .dialog {
     display: flex;
-    width: min(820px, calc(100vw - 32px));
-    height: min(580px, calc(100vh - 48px));
+    width: min(calc(1080px * var(--ui-scale, 1)), calc(100vw - 64px));
+    height: min(calc(760px * var(--ui-scale, 1)), calc(100vh - 64px));
     border: 1px solid var(--border-strong);
     border-radius: 10px;
     background: var(--surface-2);
@@ -94,7 +98,7 @@
     display: flex;
     flex-direction: column;
     gap: 2px;
-    width: 180px;
+    width: calc(210px * var(--ui-scale, 1));
     padding: 16px 10px;
     background: var(--surface-1);
     border-right: 1px solid var(--border);
@@ -129,7 +133,7 @@
     min-width: 0;
     display: flex;
     flex-direction: column;
-    padding: 16px 20px 14px;
+    padding: 20px 28px 16px;
   }
   h2 {
     margin: 0 0 8px;

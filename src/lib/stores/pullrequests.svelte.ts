@@ -5,6 +5,7 @@ import {
   type PullRequest,
 } from "$lib/api/pullrequests";
 import { bySourceBranch, statusForError, type PrListStatus } from "./pullrequests";
+import { getOrCreate } from "$lib/stores/registry.svelte";
 
 /** Kind and message of a failed call, as thrown by the backend. */
 function errorParts(e: unknown): { kind: string | null; message: string } {
@@ -85,12 +86,7 @@ export class RepoPullRequests {
 const stores = new Map<string, RepoPullRequests>();
 
 export function getPullRequests(path: string): RepoPullRequests {
-  let value = stores.get(path);
-  if (!value) {
-    value = new RepoPullRequests(path);
-    stores.set(path, value);
-  }
-  return value;
+  return getOrCreate(stores, path, () => new RepoPullRequests(path));
 }
 
 /** After a fetch of `path`: the list changes with new branches and merged pull requests. */

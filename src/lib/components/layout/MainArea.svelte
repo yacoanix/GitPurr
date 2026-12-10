@@ -5,6 +5,7 @@
   import DiffView from "$lib/components/diff/DiffView.svelte";
   import ConflictView from "$lib/components/diff/ConflictView.svelte";
   import HistoryView from "$lib/components/diff/HistoryView.svelte";
+  import FilePicker from "$lib/components/diff/FilePicker.svelte";
   import BlameView from "$lib/components/diff/BlameView.svelte";
   import OperationBanner from "./OperationBanner.svelte";
   import { getRepoOps, pruneOps } from "$lib/stores/ops.svelte";
@@ -63,7 +64,9 @@
           <div class="layer" class:hidden={diffOpen || conflictOpen || historyMode !== null}>
             <GraphView path={tab.id} />
           </div>
-          {#if historyMode === "history"}
+          {#if historyMode === "pick"}
+            <FilePicker path={tab.id} />
+          {:else if historyMode === "history"}
             <HistoryView path={tab.id} />
           {:else if historyMode === "blame"}
             <BlameView path={tab.id} />

@@ -54,7 +54,12 @@ export const DEFAULT_GRAPH_LANES = 8;
 /** The message column never gets narrower than this; the other columns give way first. */
 export const MESSAGE_MIN = 160;
 
-export const MIN_GRAPH_WIDTH = MIN_GRAPH_LANES * LANE_WIDTH + GRAPH_PADDING;
+/** Room the column header label ("GRAPH" / "GRAFO") needs, padding included. */
+export const GRAPH_LABEL_WIDTH = 64;
+export const MIN_GRAPH_WIDTH = Math.max(
+  MIN_GRAPH_LANES * LANE_WIDTH + GRAPH_PADDING,
+  GRAPH_LABEL_WIDTH,
+);
 export const MAX_GRAPH_WIDTH = MAX_GRAPH_LANES * LANE_WIDTH + GRAPH_PADDING;
 
 export function clampGraphWidth(width: number): number {

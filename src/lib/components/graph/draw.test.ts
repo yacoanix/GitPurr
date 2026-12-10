@@ -8,6 +8,8 @@ import {
   haloRadiusFor,
   hashString,
   initials,
+  LANE_EDGE_PAD,
+  laneOffset,
   rowCenterY,
   visibleColumns,
 } from "./draw";
@@ -16,6 +18,13 @@ describe("geometry", () => {
   it("maps columns to the lane center", () => {
     expect(columnX(0)).toBe(LANE_WIDTH / 2);
     expect(columnX(2)).toBe(2 * LANE_WIDTH + LANE_WIDTH / 2);
+  });
+
+  it("centers the lanes in the column and keeps an edge gap", () => {
+    expect(laneOffset(100, 1)).toBe(Math.floor((100 - LANE_WIDTH) / 2));
+    expect(laneOffset(100, 3)).toBe(Math.floor((100 - 3 * LANE_WIDTH) / 2));
+    expect(laneOffset(3 * LANE_WIDTH, 3)).toBe(LANE_EDGE_PAD);
+    expect(laneOffset(50, MAX_GRAPH_COLUMNS + 5)).toBe(LANE_EDGE_PAD);
   });
 
   it("computes row centers", () => {

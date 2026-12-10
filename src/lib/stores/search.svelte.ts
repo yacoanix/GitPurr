@@ -1,6 +1,7 @@
 import { searchCommits } from "$lib/api/diff";
 import { errorMessage } from "$lib/api/repo";
 import { getGraph } from "$lib/stores/graph.svelte";
+import { getOrCreate } from "$lib/stores/registry.svelte";
 
 export const SEARCH_DEBOUNCE_MS = 200;
 export const SEARCH_LIMIT = 500;
@@ -106,12 +107,7 @@ export class RepoSearch {
 const searches = new Map<string, RepoSearch>();
 
 export function getSearch(path: string): RepoSearch {
-  let search = searches.get(path);
-  if (!search) {
-    search = new RepoSearch(path);
-    searches.set(path, search);
-  }
-  return search;
+  return getOrCreate(searches, path, () => new RepoSearch(path));
 }
 
 /** Drops state of repositories that are no longer open. */

@@ -46,35 +46,30 @@
 
 <style>
   .banner {
-    position: fixed;
-    left: 16px;
-    bottom: 40px;
-    z-index: 100;
+    flex-shrink: 0;
     display: flex;
-    align-items: flex-start;
+    align-items: center;
     gap: 10px;
-    max-width: 420px;
-    padding: 10px 14px;
+    padding: 6px 14px;
     background: var(--surface-2);
-    border: 1px solid var(--border-strong);
+    border-top: 1px solid var(--border-strong);
     border-left: 3px solid var(--accent);
-    border-radius: 8px;
-    box-shadow: var(--shadow);
-    font-size: calc(13px * var(--ui-scale, 1));
+    font-size: calc(12px * var(--ui-scale, 1));
     animation: slide-in 0.18s ease-out;
   }
   .dot {
     flex-shrink: 0;
     width: 8px;
     height: 8px;
-    margin-top: 5px;
     border-radius: 50%;
     background: var(--accent);
   }
   .body {
+    flex: 1;
     display: flex;
-    flex-direction: column;
-    gap: 8px;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 14px;
     min-width: 0;
   }
   .note {
@@ -87,9 +82,10 @@
   .actions {
     display: flex;
     gap: 8px;
+    margin-left: auto;
   }
   button {
-    padding: 4px 10px;
+    padding: 2px 10px;
     border: 1px solid var(--border-strong);
     border-radius: 6px;
     background: transparent;

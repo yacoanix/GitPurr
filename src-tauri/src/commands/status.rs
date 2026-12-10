@@ -83,3 +83,9 @@ pub async fn apply_patch_selection(
     })
     .await
 }
+
+/// Removes a leftover `index.lock` after the user confirmed it is stale.
+#[tauri::command]
+pub async fn remove_index_lock(path: String) -> AppResult<()> {
+    blocking(move || crate::git::cli::remove_index_lock(&path)).await
+}

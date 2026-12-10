@@ -47,6 +47,30 @@ cd src-tauri && cargo fmt --check && cargo clippy -- -D warnings && cargo test
 pnpm lint && pnpm check && pnpm test
 ```
 
+## Visual review
+
+UI changes can be reviewed without building the desktop app. `pnpm screenshots` serves the
+frontend in a plain browser with a mocked Tauri backend (`src/lib/dev/mock`: a generated
+repository with ~300 commits, a 300 000 commit repository, a working tree with staged and
+unstaged changes, settings, git/updater states) and captures the main screens with Playwright.
+
+```bash
+pnpm screenshots                        # every scene, dark + light, Spanish (some also English)
+pnpm screenshots --scene=wip,settings   # only scenes whose name starts with one of the prefixes
+pnpm screenshots --theme=dark --out=screenshots/my-change
+```
+
+- It uses the system Edge or Chrome (no browser download). Set `GITPURR_BROWSER` to the path of
+  another Chromium if neither is installed.
+- Images go to `screenshots/<scene>-<theme>-<lang>.png` (gitignored). The summary printed at the
+  end lists console errors and warnings per scene; a `[mock] unmocked command` warning means the
+  UI called a command the mock does not know yet: add it to `src/lib/dev/mock/handlers.ts`.
+- The mock is only installed when the dev server runs with `VITE_GITPURR_MOCK=1` (the script sets
+  it; `?mock=...&git=missing|old&update=1&lock=1` pick the scenario). Production builds do not
+  contain it.
+- Scenes drive the UI with real clicks and keys (`scripts/screenshots.mjs`); add a scene there
+  when you add a screen, using `data-testid` attributes for selectors that have no stable role.
+
 ## Releasing (maintainers)
 
 1. `git switch develop && git pull`, then `git switch -c release/X.Y.Z`.

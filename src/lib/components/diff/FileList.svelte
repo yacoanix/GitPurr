@@ -5,7 +5,14 @@
   import { prefs, savePrefs } from "$lib/stores/prefs.svelte";
   import StatusBadge from "./StatusBadge.svelte";
   import { rangeLabel } from "./submodule";
-  import { FILE_LIST_LIMIT, buildTree, capList, flattenTree, splitPath } from "./tree";
+  import {
+    FILE_LIST_LIMIT,
+    buildTree,
+    capList,
+    flattenTree,
+    neighborIndex,
+    splitPath,
+  } from "./tree";
 
   interface Props {
     files: FileChange[];
@@ -50,6 +57,27 @@
     collapsed = next;
   }
 
+  /** Up / Down move to the previous / next file and select it, which updates the preview. */
+  function onKeydown(event: KeyboardEvent): void {
+    if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    const current =
+      event.target instanceof HTMLElement ? event.target.closest("button.item") : null;
+    if (!current || current.classList.contains("dirrow")) return;
+    const items = [
+      ...(event.currentTarget as HTMLElement).querySelectorAll<HTMLButtonElement>("button.item"),
+    ].filter((el) => !el.classList.contains("dirrow"));
+    const next = neighborIndex(
+      items.indexOf(current as HTMLButtonElement),
+      event.key === "ArrowUp" ? -1 : 1,
+      items.length,
+    );
+    if (next < 0) return;
+    event.preventDefault();
+    items[next].focus();
+    items[next].click();
+  }
+
   function setView(view: "list" | "tree"): void {
     prefs.fileView = view;
     savePrefs();
@@ -66,7 +94,8 @@
   {/if}
 {/snippet}
 
-<div class="files">
+<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+<div class="files" role="group" onkeydown={onKeydown}>
   {#if showToggle}
     <div class="toggle" role="group">
       <button
@@ -113,6 +142,7 @@
         <li>
           <button
             class="item"
+            data-testid="file-item"
             class:selected={selected === file.path}
             class:checked={checked?.has(file.path)}
             title={file.oldPath ? `${file.oldPath} → ${file.path}` : file.path}
@@ -159,6 +189,7 @@
           {:else}
             <button
               class="item"
+              data-testid="file-item"
               class:selected={selected === node.path}
               class:checked={checked?.has(node.path)}
               style:padding-left="{6 + depth * 14}px"

@@ -67,7 +67,12 @@
       <ul>
         {#each recents as repo (repo.path)}
           <li>
-            <button class="item" onclick={() => openRepo(repo.path)} title={repo.path}>
+            <button
+              class="item"
+              data-testid="recent-repo"
+              onclick={() => openRepo(repo.path)}
+              title={repo.path}
+            >
               <span class="name">{repo.name}</span>
               <span class="path">{repo.path}</span>
             </button>

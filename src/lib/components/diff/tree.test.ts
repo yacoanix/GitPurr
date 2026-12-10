@@ -1,6 +1,21 @@
 import { describe, expect, it } from "vitest";
 import type { FileChange } from "$lib/api/diff";
-import { buildTree, capList, flattenTree, splitPath } from "./tree";
+import { buildTree, capList, flattenTree, neighborIndex, splitPath } from "./tree";
+
+describe("neighborIndex", () => {
+  it("moves within the list and stops at the edges", () => {
+    expect(neighborIndex(1, 1, 3)).toBe(2);
+    expect(neighborIndex(1, -1, 3)).toBe(0);
+    expect(neighborIndex(2, 1, 3)).toBe(-1);
+    expect(neighborIndex(0, -1, 3)).toBe(-1);
+  });
+
+  it("starts at an end when nothing is focused", () => {
+    expect(neighborIndex(-1, 1, 3)).toBe(0);
+    expect(neighborIndex(-1, -1, 3)).toBe(2);
+    expect(neighborIndex(-1, 1, 0)).toBe(-1);
+  });
+});
 
 const f = (path: string): FileChange => ({
   path,

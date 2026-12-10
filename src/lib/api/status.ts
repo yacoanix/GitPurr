@@ -83,6 +83,11 @@ export function applyPatchSelection(path: string, selection: PatchSelection): Pr
   return invoke<void>("apply_patch_selection", { path, ...selection });
 }
 
+/** Deletes a leftover `.git/index.lock`; only call after the user confirmed it is stale. */
+export function removeIndexLock(path: string): Promise<void> {
+  return invoke<void>("remove_index_lock", { path });
+}
+
 /** Commits the index (or amends HEAD) and returns the new commit sha. */
 export function commit(path: string, message: string, amend: boolean): Promise<string> {
   return invoke<string>("commit", { path, message, amend });

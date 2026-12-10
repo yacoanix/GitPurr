@@ -24,12 +24,19 @@
   import { initRepoEvents } from "$lib/stores/watch";
   import StatusBar from "$lib/components/layout/StatusBar.svelte";
   import UpdateBanner from "$lib/components/common/UpdateBanner.svelte";
-  import { runStartupChecks } from "$lib/stores/firstrun.svelte";
+  import GitOutdatedBanner from "$lib/components/common/GitOutdatedBanner.svelte";
+  import { firstRun, runStartupChecks } from "$lib/stores/firstrun.svelte";
+  import { showOutdatedWarning } from "$lib/stores/firstrun";
   import { scheduleStartupCheck } from "$lib/stores/updater.svelte";
   import { handleKeydown } from "$lib/stores/appactions";
-  import { isWelcomeView } from "$lib/stores/repos.svelte";
+  import { activeTab, isWelcomeView } from "$lib/stores/repos.svelte";
+  import { getHistory } from "$lib/stores/history.svelte";
 
   const welcome = $derived(isWelcomeView());
+  const tab = $derived(activeTab());
+  // The file history lists author, date and summary itself, so the details panel (which would
+  // keep showing the graph selection) gives its space to the diff.
+  const historyOpen = $derived(tab ? getHistory(tab.id).mode === "history" : false);
 
   onMount(() => {
     initTheme();
@@ -62,15 +69,18 @@
 <div class="app">
   <Toolbar />
   <TabBar />
+  {#if !firstRun.blocking && showOutdatedWarning(firstRun.check, firstRun.outdatedDismissed)}
+    <GitOutdatedBanner />
+  {/if}
   <div class="body">
     {#if !welcome}<Sidebar />{/if}
     <MainArea />
-    {#if !welcome}<DetailPanel />{/if}
+    {#if !welcome && !historyOpen}<DetailPanel />{/if}
   </div>
+  <UpdateBanner />
   <StatusBar />
 </div>
 <Toast message={repos.error} ondismiss={dismissError} />
-<UpdateBanner />
 <DropOverlay />
 <DialogHost />
 

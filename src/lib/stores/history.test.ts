@@ -3,7 +3,11 @@ import type { FileDiff } from "$lib/api/diff";
 import type { BlameResult, HistoryEntry, HistoryPage } from "$lib/api/history";
 
 vi.mock("$lib/api/diff", () => ({ getFileDiff: vi.fn() }));
-vi.mock("$lib/api/history", () => ({ getFileHistory: vi.fn(), getBlame: vi.fn() }));
+vi.mock("$lib/api/history", () => ({
+  getFileHistory: vi.fn(),
+  getBlame: vi.fn(),
+  listRepoFiles: vi.fn(),
+}));
 vi.mock("$lib/api/repo", () => ({
   errorMessage: (e: unknown) => (e instanceof Error ? e.message : String(e)),
 }));
@@ -28,6 +32,8 @@ const entry = (sha: string, path = "a.ts"): HistoryEntry => ({
   path,
   oldPath: null,
   status: "modified",
+  additions: 1,
+  deletions: 0,
 });
 
 const page = (shas: string[], hasMore: boolean, scanned: number): HistoryPage => ({
@@ -65,6 +71,7 @@ beforeEach(() => {
     .mockReset()
     .mockResolvedValue(page(["c3", "c2"], false, 5));
   vi.mocked(api.getBlame).mockReset();
+  vi.mocked(api.listRepoFiles).mockReset().mockResolvedValue(["a.ts", "src/b.ts"]);
   vi.mocked(diffApi.getFileDiff)
     .mockReset()
     .mockImplementation(async (_p, _s, file) => fileDiff(file));
@@ -175,6 +182,64 @@ describe("RepoHistory", () => {
     expect(h.blameError).toBe("missing");
     h.close();
     expect(h.mode).toBeNull();
+  });
+
+  it("opens the picker with the tracked files and cancels back to the graph", async () => {
+    const h = new RepoHistory("/r");
+    await h.openPicker();
+    expect(h.mode).toBe("pick");
+    expect(api.listRepoFiles).toHaveBeenCalledWith("/r");
+    expect(h.files).toEqual(["a.ts", "src/b.ts"]);
+    expect(h.filesLoading).toBe(false);
+    h.cancelPicker();
+    expect(h.mode).toBeNull();
+  });
+
+  it("cancels the picker back to the open file history", async () => {
+    const h = new RepoHistory("/r");
+    await h.openHistory("a.ts", null);
+    await h.openPicker();
+    expect(h.mode).toBe("pick");
+    h.cancelPicker();
+    expect(h.mode).toBe("history");
+    expect(h.filePath).toBe("a.ts");
+    expect(h.entries).toHaveLength(2);
+  });
+
+  it("opens the history of the chosen file from the picker", async () => {
+    const h = new RepoHistory("/r");
+    await h.openPicker();
+    await h.openHistory("src/b.ts", null);
+    expect(h.mode).toBe("history");
+    expect(api.getFileHistory).toHaveBeenLastCalledWith("/r", "src/b.ts", null, null, 50);
+  });
+
+  it("reports an error when the files cannot be listed", async () => {
+    vi.mocked(api.listRepoFiles).mockRejectedValueOnce(new Error("boom"));
+    const h = new RepoHistory("/r");
+    await h.openPicker();
+    expect(h.filesError).toBe("boom");
+    expect(h.filesLoading).toBe(false);
+  });
+
+  it("steps between commits and loads the next page at the end", async () => {
+    vi.mocked(api.getFileHistory)
+      .mockResolvedValueOnce(page(["c3", "c2"], true, 4))
+      .mockResolvedValueOnce(page(["c1"], false, 9));
+    const h = new RepoHistory("/r");
+    await h.openHistory("a.ts", null);
+    expect(h.selectedSha).toBe("c3");
+    await h.stepEntry(-1);
+    expect(h.selectedSha).toBe("c3");
+    await h.stepEntry(1);
+    expect(h.selectedSha).toBe("c2");
+    await h.stepEntry(1);
+    expect(h.selectedSha).toBe("c1");
+    expect(h.entries).toHaveLength(3);
+    await h.stepEntry(1);
+    expect(h.selectedSha).toBe("c1");
+    await h.stepEntry(-1);
+    expect(h.selectedSha).toBe("c2");
   });
 
   it("keeps one store per repository and prunes closed ones", () => {
