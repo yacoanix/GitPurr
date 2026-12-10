@@ -2,11 +2,13 @@
 
 use std::collections::HashMap;
 use std::path::Path;
+use std::sync::{Arc, Mutex};
 
 use git2::{BlameOptions, Commit, DiffFindOptions, DiffOptions, Oid, Repository, Sort, Tree};
 use serde::Serialize;
 
 use crate::error::{AppError, AppResult};
+use crate::git::cli::run_git;
 use crate::git::diff::{FileStatus, find_commit, path_of};
 use crate::git::graph::lossy;
 
@@ -73,6 +75,39 @@ fn renamed_from(repo: &Repository, commit: &Commit<'_>, path: &str) -> AppResult
     Ok(None)
 }
 
+/// Walk orders kept between page requests: (repository path, start commit, order).
+type OrderEntry = (String, Oid, Arc<Vec<Oid>>);
+
+/// Most recent walks kept; each holds one id per commit (about 1.7 MB for 86k commits).
+const ORDER_CACHE_SIZE: usize = 2;
+
+static ORDER_CACHE: Mutex<Vec<OrderEntry>> = Mutex::new(Vec::new());
+
+/// Commits reachable from `start`, children before parents, newest first.
+///
+/// A topological sort has to walk the whole history before yielding its first commit
+/// (about a second for 80k commits), and every page of a file's history repeats it. The order
+/// of the ancestors of one commit never changes, so recent walks are cached.
+fn walk_order(repo: &Repository, path: &str, start: Oid) -> AppResult<Arc<Vec<Oid>>> {
+    if let Ok(cache) = ORDER_CACHE.lock()
+        && let Some((_, _, order)) = cache.iter().find(|(p, s, _)| p == path && *s == start)
+    {
+        return Ok(Arc::clone(order));
+    }
+    let mut walk = repo.revwalk()?;
+    walk.set_sorting(Sort::TOPOLOGICAL | Sort::TIME)?;
+    walk.push(start)?;
+    let order: Arc<Vec<Oid>> = Arc::new(walk.collect::<Result<_, _>>()?);
+    if let Ok(mut cache) = ORDER_CACHE.lock() {
+        cache.retain(|(p, s, _)| !(p == path && *s == start));
+        cache.push((path.to_string(), start, Arc::clone(&order)));
+        if cache.len() > ORDER_CACHE_SIZE {
+            cache.remove(0);
+        }
+    }
+    Ok(order)
+}
+
 /// Commits (newest first) that changed `file_path`, following renames.
 ///
 /// The walk starts at `start` (HEAD when `None`). Pagination is stateless: the caller
@@ -94,16 +129,14 @@ pub fn file_history(
             .map_err(|_| AppError::Other("the repository has no commits".into()))?
             .peel_to_commit()?,
     };
-    let mut walk = repo.revwalk()?;
-    walk.set_sorting(Sort::TOPOLOGICAL | Sort::TIME)?;
-    walk.push(start_commit.id())?;
+    let order = walk_order(&repo, path, start_commit.id())?;
 
     let limit = limit.max(1);
     let mut tracked = tracked_path.unwrap_or(file_path).to_string();
     let mut entries = Vec::new();
     let mut seen = 0usize;
     let mut has_more = false;
-    let mut ids = walk.skip(scanned);
+    let mut ids = order.iter().skip(scanned);
     let mut examined = 0usize;
 
     loop {
@@ -112,7 +145,7 @@ pub fn file_history(
             break;
         }
         let Some(oid) = ids.next() else { break };
-        let commit = repo.find_commit(oid?)?;
+        let commit = repo.find_commit(*oid)?;
         examined += 1;
         seen += 1;
 
@@ -237,8 +270,104 @@ pub fn blame_file(path: &str, file_path: &str, sha: Option<&str>) -> AppResult<B
         return Ok(empty(false, true));
     }
 
+    // libgit2's blame walks the history file by file and takes minutes on repositories with
+    // long histories; `git blame` uses the commit graph and is orders of magnitude faster.
+    let hunks = match cli_blame_hunks(path, &sha, file_path) {
+        Ok(hunks) if !hunks.is_empty() || lines.is_empty() => hunks,
+        _ => libgit2_blame_hunks(&repo, commit.id(), file_path)?,
+    };
+
+    Ok(BlameResult {
+        sha,
+        path: file_path.to_string(),
+        lines,
+        hunks,
+        is_binary: false,
+        too_large: false,
+    })
+}
+
+/// Hunks from `git blame --porcelain`, in file order.
+fn cli_blame_hunks(path: &str, sha: &str, file_path: &str) -> AppResult<Vec<BlameHunk>> {
+    let out = run_git(path, &["blame", "--porcelain", sha, "--", file_path], None)?;
+    Ok(parse_porcelain_blame(&out))
+}
+
+/// Parses `git blame --porcelain` output. Every line starts with a `<sha> <orig> <final>`
+/// header (plus the group size on the first line of a group); commit metadata follows the
+/// first header of each commit.
+fn parse_porcelain_blame(out: &str) -> Vec<BlameHunk> {
+    struct Meta {
+        summary: String,
+        author_name: String,
+        author_time: i64,
+        boundary: bool,
+    }
+    let mut metas: HashMap<&str, Meta> = HashMap::new();
+    // (sha, first line, line count) per hunk, resolved against `metas` at the end.
+    let mut groups: Vec<(&str, u32, u32)> = Vec::new();
+    let mut current: Option<&str> = None;
+    for line in out.lines() {
+        if line.starts_with('\t') {
+            continue;
+        }
+        let mut fields = line.split(' ');
+        let first = fields.next().unwrap_or("");
+        if first.len() == 40 && first.bytes().all(|b| b.is_ascii_hexdigit()) {
+            let _orig = fields.next();
+            let final_line: u32 = fields.next().and_then(|f| f.parse().ok()).unwrap_or(0);
+            let count: Option<u32> = fields.next().and_then(|f| f.parse().ok());
+            current = Some(first);
+            metas.entry(first).or_insert(Meta {
+                summary: String::new(),
+                author_name: String::new(),
+                author_time: 0,
+                boundary: false,
+            });
+            if let Some(count) = count {
+                groups.push((first, final_line, count));
+            }
+            continue;
+        }
+        let Some(meta) = current.and_then(|c| metas.get_mut(c)) else {
+            continue;
+        };
+        if let Some(v) = line.strip_prefix("author ") {
+            meta.author_name = v.to_string();
+        } else if let Some(v) = line.strip_prefix("author-time ") {
+            meta.author_time = v.parse().unwrap_or(0);
+        } else if let Some(v) = line.strip_prefix("summary ") {
+            meta.summary = v.to_string();
+        } else if line == "boundary" {
+            meta.boundary = true;
+        }
+    }
+    groups
+        .into_iter()
+        .map(|(sha, start_line, line_count)| {
+            let meta = &metas[sha];
+            BlameHunk {
+                sha: sha.to_string(),
+                short_sha: sha[..7].to_string(),
+                summary: meta.summary.clone(),
+                author_name: meta.author_name.clone(),
+                author_time: meta.author_time,
+                start_line,
+                line_count,
+                boundary: meta.boundary,
+            }
+        })
+        .collect()
+}
+
+/// Fallback when the git CLI is unavailable or fails.
+fn libgit2_blame_hunks(
+    repo: &Repository,
+    newest: Oid,
+    file_path: &str,
+) -> AppResult<Vec<BlameHunk>> {
     let mut opts = BlameOptions::new();
-    opts.newest_commit(commit.id());
+    opts.newest_commit(newest);
     let blame = repo.blame_file(Path::new(file_path), Some(&mut opts))?;
 
     let mut cache: HashMap<Oid, (String, String, i64)> = HashMap::new();
@@ -272,15 +401,7 @@ pub fn blame_file(path: &str, file_path: &str, sha: Option<&str>) -> AppResult<B
             boundary: h.is_boundary(),
         });
     }
-
-    Ok(BlameResult {
-        sha,
-        path: file_path.to_string(),
-        lines,
-        hunks,
-        is_binary: false,
-        too_large: false,
-    })
+    Ok(hunks)
 }
 
 #[cfg(test)]
@@ -484,6 +605,47 @@ mod tests {
         let b = blame_file(fx.path_str(), "big.txt", None).unwrap();
         assert!(b.too_large);
         assert!(b.lines.is_empty());
+    }
+
+    #[test]
+    fn walk_order_is_cached_and_bounded() {
+        let fx = Fixture::new();
+        let c1 = fx.commit("a.txt", "1\n", "one");
+        let c2 = fx.commit("a.txt", "2\n", "two");
+        let c3 = fx.commit("a.txt", "3\n", "three");
+        let p = fx.path_str();
+        let first = walk_order(&fx.repo, p, c3).unwrap();
+        assert_eq!(*first, vec![c3, c2, c1]);
+        assert!(Arc::ptr_eq(&first, &walk_order(&fx.repo, p, c3).unwrap()));
+        assert_eq!(*walk_order(&fx.repo, p, c2).unwrap(), vec![c2, c1]);
+        walk_order(&fx.repo, p, c1).unwrap();
+        assert!(ORDER_CACHE.lock().unwrap().len() <= ORDER_CACHE_SIZE);
+    }
+
+    #[test]
+    fn parses_porcelain_blame_groups_and_metadata() {
+        let a = "a".repeat(40);
+        let b = "b".repeat(40);
+        let out = format!(
+            "{a} 1 1 2\nauthor Ann\nauthor-mail <ann@x>\nauthor-time 100\nsummary first one\n\
+             boundary\nfilename f.txt\n\tone\n{a} 2 2\n\ttwo\n\
+             {b} 3 3 1\nauthor Bob\nauthor-time 200\nsummary second\nfilename f.txt\n\tthree\n\
+             {a} 3 4 1\n\tfour\n"
+        );
+        let hunks = parse_porcelain_blame(&out);
+        assert_eq!(hunks.len(), 3);
+        assert_eq!((hunks[0].start_line, hunks[0].line_count), (1, 2));
+        assert_eq!(hunks[0].sha, a);
+        assert_eq!(hunks[0].short_sha, "aaaaaaa");
+        assert_eq!(hunks[0].author_name, "Ann");
+        assert_eq!(hunks[0].author_time, 100);
+        assert_eq!(hunks[0].summary, "first one");
+        assert!(hunks[0].boundary);
+        assert_eq!(hunks[1].author_name, "Bob");
+        assert!(!hunks[1].boundary);
+        // A later group of a known commit reuses the metadata given on its first appearance.
+        assert_eq!((hunks[2].start_line, hunks[2].line_count), (4, 1));
+        assert_eq!(hunks[2].summary, "first one");
     }
 
     #[test]
