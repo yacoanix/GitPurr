@@ -2,6 +2,10 @@
 
 Thanks for your interest! Please read this before opening a pull request.
 
+## Contributor License Agreement
+
+GitPurr is licensed under the [GPL-3.0](LICENSE). Before your first pull request can be merged, you need to sign the [Contributor License Agreement](CLA.md). A bot will ask you on the pull request; you sign once by replying with a comment, and it covers all your future contributions. You keep the copyright to your work; the CLA lets the maintainer keep distributing GitPurr under the GPL and, if needed, under other licenses too.
+
 ## Branch model
 
 | Branch                   | Purpose                                                   |
