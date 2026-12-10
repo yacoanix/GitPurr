@@ -127,6 +127,7 @@
       selectedIndex: graph.selectedIndex,
       rowHeight: rowMetrics.height,
       avatars: prefs.showAvatars,
+      columns: maxColumns,
       wip: hasWip ? { selected: graph.wipSelected, headIndex: graph.headIndex } : null,
     });
   }
