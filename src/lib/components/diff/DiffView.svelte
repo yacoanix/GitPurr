@@ -4,11 +4,12 @@
   import type { PatchAction } from "$lib/api/status";
   import ConfirmDialog from "$lib/components/common/ConfirmDialog.svelte";
   import { getDetail } from "$lib/stores/detail.svelte";
+  import { getHistory } from "$lib/stores/history.svelte";
   import { prefs, savePrefs, type DiffMode } from "$lib/stores/prefs.svelte";
   import { getRepoStatus } from "$lib/stores/status.svelte";
   import { untrack } from "svelte";
   import { highlightLine, languageFor, MAX_HIGHLIGHT_LINES } from "./highlight";
-  import { splitRows, unifiedRows } from "./rows";
+  import { fileRows, splitRows, unifiedRows, type FileSide } from "./rows";
   import type { DiffSource } from "./source";
   import { createWordRanges, markRanges } from "./worddiff";
   import {
@@ -58,11 +59,14 @@
   const fileIndex = $derived(working ? wstatus.fileIndex : store.fileIndex);
   const fileTotal = $derived(working ? wstatus.sideFiles.length : store.files.length);
   const mode = $derived(prefs.diffMode);
+  /** Which version of the file the file view shows. */
+  let fileSide = $state<FileSide>("after");
 
   /** Hunks can be edited for plain added, modified and deleted text files. */
   const editable = $derived(
     working &&
       !ignoreWs &&
+      mode !== "file" &&
       !!diff &&
       !diff.isBinary &&
       !diff.truncated &&
@@ -76,7 +80,10 @@
 
   const uRows = $derived(diff && mode === "unified" ? unifiedRows(diff.hunks) : []);
   const sRows = $derived(diff && mode === "split" ? splitRows(diff.hunks) : []);
-  const rowCount = $derived(mode === "unified" ? uRows.length : sRows.length);
+  const fRows = $derived(diff && mode === "file" ? fileRows(diff.hunks, fileSide) : []);
+  const rowCount = $derived(
+    mode === "unified" ? uRows.length : mode === "split" ? sRows.length : fRows.length,
+  );
 
   const language = $derived(
     diff && rowCount <= MAX_HIGHLIGHT_LINES ? languageFor(diff.path) : null,
@@ -96,6 +103,7 @@
   );
   const uSlice = $derived(uRows.slice(start, end));
   const sSlice = $derived(sRows.slice(start, end));
+  const fSlice = $derived(fRows.slice(start, end));
 
   // eslint-disable-next-line svelte/prefer-svelte-reactivity
   const cache = new Map<string, string>();
@@ -154,12 +162,16 @@
     savePrefs();
   }
 
-  // Reload the diff when the whitespace option changes (here or in the settings).
+  // Reload the diff when the whitespace option changes (here or in the settings) or when
+  // the file view starts / stops asking for the whole file.
   let wsSeen = untrack(() => prefs.diffIgnoreWhitespace);
+  let fullSeen = untrack(() => prefs.diffMode === "file");
   $effect(() => {
     const ws = prefs.diffIgnoreWhitespace;
-    if (ws === wsSeen) return;
+    const full = prefs.diffMode === "file";
+    if (ws === wsSeen && full === fullSeen) return;
     wsSeen = ws;
+    fullSeen = full;
     untrack(() => {
       if (source) source.reload();
       else if (working) void wstatus.reloadDiff();
@@ -170,6 +182,26 @@
   function close(): void {
     if (working) wstatus.closeDiff();
     else store.closeDiff();
+  }
+
+  /** The file the history and blame buttons open, as of HEAD or the shown commit. */
+  const lineage = $derived.by(() => {
+    if (embedded || !diff || diff.isBinary || diff.submodule) return null;
+    // A file git does not track yet has no history.
+    if (working && !staged && diff.status === "added") return null;
+    const sha = working ? null : store.compare ? store.compare.to.sha : (store.detail?.sha ?? null);
+    // HEAD knows a staged rename under its old path.
+    const filePath = working && diff.status === "renamed" ? (diff.oldPath ?? diff.path) : diff.path;
+    const noBlame = diff.status === "deleted" || (working && diff.status === "added");
+    return { filePath, sha, noBlame };
+  });
+
+  function openHistory(): void {
+    if (lineage) void getHistory(path).openHistory(lineage.filePath, lineage.sha);
+  }
+
+  function openBlame(): void {
+    if (lineage) void getHistory(path).openBlame(lineage.filePath, lineage.sha);
   }
 
   function step(direction: -1 | 1): void {
@@ -302,6 +334,45 @@
       {#if diff?.oldPath}<span class="dir">{diff.oldPath} → </span>{/if}
       <span class="dir">{fileDiffPath.dir}</span><span class="name">{fileDiffPath.name}</span>
     </span>
+    {#if lineage}
+      <span class="lineage">
+        <button
+          class="icon"
+          title={t("menu.fileHistory")}
+          aria-label={t("menu.fileHistory")}
+          onclick={openHistory}
+        >
+          <svg viewBox="0 0 16 16" aria-hidden="true">
+            <circle cx="8" cy="8" r="5.5" stroke="currentColor" stroke-width="1.4" fill="none" />
+            <path
+              d="M8 4.8V8l2.2 1.4"
+              stroke="currentColor"
+              stroke-width="1.4"
+              fill="none"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            />
+          </svg>
+        </button>
+        <button
+          class="icon"
+          title={t("menu.fileBlame")}
+          aria-label={t("menu.fileBlame")}
+          disabled={lineage.noBlame}
+          onclick={openBlame}
+        >
+          <svg viewBox="0 0 16 16" aria-hidden="true">
+            <path
+              d="M3 4h10M3 8h6M3 12h8"
+              stroke="currentColor"
+              stroke-width="1.5"
+              fill="none"
+              stroke-linecap="round"
+            />
+          </svg>
+        </button>
+      </span>
+    {/if}
     {#if change && !change.isBinary}
       <span class="counts">
         <span class="plus">+{numberFormat.format(change.additions)}</span>
@@ -309,6 +380,19 @@
       </span>
     {/if}
     <span class="spacer"></span>
+    {#if mode === "file"}
+      <div class="modes" role="group" aria-label={t("diff.fileSide")}>
+        {#each ["after", "before", "both"] as const as side (side)}
+          <button
+            class:active={fileSide === side}
+            aria-pressed={fileSide === side}
+            onclick={() => (fileSide = side)}
+          >
+            {t(`diff.file.${side}`)}
+          </button>
+        {/each}
+      </div>
+    {/if}
     {#if !embedded}
       <span class="pos">{position}</span>
       <button
@@ -372,6 +456,14 @@
       >
         {t("diff.split")}
       </button>
+      <button
+        class:active={mode === "file"}
+        aria-pressed={mode === "file"}
+        title={t("diff.file.title")}
+        onclick={() => setMode("file")}
+      >
+        {t("diff.file")}
+      </button>
     </div>
   </header>
 
@@ -406,7 +498,20 @@
     >
       <div class="inner" class:split={mode === "split"}>
         {#if virtual}<div style:height="{start * ROW_HEIGHT}px"></div>{/if}
-        {#if mode === "unified"}
+        {#if mode === "file"}
+          {#each fSlice as line, i (start + i)}
+            <div class="row f {line.kind}">
+              <span class="g">
+                {(fileSide === "before" ? line.oldNo : (line.newNo ?? line.oldNo)) ?? ""}
+              </span>
+              <!-- prettier-ignore -->
+              <span class="m">{line.kind === "add" ? "+" : line.kind === "del" ? "-" : ""}</span>
+              <span class="c">{@render code(line)}</span>
+            </div>
+          {:else}
+            <div class="row meta">{t("diff.file.emptySide")}</div>
+          {/each}
+        {:else if mode === "unified"}
           {#each uSlice as row, i (start + i)}
             {#if row.kind === "hunk"}
               {@render hunkRow(row.header)}
@@ -447,6 +552,8 @@
 
   {#if working && ignoreWs}
     <div class="notice">{t("diff.whitespaceNoStage")}</div>
+  {:else if working && mode === "file"}
+    <div class="notice">{t("diff.fileNoStage")}</div>
   {/if}
 
   {#if editable && lineSel.hunk !== null && selectedLines.length > 0}
@@ -676,6 +783,36 @@
   }
   .row.u.del .m {
     color: var(--diff-del-fg);
+  }
+  .row.f {
+    grid-template-columns: 52px 18px 1fr;
+  }
+  .row.f.add {
+    background: var(--diff-add-bg);
+  }
+  .row.f.del {
+    background: var(--diff-del-bg);
+  }
+  .row.f.add .m {
+    color: var(--diff-add-fg);
+  }
+  .row.f.del .m {
+    color: var(--diff-del-fg);
+  }
+  .row.f.add .c :global(.wd) {
+    background: color-mix(in srgb, var(--diff-add-fg) 38%, transparent);
+  }
+  .row.f.del .c :global(.wd) {
+    background: color-mix(in srgb, var(--diff-del-fg) 38%, transparent);
+  }
+  .lineage {
+    display: inline-flex;
+    opacity: 0;
+    transition: opacity 0.12s;
+  }
+  header:hover .lineage,
+  .lineage:focus-within {
+    opacity: 1;
   }
   .row.u.meta .c {
     color: var(--text-faint);

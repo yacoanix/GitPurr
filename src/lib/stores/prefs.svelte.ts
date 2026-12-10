@@ -3,7 +3,7 @@ import { UI_FONT_DEFAULT, clampUiFontSize, isDiffFont } from "$lib/themes/appear
 import { defaultCustom, sanitizeCustom, type CustomTheme } from "$lib/themes/custom";
 
 export type FileView = "list" | "tree";
-export type DiffMode = "unified" | "split";
+export type DiffMode = "unified" | "split" | "file";
 /** Minutes between automatic fetches; 0 turns it off. */
 export type AutoFetchMinutes = 0 | 5 | 10 | 15 | 30;
 /** `config` leaves the choice to the git configuration. */
@@ -17,7 +17,7 @@ export type CloneProtocolPref = "https" | "ssh";
 export const THEME_CHOICES: readonly ThemeChoice[] = ["dark", "light", "system", "custom"];
 export const DATE_FORMATS: readonly DateFormat[] = ["relative", "absolute"];
 export const CLONE_PROTOCOLS: readonly CloneProtocolPref[] = ["https", "ssh"];
-export const DIFF_MODES: readonly DiffMode[] = ["unified", "split"];
+export const DIFF_MODES: readonly DiffMode[] = ["unified", "split", "file"];
 /** Key used before the theme moved into the preferences. */
 export const LEGACY_THEME_KEY = "gitpurr.theme";
 
@@ -117,7 +117,7 @@ export function parsePrefs(raw: string | null | undefined, legacyTheme?: string 
         prefs.detailWidth = Math.max(DETAIL_MIN_WIDTH, s.detailWidth);
       }
       if (s.fileView === "list" || s.fileView === "tree") prefs.fileView = s.fileView;
-      if (s.diffMode === "unified" || s.diffMode === "split") prefs.diffMode = s.diffMode;
+      if (DIFF_MODES.includes(s.diffMode as DiffMode)) prefs.diffMode = s.diffMode as DiffMode;
       if (typeof s.diffIgnoreWhitespace === "boolean") {
         prefs.diffIgnoreWhitespace = s.diffIgnoreWhitespace;
       }
@@ -183,4 +183,12 @@ export function savePrefs(): void {
   } catch {
     // Persistence is best-effort.
   }
+}
+
+/** Context lines that make a diff cover the whole file (the backend caps the total lines). */
+export const FULL_CONTEXT = 1_000_000;
+
+/** Optional trailing `contextLines` argument: the whole file in file view, none otherwise. */
+export function diffContextArgs(): [] | [number] {
+  return prefs.diffMode === "file" ? [FULL_CONTEXT] : [];
 }

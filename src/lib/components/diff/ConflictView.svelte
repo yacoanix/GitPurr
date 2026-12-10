@@ -1,7 +1,10 @@
 <script lang="ts">
   import { t } from "$lib/i18n";
   import { getRepoOps } from "$lib/stores/ops.svelte";
+  import ConfirmDialog from "$lib/components/common/ConfirmDialog.svelte";
   import { conflictLines, type ConflictLine } from "./conflict";
+  import MergeTool from "./MergeTool.svelte";
+  import { countConflicts } from "./merge";
   import { languageFor } from "./highlight";
   import { splitPath } from "./tree";
 
@@ -37,8 +40,29 @@
     await ops.markResolved([file]);
   }
 
+  let dirty = $state(false);
+  let confirmClose = $state(false);
+  /** The merge tool stays once shown, even after saving removed the last marker. */
+  let toolFile = $state<string | null>(null);
+  const hasMarkers = $derived(
+    !!versions && !versions.isBinary && countConflicts(versions.merged) > 0,
+  );
+  $effect(() => {
+    if (hasMarkers) toolFile = file;
+  });
+  const showTool = $derived(!!versions && !versions.isBinary && (hasMarkers || toolFile === file));
+
+  function requestClose(): void {
+    if (showTool && dirty) confirmClose = true;
+    else ops.closeConflict();
+  }
+
   function onKeydown(event: KeyboardEvent): void {
-    if (event.key === "Escape") ops.closeConflict();
+    if (event.defaultPrevented || confirmClose) return;
+    if (event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLInputElement) {
+      return;
+    }
+    if (event.key === "Escape") requestClose();
   }
 </script>
 
@@ -50,7 +74,7 @@
       class="icon"
       title={t("diff.close")}
       aria-label={t("diff.close")}
-      onclick={() => ops.closeConflict()}
+      onclick={requestClose}
     >
       <svg viewBox="0 0 16 16" aria-hidden="true">
         <path
@@ -68,15 +92,17 @@
       <span class="dir">{parts.dir}</span><span class="name">{parts.name}</span>
     </span>
     <span class="spacer"></span>
-    <button class="btn" disabled={ops.busy} onclick={() => void resolveWith("ours")}>
-      {t("conflict.useOurs")}
-    </button>
-    <button class="btn" disabled={ops.busy} onclick={() => void resolveWith("theirs")}>
-      {t("conflict.useTheirs")}
-    </button>
-    <button class="btn primary" disabled={ops.busy} onclick={() => void markResolved()}>
-      {t("conflict.markResolved")}
-    </button>
+    {#if !showTool}
+      <button class="btn" disabled={ops.busy} onclick={() => void resolveWith("ours")}>
+        {t("conflict.useOurs")}
+      </button>
+      <button class="btn" disabled={ops.busy} onclick={() => void resolveWith("theirs")}>
+        {t("conflict.useTheirs")}
+      </button>
+      <button class="btn primary" disabled={ops.busy} onclick={() => void markResolved()}>
+        {t("conflict.markResolved")}
+      </button>
+    {/if}
   </header>
 
   {#if ops.conflictLoading && !versions}
@@ -85,6 +111,8 @@
     <p class="state error">{ops.conflictError}</p>
   {:else if versions?.isBinary}
     <p class="state">{t("conflict.binary")}</p>
+  {:else if versions && showTool}
+    <MergeTool {path} {file} merged={versions.merged} {language} bind:dirty />
   {:else if versions}
     <div class="panes">
       {#each panes as pane (pane.key)}
@@ -113,6 +141,19 @@
     </div>
   {/if}
 </section>
+
+<ConfirmDialog
+  open={confirmClose}
+  title={t("conflict.close.title")}
+  message={t("conflict.close.message")}
+  confirmLabel={t("conflict.close.confirm")}
+  danger
+  onconfirm={() => {
+    confirmClose = false;
+    ops.closeConflict();
+  }}
+  oncancel={() => (confirmClose = false)}
+/>
 
 <style>
   .conflict {

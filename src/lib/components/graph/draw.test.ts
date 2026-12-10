@@ -5,6 +5,7 @@ import {
   columnX,
   curveControls,
   graphWidth,
+  haloRadiusFor,
   hashString,
   initials,
   rowCenterY,
@@ -65,5 +66,17 @@ describe("avatar color", () => {
   it("spreads different emails over several colors", () => {
     const set = new Set(Array.from({ length: 50 }, (_, i) => avatarIndex(`user${i}@x.com`)));
     expect(set.size).toBeGreaterThan(3);
+  });
+});
+
+describe("selection ring", () => {
+  it("leaves a gap around the node when the row is tall enough", () => {
+    expect(haloRadiusFor(9, 34)).toBe(12);
+  });
+
+  it("stays inside the row on compact heights", () => {
+    for (const rh of [24, 28, 34]) {
+      expect(haloRadiusFor(9, rh) + 1).toBeLessThanOrEqual(rh / 2);
+    }
   });
 });

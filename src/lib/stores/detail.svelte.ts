@@ -11,7 +11,7 @@ import {
 import { getTagDetails, type TagDetails } from "$lib/api/ops";
 import { errorMessage } from "$lib/api/repo";
 import { getStashUntracked, getStashUntrackedDiff } from "$lib/api/stash";
-import { prefs } from "$lib/stores/prefs.svelte";
+import { diffContextArgs, prefs } from "$lib/stores/prefs.svelte";
 
 export const DEBOUNCE_MS = 80;
 export const DETAIL_CACHE_SIZE = 50;
@@ -207,7 +207,8 @@ export class RepoDetail {
     this.selectedFile = path;
     if (open) this.diffOpen = true;
     const untracked = from === null && this.untracked.some((f) => f.path === path);
-    const key = `${untracked ? "u" : ""}${from ?? ""}\0${to ?? sha}\0${path}\0${ws}`;
+    const ctx = diffContextArgs();
+    const key = `${untracked ? "u" : ""}${from ?? ""}\0${to ?? sha}\0${path}\0${ws}\0${ctx.length}`;
     const generation = ++this.diffGeneration;
     this.diffError = null;
     const cached = this.diffs.get(key);
@@ -221,10 +222,10 @@ export class RepoDetail {
     try {
       const diff =
         from !== null && to !== null
-          ? await getCompareFileDiff(this.path, from, to, path, ws)
+          ? await getCompareFileDiff(this.path, from, to, path, ws, ...ctx)
           : untracked
-            ? await getStashUntrackedDiff(this.path, sha, path, ws)
-            : await getFileDiff(this.path, sha, path, ws);
+            ? await getStashUntrackedDiff(this.path, sha, path, ws, ...ctx)
+            : await getFileDiff(this.path, sha, path, ws, ...ctx);
       this.diffs.set(key, diff);
       if (generation !== this.diffGeneration) return;
       this.diff = diff;
