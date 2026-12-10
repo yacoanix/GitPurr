@@ -2,12 +2,18 @@
   import { t } from "$lib/i18n";
   import logo from "$lib/assets/logo.svg";
   import { openExternal } from "$lib/api/system";
-  import { recheckGit } from "$lib/stores/firstrun.svelte";
+  import { firstRun, installGit, locateGit, recheckGit } from "$lib/stores/firstrun.svelte";
   import { INSTALL_HINTS, detectOs } from "$lib/stores/firstrun";
 
   const os = detectOs(globalThis.navigator);
   const hint = INSTALL_HINTS[os];
   let checking = $state(false);
+
+  const canAutoInstall = $derived(
+    firstRun.plan?.method === "winget" || firstRun.plan?.method === "pkexec",
+  );
+  const manualCommand = $derived(os === "linux" ? (firstRun.plan?.command ?? hint.text) : null);
+  const busy = $derived(checking || firstRun.installing);
 
   async function recheck(): Promise<void> {
     checking = true;
@@ -21,17 +27,39 @@
     <img src={logo} alt="" width="64" height="64" />
     <h1 id="nogit-title">{t("nogit.title")}</h1>
     <p>{t("nogit.body")}</p>
+    {#if canAutoInstall}
+      <button class="primary" disabled={busy} onclick={() => void installGit()}>
+        {firstRun.installing ? t("nogit.installing") : t("nogit.installFor")}
+      </button>
+      {#if firstRun.installing && firstRun.installLine}
+        <p class="progress" aria-live="polite">{firstRun.installLine}</p>
+      {/if}
+    {/if}
+    {#if firstRun.setupError}
+      <p class="failure" role="alert">{t("nogit.installFailed", { error: firstRun.setupError })}</p>
+      {#if os === "windows" && hint.link}<p class="note">{t("nogit.downloadHint")}</p>{/if}
+    {/if}
     <h2>{t(`nogit.install.${os}`)}</h2>
-    <code>{hint.text}</code>
+    {#if manualCommand}
+      <p class="note">{t("nogit.manualCommand")}</p>
+      <code>{manualCommand}</code>
+    {:else}
+      <code>{hint.text}</code>
+    {/if}
     {#if hint.link}
       <button class="link" onclick={() => hint.link && void openExternal(hint.link)}>
         {hint.link}
       </button>
     {/if}
     <p class="note">{t("nogit.restart")}</p>
-    <button class="primary" disabled={checking} onclick={() => void recheck()}>
-      {checking ? t("status.loading") : t("nogit.recheck")}
-    </button>
+    <div class="actions">
+      <button class="secondary" disabled={busy} onclick={() => void locateGit()}>
+        {t("nogit.locate")}
+      </button>
+      <button class="secondary" disabled={busy} onclick={() => void recheck()}>
+        {checking ? t("status.loading") : t("nogit.recheck")}
+      </button>
+    </div>
   </div>
 </div>
 
@@ -105,7 +133,38 @@
   .primary:hover:not(:disabled) {
     background: var(--accent-hover);
   }
-  .primary:disabled {
+  .primary:disabled,
+  .secondary:disabled {
     opacity: 0.6;
+  }
+  .actions {
+    display: flex;
+    gap: 8px;
+    margin-top: 14px;
+  }
+  .secondary {
+    height: 34px;
+    padding: 0 16px;
+    border: 1px solid var(--border-strong);
+    border-radius: 8px;
+    background: var(--surface-1);
+    color: var(--text);
+    font: inherit;
+    cursor: pointer;
+  }
+  .secondary:hover:not(:disabled) {
+    background: var(--surface-2, var(--surface-1));
+  }
+  .progress {
+    margin-top: 8px;
+    font-size: calc(12px * var(--ui-scale, 1));
+    color: var(--text-faint);
+    word-break: break-word;
+  }
+  .failure {
+    margin-top: 10px;
+    font-size: calc(12px * var(--ui-scale, 1));
+    color: var(--diff-del-fg);
+    word-break: break-word;
   }
 </style>
