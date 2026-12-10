@@ -99,7 +99,7 @@ fn stream(
     progress: ProgressSink,
 ) -> AppResult<String> {
     // A connected account for the HTTPS remote supplies the credentials of this command only.
-    stream_with(path, args, env, git_auth::for_repo(path, args), progress)
+    stream_with(path, args, env, git_auth::for_repo(path, args)?, progress)
 }
 
 fn stream_with(
@@ -214,9 +214,9 @@ pub fn fetch_ref(
         spec.as_str(),
     ];
     let auth = if source.contains("://") {
-        git_auth::for_url(source)
+        git_auth::for_url(source).map_err(classify)?
     } else {
-        git_auth::for_repo(path, &args)
+        git_auth::for_repo(path, &args).map_err(classify)?
     };
     stream_with(path, &args, &[], auth, progress)
         .map(|_| ())

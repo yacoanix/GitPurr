@@ -13,8 +13,16 @@ pub const GITHUB_OAUTH_CLIENT_ID: &str = match option_env!("GITPURR_GITHUB_CLIEN
     None => "Ov23li91CbVPeCRg9w5h",
 };
 
+/// Application id of the GitPurr OAuth application on gitlab.com (public, non-confidential, no
+/// secret). Overridable with `GITPURR_GITLAB_CLIENT_ID`; if empty, signing in is disabled.
+pub const GITLAB_OAUTH_CLIENT_ID: &str = match option_env!("GITPURR_GITLAB_CLIENT_ID") {
+    Some(id) => id,
+    None => "17427300f669c24e39e0a3e0600a59c797f262bf45ab485ab0a3e62e6cda7948",
+};
+
 /// Where the user manages (and can revoke) the authorized apps.
 const GITHUB_APPS_URL: &str = "https://github.com/settings/applications";
+const GITLAB_APPS_URL: &str = "https://gitlab.com/-/user_settings/applications";
 
 /// What the device flow needs to talk to one provider.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -33,8 +41,22 @@ pub struct OAuthConfig {
 pub fn config_for(provider: ProviderKind, host: &str) -> Option<OAuthConfig> {
     match provider {
         ProviderKind::Github if host == "github.com" => github_config(GITHUB_OAUTH_CLIENT_ID),
+        ProviderKind::Gitlab if host == "gitlab.com" => gitlab_config(GITLAB_OAUTH_CLIENT_ID),
         _ => None,
     }
+}
+
+fn gitlab_config(client_id: &str) -> Option<OAuthConfig> {
+    if client_id.trim().is_empty() {
+        return None;
+    }
+    Some(OAuthConfig {
+        client_id: client_id.trim().to_string(),
+        device_code_url: "https://gitlab.com/oauth/authorize_device".into(),
+        token_url: "https://gitlab.com/oauth/token".into(),
+        scopes: "api read_user read_repository write_repository".into(),
+        revoke_url: GITLAB_APPS_URL.into(),
+    })
 }
 
 fn github_config(client_id: &str) -> Option<OAuthConfig> {
@@ -70,9 +92,23 @@ mod tests {
     }
 
     #[test]
-    fn only_github_com_and_github_provider_qualify() {
-        assert!(config_for(ProviderKind::Gitlab, "gitlab.com").is_none());
+    fn gitlab_config_uses_the_device_endpoints() {
+        assert!(gitlab_config("").is_none());
+        let cfg = gitlab_config("app").unwrap();
+        assert_eq!(
+            cfg.device_code_url,
+            "https://gitlab.com/oauth/authorize_device"
+        );
+        assert_eq!(cfg.token_url, "https://gitlab.com/oauth/token");
+        assert!(cfg.scopes.contains("write_repository"));
+    }
+
+    #[test]
+    fn only_the_public_hosts_qualify() {
+        assert!(config_for(ProviderKind::Gitlab, "gitlab.com").is_some());
+        assert!(config_for(ProviderKind::Gitlab, "git.corp").is_none());
         assert!(config_for(ProviderKind::Bitbucket, "bitbucket.org").is_none());
         assert!(config_for(ProviderKind::Github, "ghe.corp").is_none());
+        assert!(config_for(ProviderKind::Github, "github.com").is_some());
     }
 }

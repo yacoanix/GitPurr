@@ -398,6 +398,7 @@ mod tests {
             use_for_git: false,
             is_default: true,
             auth_kind: AuthKind::Token,
+            needs_reauth: false,
         };
         let secret = Secret::Token {
             token: "t".into(),

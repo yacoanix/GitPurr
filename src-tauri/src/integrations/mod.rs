@@ -154,6 +154,9 @@ pub struct Account {
     /// Accounts saved before OAuth existed have no value: they are token accounts.
     #[serde(default)]
     pub auth_kind: AuthKind,
+    /// The OAuth session can no longer be refreshed: the user has to sign in again.
+    #[serde(default)]
+    pub needs_reauth: bool,
 }
 
 /// What the "current user" endpoint tells about the token owner.

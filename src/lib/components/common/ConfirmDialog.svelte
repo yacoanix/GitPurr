@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { Snippet } from "svelte";
   import { t } from "$lib/i18n";
 
   interface Props {
@@ -9,6 +10,8 @@
     cancelLabel?: string;
     /** Style the confirm button as destructive. */
     danger?: boolean;
+    /** Extra content shown under the message (for example a link). */
+    extra?: Snippet;
     onconfirm: () => void;
     oncancel: () => void;
   }
@@ -20,6 +23,7 @@
     confirmLabel,
     cancelLabel,
     danger = false,
+    extra,
     onconfirm,
     oncancel,
   }: Props = $props();
@@ -56,6 +60,7 @@
     >
       <h3 id="confirm-title">{title}</h3>
       <p id="confirm-message">{message}</p>
+      {#if extra}{@render extra()}{/if}
       <div class="actions">
         <button class="btn" bind:this={cancelButton} onclick={oncancel}>
           {cancelLabel ?? t("dialog.cancel")}

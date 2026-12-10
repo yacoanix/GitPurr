@@ -334,6 +334,7 @@ mod tests {
             use_for_git: false,
             is_default: default,
             auth_kind: AuthKind::Token,
+            needs_reauth: false,
         }
     }
 
