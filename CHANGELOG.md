@@ -3,6 +3,16 @@
 All notable changes to this project are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/) and the project uses [SemVer](https://semver.org/).
 
+## [0.11.0-beta.1] - 2026-12-10
+
+### Features
+
+- **remotes**: Browse, clone and create repositories from accounts (#32)
+
+### Bug Fixes
+
+- **remotes**: List Bitbucket repositories through workspace-scoped APIs, as the cross-workspace endpoints were removed (#32)
+
 ## [0.10.1-beta.1] - 2026-12-10
 
 ### Performance
