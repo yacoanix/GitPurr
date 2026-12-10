@@ -46,6 +46,18 @@ export function graphWidth(maxColumns: number): number {
   return visibleColumns(maxColumns) * LANE_WIDTH;
 }
 
+/** Minimum gap in px between the column edge and the first lane, so the selection ring fits. */
+export const LANE_EDGE_PAD = 6;
+
+/**
+ * Horizontal shift of the lanes inside a graph column `width` px wide: the lanes are centered,
+ * and when they do not fit they start `LANE_EDGE_PAD` px from the left edge.
+ */
+export function laneOffset(width: number, maxColumns: number): number {
+  const free = width - graphWidth(maxColumns);
+  return Math.max(LANE_EDGE_PAD, Math.floor(free / 2));
+}
+
 /** X of the center of a lane inside the graph column. */
 export function columnX(column: number): number {
   return column * LANE_WIDTH + LANE_WIDTH / 2;
@@ -121,6 +133,8 @@ export interface DrawParams {
   rowHeight?: number;
   /** Draw author initials inside the nodes; plain colored dots otherwise (default true). */
   avatars?: boolean;
+  /** Number of lane columns of the graph, used to center the lanes; defaults to 1. */
+  columns?: number;
   /** When set, a WIP row is drawn at the top and commit rows shift down by one row. */
   wip?: WipParams | null;
 }
@@ -143,6 +157,8 @@ export function drawGraph(ctx: CanvasRenderingContext2D, p: DrawParams): void {
   ctx.beginPath();
   ctx.rect(0, 0, p.width, p.height);
   ctx.clip();
+  // Center the lanes in the column, never closer to the edge than the selection ring needs.
+  ctx.translate(laneOffset(p.width, p.columns ?? 1), 0);
   ctx.lineWidth = 2;
   ctx.lineCap = "round";
   ctx.lineJoin = "round";
