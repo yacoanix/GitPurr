@@ -103,7 +103,7 @@ const aiPrefs = ({ provider = null, ollamaModel = "", confirmed = false }) => ({
   enabled: true,
   provider,
   ollamaModel,
-  repos: { [REPO]: { enabled: true, provider: null, confirmed: confirmed ? [provider] : [] } },
+  repos: { [REPO]: { disabled: false, provider: null, confirmed: confirmed ? [provider] : [] } },
 });
 const settle = async (page, ms = 250) => {
   await page.evaluate(

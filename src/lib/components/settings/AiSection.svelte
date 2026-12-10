@@ -66,8 +66,8 @@
     >
       <input
         type="checkbox"
-        checked={repo.enabled}
-        onchange={(e) => updateRepoAi(tab.id, { enabled: e.currentTarget.checked })}
+        checked={!repo.disabled}
+        onchange={(e) => updateRepoAi(tab.id, { disabled: !e.currentTarget.checked })}
       />
     </SettingsRow>
     <SettingsRow label={t("ai.settings.repoProvider")} hint={t("ai.settings.repoProvider.hint")}>
