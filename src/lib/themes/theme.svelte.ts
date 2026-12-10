@@ -1,5 +1,5 @@
 import { prefs, savePrefs, type ThemeChoice } from "$lib/stores/prefs.svelte";
-import { diffFontStack, clampUiFontSize, UI_FONT_DEFAULT } from "./appearance";
+import { diffFontStack, clampUiFontSize, densityFontBump, UI_FONT_DEFAULT } from "./appearance";
 import { customVars, type CustomTheme } from "./custom";
 
 export type Theme = ThemeChoice;
@@ -58,7 +58,9 @@ function apply(): void {
 /** Applies UI font size and diff font from the preferences. */
 export function applyAppearance(): void {
   const root = document.documentElement;
-  const size = clampUiFontSize(prefs.uiFontSize ?? UI_FONT_DEFAULT);
+  const size =
+    clampUiFontSize(prefs.uiFontSize ?? UI_FONT_DEFAULT) + densityFontBump(prefs.density);
+  root.dataset.density = prefs.density;
   root.style.setProperty("--ui-font-size", `${size}px`);
   root.style.setProperty("--ui-scale", String(size / UI_FONT_DEFAULT));
   root.style.setProperty("--diff-font", diffFontStack(prefs.diffFont));

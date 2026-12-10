@@ -54,12 +54,12 @@
     display: flex;
     align-items: center;
     gap: 12px;
-    height: 24px;
+    height: var(--status-h, 24px);
     padding: 0 12px;
     font-size: calc(11px * var(--ui-scale, 1));
     color: var(--text-muted);
-    background: var(--surface-1);
-    border-top: 1px solid var(--border);
+    background: var(--bar-toolbar, var(--surface-1));
+    border-top: 1px solid var(--border-strong);
   }
   .path {
     min-width: 0;

@@ -1,5 +1,12 @@
 import { normalizeRowHeight } from "$lib/components/graph/constants";
-import { UI_FONT_DEFAULT, clampUiFontSize, isDiffFont } from "$lib/themes/appearance";
+import {
+  DENSITY_DEFAULT,
+  UI_FONT_DEFAULT,
+  clampUiFontSize,
+  isDensity,
+  isDiffFont,
+  type Density,
+} from "$lib/themes/appearance";
 import { defaultCustom, sanitizeCustom, type CustomTheme } from "$lib/themes/custom";
 import { defaultAiPrefs, parseAiPrefs, type AiPrefs } from "$lib/stores/ai";
 
@@ -49,7 +56,9 @@ export interface Prefs {
   customTheme: CustomTheme;
   /** UI font size in px (12 to 16). */
   uiFontSize: number;
-  /** Graph row height in px (24, 28 or 34). */
+  /** Interface density (spacing of toolbar, tabs, lists and graph rows). */
+  density: Density;
+  /** Graph row height in px (24, 28 or 34), before the density is added. */
   rowHeight: number;
   dateFormat: DateFormat;
   showAvatars: boolean;
@@ -98,6 +107,7 @@ export function parsePrefs(raw: string | null | undefined, legacyTheme?: string 
       : "dark",
     customTheme: defaultCustom("dark"),
     uiFontSize: UI_FONT_DEFAULT,
+    density: DENSITY_DEFAULT,
     rowHeight: normalizeRowHeight(undefined),
     dateFormat: "relative",
     showAvatars: true,
@@ -134,6 +144,7 @@ export function parsePrefs(raw: string | null | undefined, legacyTheme?: string 
       if (THEME_CHOICES.includes(s.theme as ThemeChoice)) prefs.theme = s.theme as ThemeChoice;
       if (s.customTheme !== undefined) prefs.customTheme = sanitizeCustom(s.customTheme);
       if (typeof s.uiFontSize === "number") prefs.uiFontSize = clampUiFontSize(s.uiFontSize);
+      if (isDensity(s.density)) prefs.density = s.density;
       prefs.rowHeight = normalizeRowHeight(s.rowHeight);
       if (DATE_FORMATS.includes(s.dateFormat as DateFormat)) {
         prefs.dateFormat = s.dateFormat as DateFormat;

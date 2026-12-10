@@ -13,6 +13,7 @@
   import {
     openSettings,
     setDateFormat,
+    setDensity,
     setDiffFont,
     setDiffIgnoreWhitespace,
     setDiffMode,
@@ -22,7 +23,14 @@
     setThemeChoice,
     setUiFontSize,
   } from "$lib/stores/settings.svelte";
-  import { DIFF_FONTS, UI_FONT_MAX, UI_FONT_MIN, diffFontStack } from "$lib/themes/appearance";
+  import {
+    type Density,
+    DENSITIES,
+    DIFF_FONTS,
+    UI_FONT_MAX,
+    UI_FONT_MIN,
+    diffFontStack,
+  } from "$lib/themes/appearance";
   import SettingsRow from "./SettingsRow.svelte";
 
   const ROW_KEYS = Object.keys(ROW_HEIGHT_OPTIONS) as (keyof typeof ROW_HEIGHT_OPTIONS)[];
@@ -40,6 +48,14 @@
   {#if prefs.theme === "custom"}
     <button class="link" onclick={() => openSettings("theme")}>{t("settings.theme.edit")}</button>
   {/if}
+</SettingsRow>
+
+<SettingsRow label={t("settings.density")} hint={t("settings.density.hint")}>
+  <select value={prefs.density} onchange={(e) => setDensity(e.currentTarget.value as Density)}>
+    {#each DENSITIES as option (option)}
+      <option value={option}>{t(`settings.density.${option}`)}</option>
+    {/each}
+  </select>
 </SettingsRow>
 
 <SettingsRow label={t("settings.fontSize")} hint={t("settings.fontSize.hint")}>
