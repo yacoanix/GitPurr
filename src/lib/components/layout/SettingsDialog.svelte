@@ -2,6 +2,7 @@
   import { t } from "$lib/i18n";
   import { closeSettings, SETTINGS_SECTIONS, settingsUi } from "$lib/stores/settings.svelte";
   import AboutSection from "$lib/components/settings/AboutSection.svelte";
+  import AiSection from "$lib/components/settings/AiSection.svelte";
   import AppearanceSection from "$lib/components/settings/AppearanceSection.svelte";
   import GeneralSection from "$lib/components/settings/GeneralSection.svelte";
   import GitSection from "$lib/components/settings/GitSection.svelte";
@@ -55,6 +56,8 @@
           <ThemeEditor />
         {:else if settingsUi.section === "git"}
           <GitSection />
+        {:else if settingsUi.section === "ai"}
+          <AiSection />
         {:else if settingsUi.section === "integrations"}
           <IntegrationsSection />
         {:else}

@@ -80,6 +80,12 @@ pub enum AppError {
     /// crashed git left the lock behind. The UI offers to remove it.
     #[error("git error: {0}")]
     IndexLocked(String),
+    /// The AI tool or local model server is not installed or not running.
+    #[error("{0}")]
+    AiUnavailable(String),
+    /// The AI provider answered with nothing usable.
+    #[error("{0}")]
+    AiEmpty(String),
 }
 
 impl AppError {
@@ -112,6 +118,8 @@ impl AppError {
             AppError::OAuthReauth(_) => "oauthReauth",
             AppError::OAuthPortInUse(_) => "oauthPortInUse",
             AppError::IndexLocked(_) => "indexLocked",
+            AppError::AiUnavailable(_) => "aiUnavailable",
+            AppError::AiEmpty(_) => "aiEmpty",
         }
     }
 }

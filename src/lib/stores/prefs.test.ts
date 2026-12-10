@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { defaultAiPrefs } from "./ai";
 import { defaultCustom } from "$lib/themes/custom";
 import { clampDetailWidth, clampSidebarWidth, parsePrefs, prefs, savePrefs } from "./prefs.svelte";
 
@@ -107,6 +108,7 @@ describe("prefs", () => {
       sidebarWidth: 240,
       sidebarCollapsed: false,
       detailCollapsed: false,
+      ai: defaultAiPrefs(),
     });
   });
 

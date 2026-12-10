@@ -132,7 +132,7 @@ pub fn merge_registry_paths(
 }
 
 #[cfg(windows)]
-fn registry_path() -> Option<OsString> {
+pub(crate) fn registry_path() -> Option<OsString> {
     use std::os::windows::process::CommandExt;
     let query = |key: &str| -> Option<String> {
         let out = Command::new("reg")
@@ -152,7 +152,7 @@ fn registry_path() -> Option<OsString> {
 }
 
 #[cfg(not(windows))]
-fn registry_path() -> Option<OsString> {
+pub(crate) fn registry_path() -> Option<OsString> {
     None
 }
 
@@ -335,9 +335,121 @@ pub fn on_path(program: &str) -> bool {
     })
 }
 
+/// File names a program can have on this platform (`claude` -> `claude.exe`, `claude.cmd`, ...).
+fn program_file_names(program: &str) -> Vec<String> {
+    if cfg!(windows) {
+        ["exe", "cmd", "bat"]
+            .iter()
+            .map(|ext| format!("{program}.{ext}"))
+            .collect()
+    } else {
+        vec![program.to_string()]
+    }
+}
+
+/// Directories where command line tools are commonly installed but that a desktop-launched app
+/// may not have on its `PATH` (npm globals, `~/.local/bin`, Homebrew, ...).
+fn tool_dirs() -> Vec<PathBuf> {
+    let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"));
+    let mut dirs: Vec<PathBuf> = Vec::new();
+    if let Some(home) = home.map(PathBuf::from) {
+        for rel in [
+            ".local/bin",
+            ".claude/local",
+            ".npm-global/bin",
+            ".cargo/bin",
+            ".bun/bin",
+            ".volta/bin",
+        ] {
+            dirs.push(home.join(rel));
+        }
+    }
+    if cfg!(windows) {
+        for (var, rest) in [
+            ("APPDATA", "npm"),
+            ("LOCALAPPDATA", r"Microsoft\WinGet\Links"),
+            ("LOCALAPPDATA", r"Programs\Ollama"),
+        ] {
+            if let Some(base) = std::env::var_os(var) {
+                dirs.push(PathBuf::from(base).join(rest));
+            }
+        }
+    } else {
+        for d in ["/usr/local/bin", "/opt/homebrew/bin", "/usr/bin"] {
+            dirs.push(PathBuf::from(d));
+        }
+    }
+    dirs
+}
+
+/// Finds `program` in the given `PATH`-style lists, then in `extra` directories. Pure: every
+/// source is a parameter (see [`find_program`]).
+pub fn find_program_in(
+    program: &str,
+    process_path: Option<OsString>,
+    registry_path: impl FnOnce() -> Option<OsString>,
+    extra: &[PathBuf],
+) -> Option<PathBuf> {
+    let names = program_file_names(program);
+    let in_dir = |dir: &Path| names.iter().map(|n| dir.join(n)).find(|c| c.is_file());
+    let search = |paths: &OsString| std::env::split_paths(paths).find_map(|d| in_dir(&d));
+    process_path
+        .as_ref()
+        .and_then(search)
+        .or_else(|| registry_path().as_ref().and_then(search))
+        .or_else(|| extra.iter().find_map(|d| in_dir(d)))
+}
+
+/// Finds an installed command line tool: process `PATH`, the Windows registry `PATH`, then
+/// well-known install directories.
+pub fn find_program(program: &str) -> Option<PathBuf> {
+    find_program_in(
+        program,
+        std::env::var_os("PATH"),
+        registry_path,
+        &tool_dirs(),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn finds_programs_in_path_then_extra_dirs() {
+        let a = tempfile::tempdir().unwrap();
+        let b = tempfile::tempdir().unwrap();
+        let name = program_file_names("faketool")[0].clone();
+        let none = || None;
+        let path_a = std::env::join_paths([a.path()]).ok();
+        let extra = [b.path().to_path_buf()];
+        assert_eq!(
+            find_program_in("faketool", path_a.clone(), none, &extra),
+            None
+        );
+        std::fs::write(b.path().join(&name), "x").unwrap();
+        assert_eq!(
+            find_program_in("faketool", path_a.clone(), none, &extra),
+            Some(b.path().join(&name))
+        );
+        std::fs::write(a.path().join(&name), "x").unwrap();
+        assert_eq!(
+            find_program_in("faketool", path_a, none, &extra),
+            Some(a.path().join(&name))
+        );
+    }
+
+    #[test]
+    fn finds_programs_in_the_registry_path() {
+        let r = tempfile::tempdir().unwrap();
+        let name = program_file_names("faketool2")[0].clone();
+        std::fs::write(r.path().join(&name), "x").unwrap();
+        let reg = std::env::join_paths([r.path()]).ok();
+        assert_eq!(
+            find_program_in("faketool2", None, || reg, &[]),
+            Some(r.path().join(&name))
+        );
+    }
 
     #[test]
     fn parses_versions() {
