@@ -377,7 +377,7 @@
     label={t("toolbar.settings")}
     title={withHint(t("toolbar.settings.title"), "settings")}
     icon={gearIcon}
-    onclick={openSettings}
+    onclick={() => openSettings()}
   />
   <ProgressBar {progress} />
 </header>
