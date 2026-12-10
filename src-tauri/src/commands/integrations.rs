@@ -4,8 +4,9 @@ use tauri::State;
 
 use super::blocking;
 use crate::error::{AppError, AppResult};
-use crate::integrations::oauth::{self, DeviceCodeInfo, OAuthSessions};
-use crate::integrations::oauth_config;
+use crate::integrations::oauth::{self, DeviceCodeInfo, OAuthSessions, SessionFlow};
+use crate::integrations::oauth_authcode;
+use crate::integrations::oauth_config::{self, OAuthFlow};
 use crate::integrations::store::{self, write_guard};
 use crate::integrations::{
     self, Account, Namespace, NewRepo, ProviderKind, RepoPage, RepoScope, RepoSort, RepoSummary,
@@ -143,7 +144,8 @@ pub fn oauth_available(provider: ProviderKind, host: Option<String>) -> bool {
         .is_some()
 }
 
-/// Starts a device flow: returns the code the user types on the provider page.
+/// Starts a sign-in. Device flow: returns the code the user types on the provider page.
+/// Browser flow: opens the loopback listener and returns the page to open.
 #[tauri::command]
 pub async fn oauth_start(
     sessions: State<'_, OAuthSessions>,
@@ -156,14 +158,23 @@ pub async fn oauth_start(
         let cfg = oauth_config::config_for(provider, &host).ok_or_else(|| {
             AppError::OAuthUnavailable("signing in is not available for this host".into())
         })?;
-        let code = oauth::request_device_code(&oauth::ReqwestPost, &cfg)?;
-        Ok(sessions.start(provider, &host, cfg, code).1)
+        match cfg.flow {
+            OAuthFlow::Device => {
+                let code = oauth::request_device_code(&oauth::ReqwestPost, &cfg)?;
+                Ok(sessions.start(provider, &host, cfg, code).1)
+            }
+            OAuthFlow::AuthCode => {
+                let auth = oauth_authcode::begin(&cfg, oauth_config::LOOPBACK_PORT)?;
+                Ok(sessions.start_auth_code(provider, &host, cfg, auth).1)
+            }
+        }
     })
     .await
 }
 
-/// Waits (polling the provider) until the user authorizes `session_id`, then saves the account.
-/// Fails with `cancelled`, `oauthExpired` or `oauthDenied` otherwise.
+/// Waits (polling the provider, or listening for the browser redirect) until the user authorizes
+/// `session_id`, then saves the account. Fails with `cancelled`, `oauthExpired` or
+/// `oauthDenied` otherwise.
 #[tauri::command]
 pub async fn oauth_complete(
     sessions: State<'_, OAuthSessions>,
@@ -177,14 +188,23 @@ pub async fn oauth_complete(
             .get(&id)
             .ok_or_else(|| AppError::Cancelled("sign-in cancelled".into()))?;
         let cancel = session.cancel.clone();
-        let tokens = oauth::poll_for_token(
-            &oauth::ReqwestPost,
-            &session.config,
-            &session.code,
-            &session.cancel,
-            &mut |d| oauth::cancellable_sleep(&cancel, d),
-            &now_secs,
-        )?;
+        let tokens = match &session.flow {
+            SessionFlow::Device(code) => oauth::poll_for_token(
+                &oauth::ReqwestPost,
+                &session.config,
+                code,
+                &session.cancel,
+                &mut |d| oauth::cancellable_sleep(&cancel, d),
+                &now_secs,
+            )?,
+            SessionFlow::AuthCode(auth) => oauth_authcode::complete(
+                &oauth_authcode::ReqwestForm,
+                &session.config,
+                auth,
+                &session.cancel,
+                now_secs(),
+            )?,
+        };
         let secret = tokens.into_secret();
         let user = integrations::fetch_user(session.provider, &session.host, &secret)?;
         let _guard = write_guard();

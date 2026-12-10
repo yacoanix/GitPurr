@@ -13,6 +13,7 @@ pub mod gitlab;
 pub mod hosting;
 pub mod localrepos;
 pub mod oauth;
+pub mod oauth_authcode;
 pub mod oauth_config;
 pub mod pullrequest;
 pub mod store;

@@ -3,6 +3,12 @@
 All notable changes to this project are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/) and the project uses [SemVer](https://semver.org/).
 
+## [0.13.0-beta.1] - 2026-12-10
+
+### Features
+
+- **remotes**: Sign in to bitbucket with oauth (#38)
+
 ## [0.12.0-beta.1] - 2026-12-10
 
 ### Features

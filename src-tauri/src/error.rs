@@ -67,6 +67,9 @@ pub enum AppError {
     /// OAuth sign-in is not configured or not enabled for the provider.
     #[error("{0}")]
     OAuthUnavailable(String),
+    /// The fixed loopback port of the browser sign-in is taken by another program.
+    #[error("{0}")]
+    OAuthPortInUse(String),
     /// The OS keychain is missing or refused access; secrets are never stored elsewhere.
     #[error("{0}")]
     SecretStorage(String),
@@ -99,6 +102,7 @@ impl AppError {
             AppError::OAuthDenied(_) => "oauthDenied",
             AppError::OAuthUnavailable(_) => "oauthUnavailable",
             AppError::OAuthReauth(_) => "oauthReauth",
+            AppError::OAuthPortInUse(_) => "oauthPortInUse",
         }
     }
 }
