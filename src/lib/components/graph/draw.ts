@@ -179,9 +179,23 @@ export function drawGraph(ctx: CanvasRenderingContext2D, p: DrawParams): void {
       columnX(row.graph.column),
       rowCenterY(i + off, rh) - scrollTop,
       palette,
-      i === p.selectedIndex,
       avatars,
     );
+  }
+
+  // The selection ring goes last so no edge or neighbouring node paints over it.
+  if (p.selectedIndex !== null && p.selectedIndex >= first && p.selectedIndex <= last) {
+    const row = p.rowAt(p.selectedIndex);
+    const radius = row ? haloRadius(row, avatars, rh) : null;
+    if (row && radius !== null) {
+      drawHalo(
+        ctx,
+        columnX(row.graph.column),
+        rowCenterY(p.selectedIndex + off, rh) - scrollTop,
+        radius,
+        palette,
+      );
+    }
   }
   ctx.restore();
 }
@@ -208,7 +222,7 @@ function drawWip(ctx: CanvasRenderingContext2D, p: DrawParams, wip: WipParams): 
   ctx.fill();
   ctx.stroke();
   ctx.restore();
-  if (wip.selected) drawHalo(ctx, x, y, NODE_RADIUS + 3, p.palette.accent);
+  if (wip.selected) drawHalo(ctx, x, y, haloRadiusFor(NODE_RADIUS - 2, rh), p.palette);
 }
 
 function drawNode(
@@ -217,7 +231,6 @@ function drawNode(
   x: number,
   y: number,
   palette: Palette,
-  selected: boolean,
   avatars: boolean,
 ): void {
   const lane = palette.lanes[row.graph.color % palette.lanes.length];
@@ -241,7 +254,6 @@ function drawNode(
     ctx.fill();
     ctx.strokeStyle = lane;
     ctx.stroke();
-    if (selected) drawHalo(ctx, x, y, MERGE_RADIUS + 3, palette.accent);
     return;
   }
   const color = palette.avatars[avatarIndex(row.authorEmail, palette.avatars.length)];
@@ -252,7 +264,6 @@ function drawNode(
     ctx.fill();
     ctx.strokeStyle = lane;
     ctx.stroke();
-    if (selected) drawHalo(ctx, x, y, DOT_RADIUS + 4, palette.accent);
     return;
   }
   ctx.beginPath();
@@ -266,7 +277,22 @@ function drawNode(
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   ctx.fillText(initials(row.authorName), x, y + 0.5);
-  if (selected) drawHalo(ctx, x, y, NODE_RADIUS + 3, palette.accent);
+}
+
+/** Gap in px between a node and its selection ring. */
+const HALO_GAP = 3;
+const HALO_WIDTH = 2;
+
+/** Ring radius for a node of `nodeRadius`, kept inside the row so it is never clipped. */
+export function haloRadiusFor(nodeRadius: number, rowHeight: number): number {
+  return Math.min(nodeRadius + HALO_GAP, rowHeight / 2 - HALO_WIDTH / 2 - 0.5);
+}
+
+/** Selection ring radius of a commit node, or `null` when the node has no ring (stashes). */
+export function haloRadius(row: CommitRow, avatars: boolean, rowHeight: number): number | null {
+  if (row.isStash) return null;
+  const node = row.isMerge ? MERGE_RADIUS : avatars ? NODE_RADIUS - 1 : DOT_RADIUS;
+  return haloRadiusFor(node, rowHeight);
 }
 
 function drawHalo(
@@ -274,11 +300,19 @@ function drawHalo(
   x: number,
   y: number,
   radius: number,
-  color: string,
+  palette: Palette,
 ): void {
+  ctx.save();
+  // Background ring first so the gap stays clean over lines and the highlighted row.
+  ctx.beginPath();
+  ctx.arc(x, y, radius - HALO_WIDTH, 0, Math.PI * 2);
+  ctx.lineWidth = HALO_GAP;
+  ctx.strokeStyle = palette.bg;
+  ctx.stroke();
   ctx.beginPath();
   ctx.arc(x, y, radius, 0, Math.PI * 2);
-  ctx.lineWidth = 1.5;
-  ctx.strokeStyle = color;
+  ctx.lineWidth = HALO_WIDTH;
+  ctx.strokeStyle = palette.accent;
   ctx.stroke();
+  ctx.restore();
 }

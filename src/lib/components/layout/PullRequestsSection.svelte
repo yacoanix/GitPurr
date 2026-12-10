@@ -130,7 +130,7 @@
   }
   .note {
     margin: 0;
-    padding: 4px 14px 4px 28px;
+    padding: 4px 14px 4px 32px;
     font-size: calc(12px * var(--ui-scale, 1));
     color: var(--text-faint);
     overflow-wrap: anywhere;
@@ -139,7 +139,7 @@
     color: var(--status-deleted);
   }
   .cta {
-    margin: 4px 14px 6px 28px;
+    margin: 4px 14px 6px 32px;
     padding: 4px 10px;
     border: 1px solid var(--accent);
     border-radius: 6px;
@@ -157,7 +157,7 @@
     align-items: center;
     gap: 8px;
     width: 100%;
-    padding: 4px 12px 4px 14px;
+    padding: 4px 12px 4px 22px;
     border: none;
     border-left: 2px solid transparent;
     background: transparent;
