@@ -79,6 +79,7 @@
   "detail.committer": "Confirmado por {name}",
   "detail.showMore": "Mostrar más",
   "detail.showLess": "Mostrar menos",
+  "history.resize": "Redimensionar la lista de commits",
   "detail.resize": "Redimensionar el panel de detalles",
   "detail.files": "{count} archivos modificados",
   "detail.files.one": "1 archivo modificado",

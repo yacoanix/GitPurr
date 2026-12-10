@@ -15,22 +15,17 @@
 
 <style>
   .banner {
-    position: fixed;
-    left: 50%;
-    bottom: 16px;
-    z-index: 200;
+    flex-shrink: 0;
     display: flex;
     align-items: center;
+    justify-content: center;
     gap: 12px;
-    max-width: min(640px, calc(100vw - 32px));
-    padding: 8px 12px;
-    transform: translateX(-50%);
-    border: 1px solid var(--border-strong);
-    border-radius: 8px;
+    padding: 6px 12px;
+    border-bottom: 1px solid var(--border-strong);
+    border-left: 3px solid var(--accent);
     background: var(--surface-2);
     color: var(--text);
     font-size: calc(12px * var(--ui-scale, 1));
-    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
   }
   button {
     flex: none;

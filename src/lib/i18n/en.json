@@ -79,6 +79,7 @@
   "detail.committer": "Committed by {name}",
   "detail.showMore": "Show more",
   "detail.showLess": "Show less",
+  "history.resize": "Resize the commit list",
   "detail.resize": "Resize details panel",
   "detail.files": "{count} files changed",
   "detail.files.one": "1 file changed",

@@ -3,6 +3,7 @@ import {
   DEFAULT_WIDTHS,
   MAX_GRAPH_WIDTH,
   MESSAGE_MIN,
+  GRAPH_LABEL_WIDTH,
   MIN_GRAPH_WIDTH,
   clampGraphWidth,
   defaultGraphWidth,
@@ -14,14 +15,14 @@ import {
 import { LANE_WIDTH } from "./constants";
 
 describe("graph column width", () => {
-  it("defaults to at most 8 lanes plus padding, at least 2", () => {
+  it("defaults to at most 8 lanes plus padding, at least the label", () => {
     expect(defaultGraphWidth(500)).toBe(8 * LANE_WIDTH + 8);
-    expect(defaultGraphWidth(3)).toBe(3 * LANE_WIDTH + 8);
+    expect(defaultGraphWidth(4)).toBe(4 * LANE_WIDTH + 8);
     expect(defaultGraphWidth(0)).toBe(MIN_GRAPH_WIDTH);
   });
 
-  it("clamps between 2 and 30 lanes", () => {
-    expect(clampGraphWidth(1)).toBe(2 * LANE_WIDTH + 8);
+  it("keeps the header label visible and at most 30 lanes", () => {
+    expect(clampGraphWidth(1)).toBe(GRAPH_LABEL_WIDTH);
     expect(clampGraphWidth(99999)).toBe(MAX_GRAPH_WIDTH);
   });
 
