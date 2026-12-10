@@ -105,6 +105,10 @@ export const resolveWith = (path: string, file: string, side: ConflictSide) =>
 export const getConflictVersions = (path: string, file: string) =>
   invoke<ConflictVersions>("get_conflict_versions", { path, file });
 
+/** Writes the hand-resolved content of a conflicted file (not staged). */
+export const saveConflictResolution = (path: string, file: string, content: string) =>
+  invoke<void>("save_conflict_resolution", { path, file, content });
+
 export const validateBranchName = (path: string, name: string) =>
   invoke<NameCheck>("validate_branch_name", { path, name });
 

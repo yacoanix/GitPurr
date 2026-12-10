@@ -189,6 +189,15 @@ pub async fn get_conflict_versions(path: String, file: String) -> AppResult<Conf
 }
 
 #[tauri::command]
+pub async fn save_conflict_resolution(
+    path: String,
+    file: String,
+    content: String,
+) -> AppResult<()> {
+    blocking(move || ops::save_conflict_resolution(&path, &file, &content)).await
+}
+
+#[tauri::command]
 pub async fn validate_branch_name(path: String, name: String) -> AppResult<NameCheck> {
     blocking(move || ops::validate_branch_name(&path, &name)).await
 }

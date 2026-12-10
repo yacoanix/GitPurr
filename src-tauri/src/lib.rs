@@ -135,6 +135,7 @@ pub fn run() {
             commands::ops::mark_resolved,
             commands::ops::resolve_with,
             commands::ops::get_conflict_versions,
+            commands::ops::save_conflict_resolution,
             commands::ops::validate_branch_name,
             commands::ops::validate_tag_name,
             commands::remote::fetch,
