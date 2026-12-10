@@ -73,7 +73,7 @@ impl Provider for Bitbucket {
 
     fn repos_request(
         &self,
-        _user: &UserInfo,
+        user: &UserInfo,
         listing: &Listing,
         page: u32,
         per_page: u32,
@@ -91,14 +91,14 @@ impl Provider for Bitbucket {
             RepoScope::Namespace { slug } => {
                 format!("/repositories/{}", pullrequest::encode_segment(slug))
             }
-            RepoScope::Mine => {
-                q.push(("role".into(), "owner".into()));
-                "/repositories".to_string()
-            }
-            // Bitbucket has no starred list: callers skip it, `member` is the harmless fallback.
-            RepoScope::All | RepoScope::Starred => {
-                q.push(("role".into(), "member".into()));
-                "/repositories".to_string()
+            // The cross-workspace `/repositories` endpoint no longer exists: these scopes are
+            // answered per workspace (see `workspace_role`). The personal workspace is only a
+            // fallback for direct callers.
+            RepoScope::All | RepoScope::Mine | RepoScope::Starred => {
+                format!(
+                    "/repositories/{}",
+                    pullrequest::encode_segment(&user.username)
+                )
             }
         };
         if !listing.query.is_empty() {
@@ -164,7 +164,7 @@ impl Provider for Bitbucket {
 
     fn namespaces_request(&self, page: u32, per_page: u32) -> ApiRequest {
         ApiRequest {
-            path: "/user/permissions/workspaces".into(),
+            path: "/user/workspaces".into(),
             query: vec![
                 ("pagelen".into(), per_page.to_string()),
                 ("page".into(), page.to_string()),
@@ -172,18 +172,27 @@ impl Provider for Bitbucket {
         }
     }
 
-    /// Items are `{ "workspace": {...} }` permission entries; bare workspaces are accepted too.
+    fn workspace_role(&self, scope: &RepoScope) -> Option<&'static str> {
+        match scope {
+            RepoScope::All => Some("member"),
+            RepoScope::Mine => Some("owner"),
+            _ => None,
+        }
+    }
+
+    /// Items are workspaces or wrappers with a nested `workspace` (the shape is not documented
+    /// firmly); entries without a slug are skipped.
     fn parse_namespaces(&self, json: &Value) -> AppResult<Vec<Namespace>> {
         let items = json
             .get("values")
             .and_then(Value::as_array)
             .ok_or_else(|| AppError::Network("unexpected answer: workspaces".into()))?;
-        items
+        Ok(items
             .iter()
-            .map(|entry| {
+            .filter_map(|entry| {
                 let w = entry.get("workspace").unwrap_or(entry);
-                let slug = require(w, "slug")?;
-                Ok(Namespace {
+                let slug = str_field(w, "slug")?;
+                Some(Namespace {
                     id: slug.clone(),
                     name: str_field(w, "name").unwrap_or_else(|| slug.clone()),
                     slug,
@@ -194,7 +203,7 @@ impl Provider for Bitbucket {
                     kind: NamespaceKind::Workspace,
                 })
             })
-            .collect()
+            .collect())
     }
 
     fn create_request(&self, _user: &UserInfo, new: &NewRepo) -> AppResult<(String, Value)> {
@@ -422,7 +431,7 @@ mod tests {
         };
         let req = Bitbucket.repos_request(&u, &listing, 1, 30);
         assert!(req.query.contains(&("q".into(), "name ~ \"ab\"".into())));
-        assert!(req.query.contains(&("role".into(), "member".into())));
+        assert_eq!(req.path, "/repositories/u");
     }
 
     fn user() -> UserInfo {
@@ -450,8 +459,37 @@ mod tests {
             sort: RepoSort::Updated,
         };
         let req = Bitbucket.repos_request(&user(), &listing, 1, 30);
-        assert!(req.query.contains(&("role".into(), "owner".into())));
+        assert_eq!(req.path, "/repositories/u");
+
+        // Cross-workspace scopes fan out over the workspaces with a role filter.
+        assert_eq!(Bitbucket.workspace_role(&RepoScope::All), Some("member"));
+        assert_eq!(Bitbucket.workspace_role(&RepoScope::Mine), Some("owner"));
+        assert_eq!(Bitbucket.workspace_role(&scope), None);
         assert!(!Bitbucket.supports_starred());
+    }
+
+    #[test]
+    fn never_uses_removed_cross_workspace_endpoints() {
+        let scopes = [
+            RepoScope::All,
+            RepoScope::Mine,
+            RepoScope::Starred,
+            RepoScope::Namespace { slug: "ws".into() },
+        ];
+        for scope in &scopes {
+            let listing = Listing {
+                scope,
+                query: "x",
+                sort: RepoSort::Updated,
+            };
+            let path = Bitbucket.repos_request(&user(), &listing, 1, 30).path;
+            assert_ne!(path, "/repositories");
+            assert!(path.starts_with("/repositories/"), "{path}");
+        }
+        let ns = Bitbucket.namespaces_request(1, 100).path;
+        assert_eq!(ns, "/user/workspaces");
+        assert_ne!(ns, "/user/permissions/workspaces");
+        assert_ne!(ns, "/workspaces");
     }
 
     #[test]
@@ -459,7 +497,8 @@ mod tests {
         let page = json!({"values":[
             {"type":"workspace_access","workspace":{
                 "slug":"acme","name":"Acme Inc","links":{"avatar":{"href":"https://bb/w.png"}}}},
-            {"slug":"solo","name":"Solo"}
+            {"slug":"solo","name":"Solo","permission":"member","administrator":false},
+            {"name":"no slug"}
         ]});
         let ws = Bitbucket.parse_namespaces(&page).unwrap();
         assert_eq!(ws[0].slug, "acme");

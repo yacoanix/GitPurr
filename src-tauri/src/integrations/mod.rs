@@ -260,6 +260,11 @@ pub trait Provider: Sync {
             .map(|r| self.parse_repo(r))
             .collect()
     }
+    /// For providers without a cross-workspace listing: the `role` filter to use when the scope
+    /// is answered by listing every workspace of the user. `None` lists directly.
+    fn workspace_role(&self, _scope: &RepoScope) -> Option<&'static str> {
+        None
+    }
     /// Whether the provider has a "starred repositories" list.
     fn supports_starred(&self) -> bool {
         true
@@ -528,6 +533,9 @@ pub fn list_repos(
             has_more: false,
         });
     }
+    if let Some(role) = provider.workspace_role(scope) {
+        return list_per_workspace(account, secret, role, sort, query, page);
+    }
     let fetch = |p: u32, per_page: u32, q: &str| -> AppResult<(Vec<RepoSummary>, bool)> {
         let listing = Listing {
             scope,
@@ -568,6 +576,85 @@ pub fn list_repos(
         page: 1,
         has_more: false,
     })
+}
+
+/// Workspaces queried per listing when a provider has no cross-workspace endpoint.
+const MAX_WORKSPACES: usize = 20;
+
+/// Listing for providers without a cross-workspace endpoint (Bitbucket): reads page `page` of
+/// every workspace of the user (at most [`MAX_WORKSPACES`]) with the given `role`, merges the
+/// pages and sorts them as requested. More pages exist while any workspace has one; a workspace
+/// that fails is skipped unless every workspace fails.
+fn list_per_workspace(
+    account: &Account,
+    secret: &Secret,
+    role: &'static str,
+    sort: RepoSort,
+    query: &str,
+    page: u32,
+) -> AppResult<RepoPage> {
+    let provider = account.provider.implementation();
+    let user = user_of(account);
+    let workspaces = list_namespaces(account, secret)?;
+    let mut repos: Vec<RepoSummary> = Vec::new();
+    let mut has_more = false;
+    let mut first_error = None;
+    let mut failed = 0;
+    let used = &workspaces[..workspaces.len().min(MAX_WORKSPACES)];
+    for ws in used {
+        let scope = RepoScope::Namespace {
+            slug: ws.slug.clone(),
+        };
+        let listing = Listing {
+            scope: &scope,
+            query,
+            sort,
+        };
+        let mut req = provider.repos_request(&user, &listing, page, PAGE_SIZE);
+        req.query.push(("role".into(), role.into()));
+        let result = get(
+            provider,
+            &account.host,
+            secret,
+            &req.path,
+            &req.query,
+            ErrorContext::Host,
+        )
+        .and_then(|resp| {
+            let found = provider.parse_repos(&resp.json)?;
+            let more = provider.has_more(&resp.json, found.len(), PAGE_SIZE);
+            Ok((found, more))
+        });
+        match result {
+            Ok((found, more)) => {
+                has_more |= more;
+                repos.extend(found);
+            }
+            Err(e) => {
+                failed += 1;
+                first_error.get_or_insert(e);
+            }
+        }
+    }
+    if let Some(e) = first_error
+        && failed == used.len()
+    {
+        return Err(e);
+    }
+    sort_repos(&mut repos, sort);
+    Ok(RepoPage {
+        repos,
+        page,
+        has_more,
+    })
+}
+
+/// Orders merged listings: most recently updated first (undated last), or by full name.
+fn sort_repos(repos: &mut [RepoSummary], sort: RepoSort) {
+    match sort {
+        RepoSort::Updated => repos.sort_by(|a, b| b.updated_at.cmp(&a.updated_at)),
+        RepoSort::Name => repos.sort_by_key(|r| r.full_name.to_lowercase()),
+    }
 }
 
 fn user_of(account: &Account) -> UserInfo {
@@ -747,6 +834,41 @@ mod tests {
         let json = serde_json::to_string(&s).unwrap();
         assert!(json.contains("\"type\":\"token\""));
         assert_eq!(serde_json::from_str::<Secret>(&json).unwrap(), s);
+    }
+
+    fn summary(full: &str, updated: Option<&str>) -> RepoSummary {
+        RepoSummary {
+            name: full.rsplit('/').next().unwrap().into(),
+            full_name: full.into(),
+            owner: String::new(),
+            description: None,
+            private: false,
+            clone_https: String::new(),
+            clone_ssh: None,
+            default_branch: None,
+            updated_at: updated.map(str::to_string),
+            web_url: String::new(),
+            fork: false,
+            archived: false,
+            language: None,
+            stars: None,
+            topics: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn merged_workspace_pages_are_sorted() {
+        let mut repos = vec![
+            summary("b/Zed", Some("2024-01-01T00:00:00+00:00")),
+            summary("a/none", None),
+            summary("c/alpha", Some("2024-03-01T00:00:00+00:00")),
+        ];
+        sort_repos(&mut repos, RepoSort::Updated);
+        let order: Vec<_> = repos.iter().map(|r| r.full_name.as_str()).collect();
+        assert_eq!(order, ["c/alpha", "b/Zed", "a/none"]);
+        sort_repos(&mut repos, RepoSort::Name);
+        let order: Vec<_> = repos.iter().map(|r| r.full_name.as_str()).collect();
+        assert_eq!(order, ["a/none", "b/Zed", "c/alpha"]);
     }
 
     #[test]

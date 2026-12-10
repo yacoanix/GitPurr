@@ -23,7 +23,8 @@ export function needsUsername(provider: ProviderId): boolean {
 export const REQUIRED_SCOPES: Record<ProviderId, string> = {
   github: "repo, read:user, read:org",
   gitlab: "api, read_user, read_repository, write_repository",
-  bitbucket: "read:user:bitbucket, read:repository:bitbucket, write:repository:bitbucket",
+  bitbucket:
+    "read:user:bitbucket, read:workspace:bitbucket, read:repository:bitbucket, write:repository:bitbucket, read:pullrequest:bitbucket, write:pullrequest:bitbucket, admin:repository:bitbucket",
 };
 
 /** Permissions a token needs to create repositories. */
