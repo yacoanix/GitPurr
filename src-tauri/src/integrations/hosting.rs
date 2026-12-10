@@ -87,6 +87,13 @@ pub fn parse_remote_url(url: &str) -> Option<RepoLocation> {
     })
 }
 
+/// Lowercase `host/path` that identifies a hosting repository across its HTTPS and SSH URLs
+/// (ports are dropped: an SSH port is not the web one).
+pub fn location_key(url: &str) -> Option<String> {
+    let loc = parse_remote_url(url)?;
+    Some(format!("{}/{}", without_port(&loc.host), loc.path).to_lowercase())
+}
+
 /// Provider of the public cloud hosts that need no account to be recognised.
 pub fn provider_of_known_host(host: &str) -> Option<ProviderKind> {
     [
@@ -248,6 +255,19 @@ mod tests {
             loc("https://bob@bitbucket.org/ws/repo.git"),
             pair("bitbucket.org", "ws/repo")
         );
+    }
+
+    #[test]
+    fn keys_match_across_protocols() {
+        let https = location_key("https://github.com/Octo/Hello.git");
+        assert_eq!(https.as_deref(), Some("github.com/octo/hello"));
+        assert_eq!(https, location_key("git@github.com:octo/hello.git"));
+        assert_eq!(https, location_key("ssh://git@github.com:22/octo/hello"));
+        assert_eq!(
+            location_key("https://git.corp:8443/a/b").as_deref(),
+            Some("git.corp/a/b")
+        );
+        assert_eq!(location_key("C:\\work\\repo"), None);
     }
 
     #[test]

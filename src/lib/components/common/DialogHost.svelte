@@ -15,6 +15,7 @@
   import WorktreeDialog from "./WorktreeDialog.svelte";
   import CloneDialog from "./CloneDialog.svelte";
   import NewRepoDialog from "./NewRepoDialog.svelte";
+  import NewRemoteRepoDialog from "$lib/components/remotes/NewRemoteRepoDialog.svelte";
   import IdentityDialog from "./IdentityDialog.svelte";
   import GitMissingScreen from "./GitMissingScreen.svelte";
   import PullRequestDialog from "./PullRequestDialog.svelte";
@@ -50,6 +51,12 @@
 
 {#if repoDialogs.newRepo}
   <NewRepoDialog />
+{/if}
+
+{#if repoDialogs.remoteRepo}
+  {#key repoDialogs.remoteRepo}
+    <NewRemoteRepoDialog request={repoDialogs.remoteRepo} />
+  {/key}
 {/if}
 
 {#if firstRun.identityOpen && !firstRun.blocking}

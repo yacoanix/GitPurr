@@ -11,6 +11,7 @@ pub mod git_auth;
 pub mod github;
 pub mod gitlab;
 pub mod hosting;
+pub mod localrepos;
 pub mod pullrequest;
 pub mod store;
 
@@ -131,6 +132,85 @@ pub struct RepoSummary {
     pub default_branch: Option<String>,
     pub updated_at: Option<String>,
     pub web_url: String,
+    pub fork: bool,
+    pub archived: bool,
+    pub language: Option<String>,
+    pub stars: Option<u64>,
+    pub topics: Vec<String>,
+}
+
+/// What kind of container a [`Namespace`] is on its provider.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum NamespaceKind {
+    Organization,
+    Group,
+    Workspace,
+}
+
+/// An organization, group or workspace the user belongs to (besides the user's own space).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Namespace {
+    /// Provider id: numeric for GitLab groups, the slug elsewhere.
+    pub id: String,
+    /// Login, full path or workspace slug: what listings and URLs use.
+    pub slug: String,
+    pub name: String,
+    pub avatar_url: Option<String>,
+    pub kind: NamespaceKind,
+}
+
+/// Which repositories of an account a listing is about.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum RepoScope {
+    /// Everything the account can see.
+    All,
+    /// Repositories owned by the user.
+    Mine,
+    /// Repositories the user starred.
+    Starred,
+    /// Repositories of an organization, group or workspace.
+    Namespace { slug: String },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum RepoSort {
+    #[default]
+    Updated,
+    Name,
+}
+
+/// A repository listing: scope, name filter and order.
+pub struct Listing<'a> {
+    pub scope: &'a RepoScope,
+    pub query: &'a str,
+    pub sort: RepoSort,
+}
+
+/// Where a new repository is created: the namespace the user picked.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NamespaceRef {
+    pub id: String,
+    pub slug: String,
+}
+
+/// A repository to create on a provider.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NewRepo {
+    pub name: String,
+    pub description: Option<String>,
+    pub private: bool,
+    /// Create an initial commit with a README (not available on Bitbucket).
+    pub init_readme: bool,
+    /// `None` creates the repository in the user's own space.
+    pub namespace: Option<NamespaceRef>,
+    /// Bitbucket project key (optional).
+    pub project_key: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -159,8 +239,43 @@ pub trait Provider: Sync {
     fn parse_user(&self, json: &Value) -> AppResult<UserInfo>;
     /// Whether [`Provider::repos_request`] filters by `query` on the server.
     fn server_search(&self) -> bool;
-    fn repos_request(&self, user: &UserInfo, query: &str, page: u32, per_page: u32) -> ApiRequest;
-    fn parse_repos(&self, json: &Value) -> AppResult<Vec<RepoSummary>>;
+    fn repos_request(
+        &self,
+        user: &UserInfo,
+        listing: &Listing,
+        page: u32,
+        per_page: u32,
+    ) -> ApiRequest;
+    /// One repository object of an answer.
+    fn parse_repo(&self, json: &Value) -> AppResult<RepoSummary>;
+    /// The repository objects of a listing answer.
+    fn repo_items<'a>(&self, json: &'a Value) -> AppResult<&'a [Value]> {
+        json.as_array()
+            .map(Vec::as_slice)
+            .ok_or_else(|| AppError::Network("unexpected answer: repositories".into()))
+    }
+    fn parse_repos(&self, json: &Value) -> AppResult<Vec<RepoSummary>> {
+        self.repo_items(json)?
+            .iter()
+            .map(|r| self.parse_repo(r))
+            .collect()
+    }
+    /// For providers without a cross-workspace listing: the `role` filter to use when the scope
+    /// is answered by listing every workspace of the user. `None` lists directly.
+    fn workspace_role(&self, _scope: &RepoScope) -> Option<&'static str> {
+        None
+    }
+    /// Whether the provider has a "starred repositories" list.
+    fn supports_starred(&self) -> bool {
+        true
+    }
+    /// Listing of the organizations, groups or workspaces of the user.
+    fn namespaces_request(&self, page: u32, per_page: u32) -> ApiRequest;
+    fn parse_namespaces(&self, json: &Value) -> AppResult<Vec<Namespace>>;
+    /// Path and JSON body that create a repository.
+    fn create_request(&self, user: &UserInfo, new: &NewRepo) -> AppResult<(String, Value)>;
+    /// Permission a token needs to create repositories, for the error shown to the user.
+    fn create_scope(&self) -> &'static str;
     /// Inspects the response headers of the user call for missing permissions.
     fn check_scopes(&self, _headers: &reqwest::header::HeaderMap) -> AppResult<()> {
         Ok(())
@@ -310,6 +425,8 @@ pub(crate) enum ErrorContext {
     Host,
     /// A repository or pull request: a 404 means it does not exist or is not visible.
     Repo,
+    /// Creating a repository: a 403 means the token cannot create repositories.
+    Create,
 }
 
 fn execute(
@@ -354,6 +471,13 @@ fn map_status(
         (403, ErrorContext::Repo) => AppError::InsufficientScopes(
             "the account has no permission for this repository (or the token lacks scopes)".into(),
         ),
+        (403, ErrorContext::Create) => AppError::InsufficientScopes(format!(
+            "the token cannot create repositories: it needs {}",
+            provider.create_scope()
+        )),
+        (404, ErrorContext::Create) => AppError::NotFound(
+            "the namespace was not found, or the account cannot create repositories in it".into(),
+        ),
         (403, ErrorContext::Host) => AppError::InsufficientScopes(
             "the token is missing permissions or access was denied".into(),
         ),
@@ -365,7 +489,7 @@ fn map_status(
             provider.kind().as_str()
         )),
         (429, _) => AppError::Network("rate limit reached, try again later".into()),
-        (400 | 409 | 422, ErrorContext::Repo) => {
+        (400 | 409 | 422, ErrorContext::Repo | ErrorContext::Create) => {
             AppError::Other(detail.unwrap_or_else(|| "the provider rejected the request".into()))
         }
         (code, _) => AppError::Network(format!("{host} answered with HTTP {code}")),
@@ -392,20 +516,33 @@ pub fn fetch_user(kind: ProviderKind, host: &str, secret: &Secret) -> AppResult<
 pub fn list_repos(
     account: &Account,
     secret: &Secret,
+    scope: &RepoScope,
+    sort: RepoSort,
     query: &str,
     page: u32,
 ) -> AppResult<RepoPage> {
     let provider = account.provider.implementation();
     let host = account.host.as_str();
-    let user = UserInfo {
-        username: account.username.clone(),
-        display_name: account.display_name.clone(),
-        avatar_url: None,
-    };
+    let user = user_of(account);
     let query = query.trim();
     let page = page.max(1);
+    if *scope == RepoScope::Starred && !provider.supports_starred() {
+        return Ok(RepoPage {
+            repos: Vec::new(),
+            page: 1,
+            has_more: false,
+        });
+    }
+    if let Some(role) = provider.workspace_role(scope) {
+        return list_per_workspace(account, secret, role, sort, query, page);
+    }
     let fetch = |p: u32, per_page: u32, q: &str| -> AppResult<(Vec<RepoSummary>, bool)> {
-        let req = provider.repos_request(&user, q, p, per_page);
+        let listing = Listing {
+            scope,
+            query: q,
+            sort,
+        };
+        let req = provider.repos_request(&user, &listing, p, per_page);
         let resp = get(
             provider,
             host,
@@ -441,6 +578,143 @@ pub fn list_repos(
     })
 }
 
+/// Workspaces queried per listing when a provider has no cross-workspace endpoint.
+const MAX_WORKSPACES: usize = 20;
+
+/// Listing for providers without a cross-workspace endpoint (Bitbucket): reads page `page` of
+/// every workspace of the user (at most [`MAX_WORKSPACES`]) with the given `role`, merges the
+/// pages and sorts them as requested. More pages exist while any workspace has one; a workspace
+/// that fails is skipped unless every workspace fails.
+fn list_per_workspace(
+    account: &Account,
+    secret: &Secret,
+    role: &'static str,
+    sort: RepoSort,
+    query: &str,
+    page: u32,
+) -> AppResult<RepoPage> {
+    let provider = account.provider.implementation();
+    let user = user_of(account);
+    let workspaces = list_namespaces(account, secret)?;
+    let mut repos: Vec<RepoSummary> = Vec::new();
+    let mut has_more = false;
+    let mut first_error = None;
+    let mut failed = 0;
+    let used = &workspaces[..workspaces.len().min(MAX_WORKSPACES)];
+    for ws in used {
+        let scope = RepoScope::Namespace {
+            slug: ws.slug.clone(),
+        };
+        let listing = Listing {
+            scope: &scope,
+            query,
+            sort,
+        };
+        let mut req = provider.repos_request(&user, &listing, page, PAGE_SIZE);
+        req.query.push(("role".into(), role.into()));
+        let result = get(
+            provider,
+            &account.host,
+            secret,
+            &req.path,
+            &req.query,
+            ErrorContext::Host,
+        )
+        .and_then(|resp| {
+            let found = provider.parse_repos(&resp.json)?;
+            let more = provider.has_more(&resp.json, found.len(), PAGE_SIZE);
+            Ok((found, more))
+        });
+        match result {
+            Ok((found, more)) => {
+                has_more |= more;
+                repos.extend(found);
+            }
+            Err(e) => {
+                failed += 1;
+                first_error.get_or_insert(e);
+            }
+        }
+    }
+    if let Some(e) = first_error
+        && failed == used.len()
+    {
+        return Err(e);
+    }
+    sort_repos(&mut repos, sort);
+    Ok(RepoPage {
+        repos,
+        page,
+        has_more,
+    })
+}
+
+/// Orders merged listings: most recently updated first (undated last), or by full name.
+fn sort_repos(repos: &mut [RepoSummary], sort: RepoSort) {
+    match sort {
+        RepoSort::Updated => repos.sort_by(|a, b| b.updated_at.cmp(&a.updated_at)),
+        RepoSort::Name => repos.sort_by_key(|r| r.full_name.to_lowercase()),
+    }
+}
+
+fn user_of(account: &Account) -> UserInfo {
+    UserInfo {
+        username: account.username.clone(),
+        display_name: account.display_name.clone(),
+        avatar_url: None,
+    }
+}
+
+/// Pages of namespaces read before giving up (100 each).
+const NAMESPACE_PAGES: u32 = 5;
+
+/// Organizations, groups or workspaces the account belongs to.
+pub fn list_namespaces(account: &Account, secret: &Secret) -> AppResult<Vec<Namespace>> {
+    let provider = account.provider.implementation();
+    let mut all: Vec<Namespace> = Vec::new();
+    for page in 1..=NAMESPACE_PAGES {
+        let req = provider.namespaces_request(page, SCAN_PAGE_SIZE);
+        let resp = get(
+            provider,
+            &account.host,
+            secret,
+            &req.path,
+            &req.query,
+            ErrorContext::Host,
+        )?;
+        let found = provider.parse_namespaces(&resp.json)?;
+        let more = provider.has_more(&resp.json, found.len(), SCAN_PAGE_SIZE);
+        for ns in found {
+            if !all.iter().any(|n| n.slug == ns.slug) {
+                all.push(ns);
+            }
+        }
+        if !more {
+            break;
+        }
+    }
+    all.sort_by_key(|n| n.name.to_lowercase());
+    Ok(all)
+}
+
+/// Creates a repository on the provider and returns it (with its clone URLs).
+pub fn create_repo(account: &Account, secret: &Secret, new: &NewRepo) -> AppResult<RepoSummary> {
+    let provider = account.provider.implementation();
+    if new.name.trim().is_empty() || new.name.contains(['/', '\\']) {
+        return Err(AppError::Other("the repository name is not valid".into()));
+    }
+    let (path, body) = provider.create_request(&user_of(account), new)?;
+    let resp = send_json(
+        provider,
+        &account.host,
+        secret,
+        &path,
+        &body,
+        ErrorContext::Create,
+    )?;
+    provider.parse_repo(&resp.json)
+}
+
 pub fn matches_query(repo: &RepoSummary, query: &str) -> bool {
     let q = query.to_lowercase();
     repo.full_name.to_lowercase().contains(&q)
@@ -457,6 +731,23 @@ pub(crate) fn str_field(v: &Value, key: &str) -> Option<String> {
         .and_then(Value::as_str)
         .filter(|s| !s.is_empty())
         .map(str::to_string)
+}
+
+pub(crate) fn bool_field(v: &Value, key: &str) -> bool {
+    v.get(key).and_then(Value::as_bool).unwrap_or(false)
+}
+
+/// Strings of an array field (topics); anything else is skipped.
+pub(crate) fn string_list(v: &Value, key: &str) -> Vec<String> {
+    v.get(key)
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(|i| i.as_str().map(str::to_string))
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 pub(crate) fn require(v: &Value, key: &str) -> AppResult<String> {
@@ -545,6 +836,41 @@ mod tests {
         assert_eq!(serde_json::from_str::<Secret>(&json).unwrap(), s);
     }
 
+    fn summary(full: &str, updated: Option<&str>) -> RepoSummary {
+        RepoSummary {
+            name: full.rsplit('/').next().unwrap().into(),
+            full_name: full.into(),
+            owner: String::new(),
+            description: None,
+            private: false,
+            clone_https: String::new(),
+            clone_ssh: None,
+            default_branch: None,
+            updated_at: updated.map(str::to_string),
+            web_url: String::new(),
+            fork: false,
+            archived: false,
+            language: None,
+            stars: None,
+            topics: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn merged_workspace_pages_are_sorted() {
+        let mut repos = vec![
+            summary("b/Zed", Some("2024-01-01T00:00:00+00:00")),
+            summary("a/none", None),
+            summary("c/alpha", Some("2024-03-01T00:00:00+00:00")),
+        ];
+        sort_repos(&mut repos, RepoSort::Updated);
+        let order: Vec<_> = repos.iter().map(|r| r.full_name.as_str()).collect();
+        assert_eq!(order, ["c/alpha", "b/Zed", "a/none"]);
+        sort_repos(&mut repos, RepoSort::Name);
+        let order: Vec<_> = repos.iter().map(|r| r.full_name.as_str()).collect();
+        assert_eq!(order, ["a/none", "b/Zed", "c/alpha"]);
+    }
+
     #[test]
     fn local_query_matches_name_or_description() {
         let repo = RepoSummary {
@@ -558,6 +884,11 @@ mod tests {
             default_branch: None,
             updated_at: None,
             web_url: "https://h/a".into(),
+            fork: false,
+            archived: false,
+            language: None,
+            stars: None,
+            topics: Vec::new(),
         };
         assert!(matches_query(&repo, "acme"));
         assert!(matches_query(&repo, "billing"));

@@ -21,6 +21,7 @@ import { isRefVisible, localKey, remoteKey } from "$lib/stores/graphfilter";
 import { showOnly, toggleBranch } from "$lib/stores/graphfilteractions";
 import { openRebaseEditor, runQuickRewrite } from "$lib/stores/rewrite";
 import { openCreatePr, openPrDetail } from "$lib/stores/prdialogs.svelte";
+import { openPublish } from "$lib/stores/repodialogs.svelte";
 import { getPullRequests } from "$lib/stores/pullrequests.svelte";
 import { nounKey } from "$lib/stores/pullrequests";
 
@@ -513,9 +514,16 @@ export async function runToolbarAction(path: string, id: string): Promise<void> 
     case "pull-rebase":
       await pullCurrent(path, "rebase");
       return;
-    case "push":
+    case "push": {
+      // Nothing to push to yet: offer to create the remote repository on an account.
+      const current = tab(path);
+      if (current?.refs && current.remotes.length === 0) {
+        openPublish(path, current.info.name);
+        return;
+      }
       await pushBranch(path);
       return;
+    }
     case "push-upstream":
       await pushBranch(path, { setUpstream: true });
       return;

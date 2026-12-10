@@ -4,7 +4,8 @@ use super::blocking;
 use crate::error::{AppError, AppResult};
 use crate::integrations::store::{self, write_guard};
 use crate::integrations::{
-    self, Account, ProviderKind, RepoPage, Secret, normalize_host, token_page_url,
+    self, Account, Namespace, NewRepo, ProviderKind, RepoPage, RepoScope, RepoSort, RepoSummary,
+    Secret, normalize_host, token_page_url,
 };
 
 #[tauri::command]
@@ -68,12 +69,15 @@ pub fn set_use_for_git(id: String, value: bool) -> AppResult<()> {
     store::global()?.set_use_for_git(&id, value)
 }
 
-/// Repositories visible to an account; `query` filters by name, `page` starts at 1.
+/// Repositories of an account; `scope` defaults to everything visible, `query` filters by name,
+/// `page` starts at 1.
 #[tauri::command]
 pub async fn list_account_repos(
     account_id: String,
     query: Option<String>,
     page: Option<u32>,
+    scope: Option<RepoScope>,
+    sort: Option<RepoSort>,
 ) -> AppResult<RepoPage> {
     blocking(move || {
         let store = store::global()?;
@@ -82,9 +86,35 @@ pub async fn list_account_repos(
         integrations::list_repos(
             &account,
             &secret,
+            &scope.unwrap_or(RepoScope::All),
+            sort.unwrap_or_default(),
             query.as_deref().unwrap_or(""),
             page.unwrap_or(1),
         )
+    })
+    .await
+}
+
+/// Organizations, groups or workspaces of an account.
+#[tauri::command]
+pub async fn list_account_namespaces(account_id: String) -> AppResult<Vec<Namespace>> {
+    blocking(move || {
+        let store = store::global()?;
+        let account = store.get(&account_id)?;
+        let secret = store.secret(&account_id)?;
+        integrations::list_namespaces(&account, &secret)
+    })
+    .await
+}
+
+/// Creates a repository on the provider of an account.
+#[tauri::command]
+pub async fn create_account_repo(account_id: String, new: NewRepo) -> AppResult<RepoSummary> {
+    blocking(move || {
+        let store = store::global()?;
+        let account = store.get(&account_id)?;
+        let secret = store.secret(&account_id)?;
+        integrations::create_repo(&account, &secret, &new)
     })
     .await
 }

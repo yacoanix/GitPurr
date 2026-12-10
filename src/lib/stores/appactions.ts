@@ -4,10 +4,13 @@ import {
   activate,
   activeTab,
   closeTab,
+  hideBrowser,
   hideWelcome,
+  isAwayFromTabs,
   openRepo,
   refreshRefs,
   repos,
+  showBrowser,
   showWelcome,
 } from "$lib/stores/repos.svelte";
 import { dialogs } from "$lib/stores/dialogs.svelte";
@@ -37,7 +40,7 @@ export async function pickAndOpenRepo(): Promise<void> {
 function activateOffset(dir: 1 | -1): void {
   const next = cycleTab(
     repos.tabs.map((tab) => tab.id),
-    repos.welcomeOpen ? null : repos.activeId,
+    isAwayFromTabs() ? null : repos.activeId,
     dir,
   );
   if (next) activate(next);
@@ -55,7 +58,7 @@ export function runShortcut(match: Match): boolean {
   const id: ShortcutId = match.shortcut.id;
   const tab = activeTab();
   const ops = tab ? getRepoOps(tab.id) : null;
-  const idle = !!tab && !!ops && !ops.busy && !repos.welcomeOpen;
+  const idle = !!tab && !!ops && !ops.busy && !isAwayFromTabs();
   const free = idle && !ops?.locked;
   switch (id) {
     case "openRepo":
@@ -64,20 +67,24 @@ export function runShortcut(match: Match): boolean {
     case "cloneRepo":
       openClone();
       return true;
+    case "remoteRepos":
+      showBrowser();
+      return true;
     case "newRepo":
       openNewRepo();
       return true;
     case "goHead":
-      if (tab && !repos.welcomeOpen) void runGoToHead(tab.id);
+      if (tab && !isAwayFromTabs()) void runGoToHead(tab.id);
       return true;
     case "goTo":
-      if (tab && !repos.welcomeOpen) void promptGoTo(tab.id);
+      if (tab && !isAwayFromTabs()) void promptGoTo(tab.id);
       return true;
     case "newTab":
       showWelcome();
       return true;
     case "closeTab":
-      if (repos.welcomeOpen && repos.tabs.length > 0) hideWelcome();
+      if (repos.browserOpen) hideBrowser();
+      else if (repos.welcomeOpen && repos.tabs.length > 0) hideWelcome();
       else if (tab) closeTab(tab.id);
       return true;
     case "nextTab":
@@ -150,6 +157,7 @@ export function handleKeydown(event: KeyboardEvent): void {
     dialogs.choice ||
     repoDialogs.clone ||
     repoDialogs.newRepo ||
+    repoDialogs.remoteRepo ||
     firstRun.blocking ||
     firstRun.identityOpen ||
     rebaseUi.editor ||

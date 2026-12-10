@@ -5,7 +5,9 @@ use serde_json::{Value, json};
 use super::hosting::HostingInfo;
 use super::pullrequest::{self, NewPullRequest, PrFilter, PrState, PrUser, PullRequest};
 use super::{
-    Account, ApiRequest, Provider, ProviderKind, RepoSummary, Secret, UserInfo, require, str_field,
+    Account, ApiRequest, Listing, Namespace, NamespaceKind, NewRepo, Provider, ProviderKind,
+    RepoScope, RepoSort, RepoSummary, Secret, UserInfo, bool_field, require, str_field,
+    string_list,
 };
 use crate::error::{AppError, AppResult};
 
@@ -41,57 +43,144 @@ impl Provider for GitLab {
         true
     }
 
-    fn repos_request(&self, _user: &UserInfo, query: &str, page: u32, per_page: u32) -> ApiRequest {
+    fn repos_request(
+        &self,
+        _user: &UserInfo,
+        listing: &Listing,
+        page: u32,
+        per_page: u32,
+    ) -> ApiRequest {
+        let (order_by, sort) = match listing.sort {
+            RepoSort::Updated => ("last_activity_at", "desc"),
+            RepoSort::Name => ("name", "asc"),
+        };
         let mut q = vec![
-            ("membership".to_string(), "true".to_string()),
-            ("simple".into(), "true".into()),
-            ("order_by".into(), "last_activity_at".into()),
+            ("order_by".to_string(), order_by.to_string()),
+            ("sort".into(), sort.into()),
             ("per_page".into(), per_page.to_string()),
             ("page".into(), page.to_string()),
         ];
-        if !query.is_empty() {
-            q.push(("search".into(), query.to_string()));
+        let path = match listing.scope {
+            RepoScope::All => {
+                q.push(("membership".into(), "true".into()));
+                "/projects".to_string()
+            }
+            RepoScope::Mine => {
+                q.push(("owned".into(), "true".into()));
+                "/projects".to_string()
+            }
+            RepoScope::Starred => {
+                q.push(("starred".into(), "true".into()));
+                "/projects".to_string()
+            }
+            RepoScope::Namespace { slug } => {
+                q.push(("include_subgroups".into(), "true".into()));
+                format!("/groups/{}/projects", pullrequest::encode_segment(slug))
+            }
+        };
+        if !listing.query.is_empty() {
+            q.push(("search".into(), listing.query.to_string()));
         }
+        ApiRequest { path, query: q }
+    }
+
+    fn parse_repo(&self, r: &Value) -> AppResult<RepoSummary> {
+        let full_name = require(r, "path_with_namespace")?;
+        let owner = r
+            .get("namespace")
+            .and_then(|n| str_field(n, "full_path"))
+            .unwrap_or_else(|| {
+                full_name
+                    .rsplit_once('/')
+                    .map_or(String::new(), |(o, _)| o.to_string())
+            });
+        Ok(RepoSummary {
+            name: require(r, "name")?,
+            full_name,
+            owner,
+            description: str_field(r, "description"),
+            // Only an explicit non-public visibility is private.
+            private: r
+                .get("visibility")
+                .and_then(Value::as_str)
+                .is_some_and(|v| v != "public"),
+            clone_https: require(r, "http_url_to_repo")?,
+            clone_ssh: str_field(r, "ssh_url_to_repo"),
+            default_branch: str_field(r, "default_branch"),
+            updated_at: str_field(r, "last_activity_at"),
+            web_url: require(r, "web_url")?,
+            fork: r.get("forked_from_project").is_some_and(|f| !f.is_null()),
+            archived: bool_field(r, "archived"),
+            language: None,
+            stars: r.get("star_count").and_then(Value::as_u64),
+            topics: {
+                let topics = string_list(r, "topics");
+                if topics.is_empty() {
+                    string_list(r, "tag_list")
+                } else {
+                    topics
+                }
+            },
+        })
+    }
+
+    fn namespaces_request(&self, page: u32, per_page: u32) -> ApiRequest {
         ApiRequest {
-            path: "/projects".into(),
-            query: q,
+            path: "/groups".into(),
+            query: vec![
+                ("min_access_level".into(), "10".into()),
+                ("top_level_only".into(), "true".into()),
+                ("order_by".into(), "name".into()),
+                ("sort".into(), "asc".into()),
+                ("per_page".into(), per_page.to_string()),
+                ("page".into(), page.to_string()),
+            ],
         }
     }
 
-    fn parse_repos(&self, json: &Value) -> AppResult<Vec<RepoSummary>> {
+    fn parse_namespaces(&self, json: &Value) -> AppResult<Vec<Namespace>> {
         let items = json
             .as_array()
-            .ok_or_else(|| AppError::Network("unexpected answer: projects".into()))?;
+            .ok_or_else(|| AppError::Network("unexpected answer: groups".into()))?;
         items
             .iter()
-            .map(|r| {
-                let full_name = require(r, "path_with_namespace")?;
-                let owner = r
-                    .get("namespace")
-                    .and_then(|n| str_field(n, "full_path"))
-                    .unwrap_or_else(|| {
-                        full_name
-                            .rsplit_once('/')
-                            .map_or(String::new(), |(o, _)| o.to_string())
-                    });
-                Ok(RepoSummary {
-                    name: require(r, "name")?,
-                    full_name,
-                    owner,
-                    description: str_field(r, "description"),
-                    // `simple` listings may omit visibility; only an explicit non-public is private.
-                    private: r
-                        .get("visibility")
-                        .and_then(Value::as_str)
-                        .is_some_and(|v| v != "public"),
-                    clone_https: require(r, "http_url_to_repo")?,
-                    clone_ssh: str_field(r, "ssh_url_to_repo"),
-                    default_branch: str_field(r, "default_branch"),
-                    updated_at: str_field(r, "last_activity_at"),
-                    web_url: require(r, "web_url")?,
+            .map(|g| {
+                let slug = require(g, "full_path")?;
+                let id = g
+                    .get("id")
+                    .and_then(Value::as_u64)
+                    .map(|n| n.to_string())
+                    .ok_or_else(|| AppError::Network("unexpected answer: group id".into()))?;
+                Ok(Namespace {
+                    id,
+                    name: str_field(g, "name").unwrap_or_else(|| slug.clone()),
+                    slug,
+                    avatar_url: str_field(g, "avatar_url"),
+                    kind: NamespaceKind::Group,
                 })
             })
             .collect()
+    }
+
+    fn create_request(&self, _user: &UserInfo, new: &NewRepo) -> AppResult<(String, Value)> {
+        let mut body = json!({
+            "name": new.name.trim(),
+            "description": new.description.as_deref().unwrap_or("").trim(),
+            "visibility": if new.private { "private" } else { "public" },
+            "initialize_with_readme": new.init_readme,
+        });
+        if let Some(ns) = &new.namespace {
+            let id: u64 = ns
+                .id
+                .parse()
+                .map_err(|_| AppError::Other("the group id is not valid".into()))?;
+            body["namespace_id"] = json!(id);
+        }
+        Ok(("/projects".to_string(), body))
+    }
+
+    fn create_scope(&self) -> &'static str {
+        "the 'api' scope"
     }
 
     fn git_username(&self, account: &Account) -> String {
@@ -280,8 +369,118 @@ mod tests {
             display_name: "u".into(),
             avatar_url: None,
         };
-        let req = GitLab.repos_request(&u, "foo", 2, 30);
+        let listing = Listing {
+            scope: &RepoScope::All,
+            query: "foo",
+            sort: RepoSort::Updated,
+        };
+        let req = GitLab.repos_request(&u, &listing, 2, 30);
+        assert_eq!(req.path, "/projects");
         assert!(req.query.contains(&("search".into(), "foo".into())));
         assert!(req.query.contains(&("page".into(), "2".into())));
+        assert!(req.query.contains(&("membership".into(), "true".into())));
+    }
+
+    fn user() -> UserInfo {
+        UserInfo {
+            username: "u".into(),
+            display_name: "u".into(),
+            avatar_url: None,
+        }
+    }
+
+    fn request(scope: RepoScope, sort: RepoSort) -> ApiRequest {
+        let listing = Listing {
+            scope: &scope,
+            query: "",
+            sort,
+        };
+        GitLab.repos_request(&user(), &listing, 1, 30)
+    }
+
+    #[test]
+    fn scopes_map_to_endpoints() {
+        let mine = request(RepoScope::Mine, RepoSort::Name);
+        assert!(mine.query.contains(&("owned".into(), "true".into())));
+        assert!(mine.query.contains(&("order_by".into(), "name".into())));
+        assert!(mine.query.contains(&("sort".into(), "asc".into())));
+        let starred = request(RepoScope::Starred, RepoSort::Updated);
+        assert!(starred.query.contains(&("starred".into(), "true".into())));
+        let group = request(
+            RepoScope::Namespace {
+                slug: "grp/sub".into(),
+            },
+            RepoSort::Updated,
+        );
+        assert_eq!(group.path, "/groups/grp%2Fsub/projects");
+        assert!(
+            group
+                .query
+                .contains(&("include_subgroups".into(), "true".into()))
+        );
+    }
+
+    #[test]
+    fn parses_flags_and_extras() {
+        let r = GitLab
+            .parse_repo(&json!({
+                "name":"app","path_with_namespace":"grp/app","visibility":"public",
+                "http_url_to_repo":"https://gitlab.com/grp/app.git","web_url":"https://gitlab.com/grp/app",
+                "forked_from_project":{"id":1},"archived":true,"star_count":7,
+                "topics":["rust","git"]
+            }))
+            .unwrap();
+        assert!(r.fork && r.archived && !r.private);
+        assert_eq!(r.stars, Some(7));
+        assert_eq!(r.topics, vec!["rust", "git"]);
+        assert_eq!(r.language, None);
+    }
+
+    #[test]
+    fn parses_groups() {
+        let groups = GitLab
+            .parse_namespaces(&json!([
+                {"id": 12, "name": "Acme", "full_path": "acme", "avatar_url": null}
+            ]))
+            .unwrap();
+        assert_eq!(groups[0].id, "12");
+        assert_eq!(groups[0].slug, "acme");
+        assert_eq!(groups[0].kind, NamespaceKind::Group);
+        assert!(GitLab.parse_namespaces(&json!({"message":"x"})).is_err());
+    }
+
+    #[test]
+    fn create_body_uses_the_group_id() {
+        let new = NewRepo {
+            name: " app ".into(),
+            description: Some("d".into()),
+            private: true,
+            init_readme: true,
+            namespace: Some(crate::integrations::NamespaceRef {
+                id: "12".into(),
+                slug: "acme".into(),
+            }),
+            project_key: None,
+        };
+        let (path, body) = GitLab.create_request(&user(), &new).unwrap();
+        assert_eq!(path, "/projects");
+        assert_eq!(body["name"], "app");
+        assert_eq!(body["namespace_id"], 12);
+        assert_eq!(body["visibility"], "private");
+        assert_eq!(body["initialize_with_readme"], true);
+        let personal = NewRepo {
+            namespace: None,
+            ..new.clone()
+        };
+        let (_, body) = GitLab.create_request(&user(), &personal).unwrap();
+        assert!(body.get("namespace_id").is_none());
+        let bad = NewRepo {
+            namespace: Some(crate::integrations::NamespaceRef {
+                id: "x".into(),
+                slug: "x".into(),
+            }),
+            ..new
+        };
+        assert!(GitLab.create_request(&user(), &bad).is_err());
     }
 }
