@@ -371,6 +371,32 @@ export function createHandlers(state: MockState): Record<string, Handler> {
     }),
     git_install_plan: () => ({ method: "winget", command: null }),
     default_clone_folder: () => "C:/Users/ada/Projects",
+    list_local_clones: () => [],
+    list_account_namespaces: () => [
+      { id: "acme", slug: "acme", name: "Acme Corp", avatarUrl: null, kind: "workspace" },
+      { id: "labs", slug: "labs", name: "Ada Labs", avatarUrl: null, kind: "workspace" },
+    ],
+    list_account_repos: () => ({
+      page: 1,
+      hasMore: false,
+      repos: ["gitpurr", "notes-site", "analytical-engine", "dotfiles"].map((name, i) => ({
+        name,
+        fullName: `ada/${name}`,
+        owner: "ada",
+        description: i % 2 ? null : "A sample repository for the visual review.",
+        private: i % 2 === 1,
+        cloneHttps: `https://bitbucket.org/ada/${name}.git`,
+        cloneSsh: null,
+        defaultBranch: "main",
+        updatedAt: "2026-12-01T10:00:00Z",
+        webUrl: `https://bitbucket.org/ada/${name}`,
+        fork: false,
+        archived: false,
+        language: "TypeScript",
+        stars: null,
+        topics: [],
+      })),
+    }),
     update_needs_elevation: () => false,
     list_accounts: () => [
       {

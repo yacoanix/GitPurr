@@ -418,6 +418,16 @@ const scenes = [
     },
   },
   {
+    name: "remotes-browser",
+    tabs: [REPO],
+    run: async (page, { lang }) => {
+      await waitGraph(page);
+      await page.locator(`button[aria-label="${tr(lang, "toolbar.remote")}"]`).click();
+      await page.locator("nav.side .entry").first().waitFor();
+      await settle(page, 400);
+    },
+  },
+  {
     name: "history-picker",
     tabs: [REPO],
     run: async (page, { lang }) => {

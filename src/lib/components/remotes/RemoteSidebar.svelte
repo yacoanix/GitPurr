@@ -52,7 +52,7 @@
 <nav class="side" aria-label={t("remotes.accounts")}>
   <h2>{t("remotes.accounts")}</h2>
   <button
-    class="entry"
+    class="entry all"
     class:active={isSelected(ALL_ACCOUNTS, { kind: "all" })}
     onclick={() => pick(ALL_ACCOUNTS, { kind: "all" })}
   >
@@ -61,7 +61,15 @@
   </button>
 
   {#each PROVIDERS as provider (provider)}
-    {#each accountsOf(accounts.list, provider) as account (account.id)}
+    {@const list = accountsOf(accounts.list, provider)}
+    {#if list.length > 0}
+      <h3 class="provider">
+        <ProviderIcon {provider} size={14} />
+        {t(`integrations.provider.${provider}`)}
+        <span class="count">{list.length}</span>
+      </h3>
+    {/if}
+    {#each list as account (account.id)}
       {@const isOpen = !!expanded[account.id]}
       <div class="account">
         <div class="head">
@@ -80,8 +88,7 @@
             title={`${account.displayName} (@${account.username}) · ${account.host}`}
             onclick={() => pickAccount(account)}
           >
-            <ProviderIcon {provider} size={16} />
-            <AccountAvatar {account} size={20} />
+            <AccountAvatar {account} size={26} />
             <span class="who">
               <span class="label">{account.displayName}</span>
               <span class="host">{account.host}</span>
@@ -162,7 +169,23 @@
     text-transform: uppercase;
     color: var(--text-muted);
   }
+  .provider {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin: 14px 0 4px;
+    padding: 10px 8px 0;
+    border-top: 1px solid var(--border);
+    font-size: calc(11px * var(--ui-scale, 1));
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+  }
   .account {
+    margin-top: 2px;
+  }
+  .account + .account {
     margin-top: 4px;
   }
   .head {
@@ -200,6 +223,18 @@
     text-align: left;
     cursor: pointer;
   }
+  /* A direct child of the column: it must not stretch to fill the height. */
+  .entry.all {
+    flex: none;
+    padding: 8px;
+    font-weight: 600;
+  }
+  .head .entry {
+    padding: 6px 8px;
+  }
+  .head .label {
+    font-weight: 600;
+  }
   .entry:hover {
     background: var(--hover);
   }
@@ -219,6 +254,8 @@
     flex-direction: column;
     gap: 1px;
     margin: 2px 0 4px 22px;
+    padding-left: 6px;
+    border-left: 1px solid var(--border);
   }
   .who {
     min-width: 0;
@@ -254,12 +291,13 @@
     color: var(--status-deleted);
   }
   .foot {
+    border-top: 1px solid var(--border);
     display: flex;
     flex-direction: column;
     align-items: flex-start;
     gap: 6px;
     margin-top: 12px;
-    padding: 0 8px;
+    padding: 12px 8px 0;
   }
   .btn {
     padding: 5px 12px;
