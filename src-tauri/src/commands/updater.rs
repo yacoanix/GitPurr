@@ -20,6 +20,7 @@ pub struct DownloadProgress {
 }
 
 /// True when files can be created inside `dir` (probed with a short-lived temp file).
+#[cfg_attr(not(windows), allow(dead_code))]
 pub fn dir_is_writable(dir: &Path) -> bool {
     let probe = dir.join(format!(".gitpurr-write-test-{}", std::process::id()));
     match std::fs::File::create(&probe) {
