@@ -507,6 +507,8 @@
   "settings.git.hint": "Solo lectura. Cámbialos con git config user.name y git config user.email.",
   "settings.about.tagline": "Un cliente de Git visual, pensado para el ratón.",
   "settings.about.license": "Licencia GPL-3.0",
+  "settings.about.sponsor": "Apoya GitPurr",
+  "settings.about.sponsorHint": "GitPurr es gratis. Si te resulta útil, puedes patrocinar su desarrollo.",
   "settings.about.credits": "Hecho con Tauri, Svelte, libgit2 y highlight.js. Gracias a todas las personas que contribuyen.",
   "graph.empty.hint": "Haz tu primer commit y aparecerá aquí.",
   "search.none.hint": "Prueba con otro mensaje, autor o SHA.",
