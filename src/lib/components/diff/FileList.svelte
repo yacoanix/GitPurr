@@ -142,6 +142,7 @@
         <li>
           <button
             class="item"
+            data-testid="file-item"
             class:selected={selected === file.path}
             class:checked={checked?.has(file.path)}
             title={file.oldPath ? `${file.oldPath} → ${file.path}` : file.path}
@@ -188,6 +189,7 @@
           {:else}
             <button
               class="item"
+              data-testid="file-item"
               class:selected={selected === node.path}
               class:checked={checked?.has(node.path)}
               style:padding-left="{6 + depth * 14}px"

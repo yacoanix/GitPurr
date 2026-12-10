@@ -33,3 +33,6 @@ Thumbs.db
 .claude/
 CLAUDE.md
 CLAUDE.local.md
+
+# Visual review output (pnpm screenshots)
+/screenshots/
