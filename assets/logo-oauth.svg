@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024" role="img" aria-label="GitPurr logo for OAuth app listings">
+  <rect x="0" y="0" width="1024" height="1024" fill="#121024" />
+  <g transform="translate(512, 512) scale(3.7) translate(-256, -185)" fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M 256 124 C 276 124, 290 128, 300 132 C 314 114, 330 96, 338 96 C 348 96, 352 128, 344 166 C 358 205, 334 274, 256 274 C 178 274, 154 205, 168 166 C 160 128, 164 96, 174 96 C 182 96, 198 114, 212 132 C 222 128, 236 124, 256 124 Z" stroke="#FFFFFF" stroke-width="13" />
+    <path d="M 196 194 Q 214 176 232 194" stroke="#FFFFFF" stroke-width="11" />
+    <path d="M 280 194 Q 298 176 316 194" stroke="#FFFFFF" stroke-width="11" />
+    <path d="M 246 208 Q 256 204 266 208 Q 268 213 256 222 Q 244 213 246 208 Z" fill="#FFFFFF" />
+    <path d="M 256 220 L 256 228 C 256 240, 236 242, 230 232" stroke="#FFFFFF" stroke-width="9.5" />
+    <path d="M 256 228 C 256 240, 276 242, 282 232" stroke="#FFFFFF" stroke-width="9.5" />
+    <path d="M 208 216 Q 172 208 136 210" stroke="#00D8FF" stroke-width="9.5" />
+    <circle cx="136" cy="210" r="11" fill="#00D8FF" />
+    <path d="M 208 228 Q 176 232 146 244" stroke="#00D8FF" stroke-width="9.5" />
+    <circle cx="146" cy="244" r="11" fill="#C47DFF" />
+    <path d="M 304 216 Q 340 208 376 210" stroke="#00D8FF" stroke-width="9.5" />
+    <circle cx="376" cy="210" r="11" fill="#C47DFF" />
+    <path d="M 304 228 Q 336 232 366 244" stroke="#00D8FF" stroke-width="9.5" />
+    <circle cx="366" cy="244" r="11" fill="#00D8FF" />
+  </g>
+</svg>
