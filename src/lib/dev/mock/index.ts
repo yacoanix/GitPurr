@@ -7,11 +7,14 @@ export const MOCK_MARKER = "GITPURR_MOCK_LAYER_7f3a91";
 function scenarioFromUrl(search: string): Scenario {
   const q = new URLSearchParams(search);
   const git = q.get("git");
+  const ai = q.get("ai");
   return {
     name: q.get("mock") || "repo",
     git: git === "missing" || git === "old" ? git : "ok",
     update: q.get("update") === "1",
     lock: q.get("lock") === "1",
+    ai: ai === "none" || ai === "error" ? ai : "some",
+    aiDelay: Number(q.get("aidelay")) || 900,
   };
 }
 

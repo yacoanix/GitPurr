@@ -55,8 +55,12 @@
   {/if}
 
   {#if ai.confirmingCloud}
-    <div class="notice" role="alertdialog" aria-label={t("ai.cloud.title")}>
-      <strong>{t("ai.cloud.title")}</strong>
+    <div
+      class="notice"
+      role="alertdialog"
+      aria-label={t("ai.cloud.title", { provider: cloudName })}
+    >
+      <strong>{t("ai.cloud.title", { provider: cloudName })}</strong>
       <p>{t("ai.cloud.body", { provider: cloudName })}</p>
       <div class="buttons">
         <button type="button" class="primary" onclick={() => void ai.acceptCloud()}>

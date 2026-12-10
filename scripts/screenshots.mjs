@@ -98,6 +98,13 @@ async function launch() {
 // ---------------------------------------------------------------------------
 
 const REPO = "/mock/gitpurr";
+/** AI commit message preferences with the feature on for the mock repository. */
+const aiPrefs = ({ provider = null, ollamaModel = "", confirmed = false }) => ({
+  enabled: true,
+  provider,
+  ollamaModel,
+  repos: { [REPO]: { enabled: true, provider: null, confirmed: confirmed ? [provider] : [] } },
+});
 const settle = async (page, ms = 250) => {
   await page.evaluate(
     () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))),
@@ -156,7 +163,7 @@ async function findCommitWith(page, selector) {
 // { name, tabs, query, en (also capture in English), run(page, ctx) }
 // `tabs` are the repositories open at startup (the last one is active).
 
-const settingsSections = ["general", "appearance", "theme", "git", "integrations", "about"];
+const settingsSections = ["general", "appearance", "theme", "git", "integrations", "ai", "about"];
 const openSettings = async (page, section) => {
   await page.getByRole("button", { name: /./ }).first().waitFor();
   await page.keyboard.press("Control+,");
@@ -449,6 +456,117 @@ const scenes = [
       await openSettings(page, section);
     },
   })),
+  {
+    name: "settings-ai-configured",
+    en: true,
+    tabs: [REPO],
+    prefs: { ai: aiPrefs({ provider: "ollama", ollamaModel: "qwen3:8b" }) },
+    run: async (page) => {
+      await waitGraph(page);
+      await openSettings(page, "ai");
+      await page.locator(".providers .provider").first().waitFor();
+      await settle(page, 300);
+    },
+  },
+  {
+    name: "settings-ai-none",
+    tabs: [REPO],
+    query: "&ai=none",
+    prefs: { ai: aiPrefs({}) },
+    run: async (page) => {
+      await waitGraph(page);
+      await openSettings(page, "ai");
+      await page.locator(".providers .provider").first().waitFor();
+      await settle(page, 300);
+    },
+  },
+  {
+    name: "commit-ai-off",
+    tabs: [REPO],
+    run: async (page) => {
+      await waitGraph(page);
+      await openWip(page);
+      await page.locator(".ai .generate").waitFor();
+      await settle(page);
+    },
+  },
+  {
+    name: "commit-ai-button",
+    en: true,
+    tabs: [REPO],
+    prefs: { ai: aiPrefs({ provider: "claude", confirmed: true }) },
+    run: async (page) => {
+      await waitGraph(page);
+      await openWip(page);
+      await page.locator(".ai .generate").hover();
+      await settle(page, 200);
+    },
+  },
+  {
+    name: "commit-ai-generating",
+    tabs: [REPO],
+    query: "&aidelay=600000",
+    prefs: { ai: aiPrefs({ provider: "ollama", confirmed: true }) },
+    run: async (page) => {
+      await waitGraph(page);
+      await openWip(page);
+      await page.locator(".ai .generate").click();
+      await page.locator(".ai .spinner").waitFor();
+      await settle(page, 200);
+    },
+  },
+  {
+    name: "commit-ai-result",
+    en: true,
+    tabs: [REPO],
+    prefs: { ai: aiPrefs({ provider: "claude", confirmed: true }) },
+    run: async (page) => {
+      await waitGraph(page);
+      await openWip(page);
+      await page.locator(".ai .generate").click();
+      await page.waitForFunction(() => document.querySelector("input.summary")?.value);
+      await settle(page, 200);
+    },
+  },
+  {
+    name: "commit-ai-replace-confirm",
+    tabs: [REPO],
+    prefs: { ai: aiPrefs({ provider: "claude", confirmed: true }) },
+    run: async (page) => {
+      await waitGraph(page);
+      await openWip(page);
+      await page.locator("input.summary").fill("wip: arreglar el scroll del grafo");
+      await page.locator(".ai .generate").click();
+      await page.locator(".ai .notice").waitFor();
+      await settle(page, 200);
+    },
+  },
+  {
+    name: "commit-ai-cloud-confirm",
+    tabs: [REPO],
+    prefs: { ai: aiPrefs({ provider: "claude", confirmed: false }) },
+    run: async (page) => {
+      await waitGraph(page);
+      await openWip(page);
+      await page.locator(".ai .generate").click();
+      await page.locator(".ai .notice").waitFor();
+      await settle(page, 200);
+    },
+  },
+  {
+    name: "commit-ai-error",
+    en: true,
+    tabs: [REPO],
+    query: "&ai=error",
+    prefs: { ai: aiPrefs({ provider: "claude", confirmed: true }) },
+    run: async (page) => {
+      await waitGraph(page);
+      await openWip(page);
+      await page.locator(".ai .generate").click();
+      await page.locator(".ai .error").waitFor();
+      await settle(page, 200);
+    },
+  },
   {
     name: "shortcuts-dialog",
     tabs: [REPO],

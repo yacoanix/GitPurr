@@ -114,7 +114,9 @@
         <span class="badge scope">
           {isCloudProvider(prefs.ai, p.id) ? t("ai.scope.cloud") : t("ai.scope.local")}
         </span>
-        <span class="state" class:ok={p.state === "available"}>{t(statusKey(p))}</span>
+        <span class="state" class:ok={p.state === "available" && selectable}>
+          {t(statusKey(p))}
+        </span>
       </label>
     {/each}
   </div>
