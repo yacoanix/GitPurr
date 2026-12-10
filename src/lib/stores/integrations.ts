@@ -71,6 +71,7 @@ const ERROR_KEYS: Record<string, MessageKey> = {
   oauthDenied: "integrations.oauth.error.denied",
   oauthUnavailable: "integrations.oauth.error.unavailable",
   oauthReauth: "integrations.oauth.error.reauth",
+  oauthPortInUse: "integrations.oauth.error.portInUse",
 };
 
 /** i18n key for a failed integrations call, or `null` when the raw message should be shown. */
@@ -82,6 +83,7 @@ export function integrationErrorKey(kind: string | null): MessageKey | null {
 export const REVOKE_URLS: Partial<Record<ProviderId, string>> = {
   github: "https://github.com/settings/applications",
   gitlab: "https://gitlab.com/-/user_settings/applications",
+  bitbucket: "https://bitbucket.org/account/settings/app-authorizations/",
 };
 
 /** Whether the host input is the public host of a provider that supports signing in. */
@@ -89,7 +91,8 @@ export function signInHostOffered(provider: ProviderId, host: string): boolean {
   const h = host.trim().toLowerCase();
   return (
     (provider === "github" && ["", "github.com"].includes(h)) ||
-    (provider === "gitlab" && ["", "gitlab.com"].includes(h))
+    (provider === "gitlab" && ["", "gitlab.com"].includes(h)) ||
+    (provider === "bitbucket" && ["", "bitbucket.org"].includes(h))
   );
 }
 

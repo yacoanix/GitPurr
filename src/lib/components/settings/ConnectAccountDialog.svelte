@@ -133,7 +133,7 @@
     left = info.expiresIn;
     const deadline = Date.now() + info.expiresIn * 1000;
     timer = setInterval(() => (left = secondsLeft(deadline, Date.now())), 1000);
-    void copyCode(info.userCode);
+    if (info.flow === "device") void copyCode(info.userCode);
     void openProviderPage(info.verificationUri);
     try {
       connected = await finishOAuth(info.sessionId);
@@ -262,7 +262,7 @@
         </label>
       {/if}
 
-      {#if needsUsername(provider)}
+      {#if needsUsername(provider) && showTokenForm && !flow}
         <label class="field">
           <span>{t("integrations.connect.email")}</span>
           <input
@@ -275,7 +275,27 @@
         </label>
       {/if}
 
-      {#if flow}
+      {#if flow && flow.flow === "authCode"}
+        <p class="note">
+          {t("integrations.oauth.browserInstructions", { provider: providerName })}
+        </p>
+        <div class="actions start">
+          <button
+            class="btn primary"
+            onclick={() => flow && void openProviderPage(flow.verificationUri)}
+          >
+            {t("integrations.oauth.openAgain")}
+          </button>
+        </div>
+        <p class="waiting" role="status">
+          <span class="spinner" aria-hidden="true"></span>
+          {t("integrations.oauth.waitingBrowser")}
+          <span class="muted">
+            {t("integrations.oauth.timeoutIn", { time: formatCountdown(left) })}
+          </span>
+        </p>
+        <p class="note">{t("integrations.oauth.browserPort")}</p>
+      {:else if flow}
         <p class="note">{t("integrations.oauth.instructions", { provider: providerName })}</p>
         <div class="code-row">
           <span class="code" aria-live="polite">{flow.userCode}</span>
@@ -361,7 +381,9 @@
       {#if error}<p class="failure" role="alert">{error}</p>{/if}
 
       <div class="actions">
-        <button class="btn" disabled={locked} onclick={close}>{t("dialog.cancel")}</button>
+        <button class="btn" disabled={locked} onclick={flow ? cancelFlow : close}>
+          {t("dialog.cancel")}
+        </button>
         {#if showTokenForm && !flow}
           <button class="btn primary" disabled={!ready} onclick={() => void submit()}>
             {busy ? t("integrations.connect.validating") : t("integrations.connect.confirm")}

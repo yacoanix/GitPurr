@@ -1,18 +1,26 @@
-//! Bitbucket Cloud (REST 2.0, HTTP Basic with the Atlassian e-mail and an API token).
+//! Bitbucket Cloud (REST 2.0). Token accounts use HTTP Basic with the Atlassian e-mail and an API
+//! token; OAuth accounts use a Bearer access token.
 
 use base64::Engine as _;
 use serde_json::{Value, json};
 
 use super::hosting::HostingInfo;
+use super::oauth_authcode;
+use super::oauth_config;
 use super::pullrequest::{self, NewPullRequest, PrFilter, PrState, PrUser, PullRequest};
 use super::{
-    Account, ApiRequest, Listing, Namespace, NamespaceKind, NewRepo, Provider, ProviderKind,
-    RepoScope, RepoSort, RepoSummary, Secret, UserInfo, require, str_field, strip_userinfo,
+    Account, ApiRequest, AuthKind, Listing, Namespace, NamespaceKind, NewRepo, Provider,
+    ProviderKind, RepoScope, RepoSort, RepoSummary, Secret, UserInfo, require, str_field,
+    strip_userinfo,
 };
 use crate::error::{AppError, AppResult};
+use crate::recent::now_secs;
 
 /// Fixed user name Bitbucket expects with an API token on HTTPS git remotes.
 pub const GIT_USERNAME: &str = "x-bitbucket-api-token-auth";
+
+/// Fixed user name Bitbucket expects with an OAuth access token on HTTPS git remotes.
+pub const OAUTH_GIT_USERNAME: &str = "x-token-auth";
 
 pub struct Bitbucket;
 
@@ -43,6 +51,9 @@ impl Provider for Bitbucket {
     }
 
     fn auth_headers(&self, secret: &Secret) -> Vec<(String, String)> {
+        if let Secret::OAuth { access_token, .. } = secret {
+            return vec![("Authorization".into(), format!("Bearer {access_token}"))];
+        }
         let user = secret.auth_user().unwrap_or_default();
         let raw = format!("{user}:{}", secret.token());
         let encoded = base64::engine::general_purpose::STANDARD.encode(raw);
@@ -243,8 +254,19 @@ impl Provider for Bitbucket {
         json.get("next").and_then(Value::as_str).is_some()
     }
 
-    fn git_username(&self, _account: &Account) -> String {
-        GIT_USERNAME.to_string()
+    fn git_username(&self, account: &Account) -> String {
+        match account.auth_kind {
+            AuthKind::Oauth => OAUTH_GIT_USERNAME.to_string(),
+            AuthKind::Token => GIT_USERNAME.to_string(),
+        }
+    }
+
+    fn refresh_oauth(&self, account: &Account, secret: &Secret) -> AppResult<Option<Secret>> {
+        let Some(cfg) = oauth_config::config_for(ProviderKind::Bitbucket, &account.host) else {
+            return Ok(None);
+        };
+        oauth_authcode::refresh_secret(&oauth_authcode::ReqwestForm, &cfg, secret, now_secs())
+            .map(Some)
     }
 
     fn token_url(&self, _host: &str) -> String {
@@ -404,6 +426,36 @@ mod tests {
         assert!(r.private);
         assert!(Bitbucket.has_more(&page, 1, 30));
         assert!(!Bitbucket.has_more(&json!({"values":[]}), 0, 30));
+    }
+
+    #[test]
+    fn oauth_accounts_use_a_bearer_header_and_the_oauth_git_user() {
+        let secret = Secret::OAuth {
+            access_token: "acc".into(),
+            refresh_token: None,
+            expires_at: None,
+            scopes: vec![],
+        };
+        assert_eq!(
+            Bitbucket.auth_headers(&secret),
+            vec![("Authorization".to_string(), "Bearer acc".to_string())]
+        );
+        let mut account = Account {
+            id: "bitbucket:bitbucket.org:me".into(),
+            provider: ProviderKind::Bitbucket,
+            host: "bitbucket.org".into(),
+            username: "me".into(),
+            display_name: "Me".into(),
+            avatar_url: None,
+            created_at: 1,
+            use_for_git: true,
+            is_default: true,
+            auth_kind: AuthKind::Oauth,
+            needs_reauth: false,
+        };
+        assert_eq!(Bitbucket.git_username(&account), "x-token-auth");
+        account.auth_kind = AuthKind::Token;
+        assert_eq!(Bitbucket.git_username(&account), GIT_USERNAME);
     }
 
     #[test]

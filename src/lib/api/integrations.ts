@@ -130,6 +130,9 @@ export const accountTokenUrl = (provider: ProviderId, host: string | null) =>
 export interface DeviceCodeInfo {
   /** Identifies the sign-in in `oauthComplete` and `oauthCancel`. */
   sessionId: string;
+  /** `device`: type `userCode` on the page; `authCode`: authorize in the browser, no code. */
+  flow: "device" | "authCode";
+  /** Empty in the `authCode` flow. */
   userCode: string;
   verificationUri: string;
   /** Seconds the code stays valid. */
@@ -142,7 +145,7 @@ export interface DeviceCodeInfo {
 export const oauthAvailable = (provider: ProviderId, host: string | null) =>
   invoke<boolean>("oauth_available", { provider, host });
 
-/** Starts a device flow and returns the code to show to the user. */
+/** Starts a sign-in: a device code to show, or the browser page of the loopback flow. */
 export const oauthStart = (provider: ProviderId, host: string | null) =>
   invoke<DeviceCodeInfo>("oauth_start", { provider, host });
 
