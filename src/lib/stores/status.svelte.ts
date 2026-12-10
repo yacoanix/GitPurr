@@ -16,7 +16,7 @@ import {
   type WorkingStatus,
 } from "$lib/api/status";
 import { getGraph, loadGraphFor } from "$lib/stores/graph.svelte";
-import { prefs } from "$lib/stores/prefs.svelte";
+import { diffContextArgs, prefs } from "$lib/stores/prefs.svelte";
 import { repos } from "$lib/stores/repos.svelte";
 
 /** Wait after the last watcher event before re-reading the status. */
@@ -199,6 +199,7 @@ export class RepoStatus {
         sel.path,
         sel.staged,
         prefs.diffIgnoreWhitespace,
+        ...diffContextArgs(),
       );
       if (generation !== this.diffGeneration) return;
       this.diff = diff;

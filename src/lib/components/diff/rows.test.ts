@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { DiffLine, Hunk } from "$lib/api/diff";
-import { pairLines, splitRows, unifiedRows } from "./rows";
+import { fileRows, pairLines, splitRows, unifiedRows } from "./rows";
 
 const l = (kind: DiffLine["kind"], content: string): DiffLine => ({
   kind,
@@ -59,5 +59,37 @@ describe("hunk rows", () => {
     expect(u.map((r) => r.kind)).toEqual(["hunk", "line", "hunk", "line"]);
     const s = splitRows(hunks);
     expect(s.map((r) => r.kind)).toEqual(["hunk", "pair", "hunk", "pair"]);
+  });
+});
+
+describe("fileRows", () => {
+  const first: Hunk = {
+    header: "@@ -1,3 +1,3 @@",
+    oldStart: 1,
+    oldLines: 3,
+    newStart: 1,
+    newLines: 3,
+    lines: [
+      l("context", "a"),
+      l("del", "b"),
+      l("add", "B"),
+      l("meta", "\\ No newline at end of file"),
+      l("context", "c"),
+    ],
+  };
+  const second: Hunk = { ...first, lines: [l("add", "z")] };
+  const text = (side: "after" | "before" | "both", hunks = [first, second]): string[] =>
+    fileRows(hunks, side).map((r) => r.content);
+
+  it("shows the file after the change", () => {
+    expect(text("after")).toEqual(["a", "B", "c", "z"]);
+  });
+
+  it("shows the file before the change", () => {
+    expect(text("before")).toEqual(["a", "b", "c"]);
+  });
+
+  it("keeps removed lines inline in both mode and drops meta lines", () => {
+    expect(text("both", [first])).toEqual(["a", "b", "B", "c"]);
   });
 });
