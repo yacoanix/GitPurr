@@ -80,8 +80,8 @@
   }
   .dialog {
     display: flex;
-    width: min(820px, calc(100vw - 32px));
-    height: min(580px, calc(100vh - 48px));
+    width: min(calc(1080px * var(--ui-scale, 1)), calc(100vw - 64px));
+    height: min(calc(760px * var(--ui-scale, 1)), calc(100vh - 64px));
     border: 1px solid var(--border-strong);
     border-radius: 10px;
     background: var(--surface-2);
@@ -94,7 +94,7 @@
     display: flex;
     flex-direction: column;
     gap: 2px;
-    width: 180px;
+    width: calc(210px * var(--ui-scale, 1));
     padding: 16px 10px;
     background: var(--surface-1);
     border-right: 1px solid var(--border);
@@ -129,7 +129,7 @@
     min-width: 0;
     display: flex;
     flex-direction: column;
-    padding: 16px 20px 14px;
+    padding: 20px 28px 16px;
   }
   h2 {
     margin: 0 0 8px;
