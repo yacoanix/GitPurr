@@ -13,6 +13,7 @@ A free, open source desktop Git client focused on a **visual, mouse-driven commi
 
 <p align="center">
   <a href="https://github.com/sponsors/yacoanix"><img src="https://img.shields.io/badge/Sponsor-GitPurr-ea4aaa?logo=githubsponsors&logoColor=white" alt="Sponsor GitPurr" /></a>
+  <a href="https://ko-fi.com/gitpurr"><img src="https://img.shields.io/badge/Ko--fi-Donate-121024?logo=kofi&logoColor=white" alt="Donate on Ko-fi" /></a>
 </p>
 
 ## Install
@@ -60,4 +61,4 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for the branch model and commit conventio
 
 ## Support
 
-GitPurr is free and open source. If it saves you time, you can support its development through [GitHub Sponsors](https://github.com/sponsors/yacoanix).
+GitPurr is free and open source. If it saves you time, you can support its development through [GitHub Sponsors](https://github.com/sponsors/yacoanix) or with a one-time donation on [Ko-fi](https://ko-fi.com/gitpurr).

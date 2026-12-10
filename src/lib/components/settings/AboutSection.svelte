@@ -10,6 +10,7 @@
 
   const REPO_URL = "https://github.com/yacoanix/GitPurr";
   const SPONSOR_URL = "https://github.com/sponsors/yacoanix";
+  const KOFI_URL = "https://ko-fi.com/gitpurr";
 
   let info = $state<AppInfo | null>(null);
   let git = $state<GitVersion | null>(null);
@@ -66,10 +67,16 @@
   <button class="link" onclick={() => void openLink(REPO_URL)}>{REPO_URL}</button>
   <div class="sponsor">
     <p class="meta">{t("settings.about.sponsorHint")}</p>
-    <button class="check" onclick={() => void openLink(SPONSOR_URL)}>
-      <span class="heart" aria-hidden="true">&#9829;</span>
-      {t("settings.about.sponsor")}
-    </button>
+    <div class="sponsor-links">
+      <button class="check" onclick={() => void openLink(SPONSOR_URL)}>
+        <span class="heart" aria-hidden="true">&#9829;</span>
+        {t("settings.about.sponsor")}
+      </button>
+      <button class="check" onclick={() => void openLink(KOFI_URL)}>
+        <span aria-hidden="true">&#9749;</span>
+        {t("settings.about.kofi")}
+      </button>
+    </div>
   </div>
   <p class="meta credits">{t("settings.about.credits")}</p>
 </div>
@@ -127,6 +134,12 @@
     gap: 6px;
     max-width: 380px;
     margin-top: 10px;
+  }
+  .sponsor-links {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 8px;
   }
   .heart {
     color: var(--status-deleted);
