@@ -193,15 +193,21 @@
     align-items: center;
   }
   .chevron {
-    width: 18px;
+    width: 22px;
+    height: 28px;
+    border-radius: 4px;
     flex-shrink: 0;
     padding: 0;
     border: none;
     background: transparent;
-    color: var(--text-faint);
-    font-size: calc(11px * var(--ui-scale, 1));
+    color: var(--text-muted);
+    font-size: calc(14px * var(--ui-scale, 1));
     cursor: pointer;
     transition: transform 0.12s ease;
+  }
+  .chevron:hover {
+    background: var(--hover);
+    color: var(--text);
   }
   .chevron.open {
     transform: rotate(90deg);

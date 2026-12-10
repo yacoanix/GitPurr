@@ -400,6 +400,19 @@ export function createHandlers(state: MockState): Record<string, Handler> {
     update_needs_elevation: () => false,
     list_accounts: () => [
       {
+        id: "gh-1",
+        provider: "github",
+        host: "github.com",
+        username: "ada",
+        displayName: "Ada Lovelace",
+        avatarUrl: null,
+        createdAt: 1_699_000_000,
+        useForGit: true,
+        isDefault: true,
+        authKind: "oauth",
+        needsReauth: false,
+      },
+      {
         id: "bb-1",
         provider: "bitbucket",
         host: "bitbucket.org",
