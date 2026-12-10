@@ -563,6 +563,7 @@
     padding: 0 8px;
     min-width: 0;
     overflow: hidden;
+    text-overflow: ellipsis;
     white-space: nowrap;
   }
   .grip {

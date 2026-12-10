@@ -38,6 +38,63 @@
     notify(t("history.copied"));
   }
 
+  const WIDTH_KEY = "gitpurr.historyListWidth";
+  const LIST_MIN = 240;
+  const LIST_DEFAULT = 320;
+
+  function loadWidth(): number {
+    try {
+      const n = Number(localStorage.getItem(WIDTH_KEY));
+      return Number.isFinite(n) && n >= LIST_MIN ? n : LIST_DEFAULT;
+    } catch {
+      return LIST_DEFAULT;
+    }
+  }
+
+  let bodyWidth = $state(1000);
+  let listWidth = $state(loadWidth());
+  let dragging = $state(false);
+  /** The list keeps at least 240px and leaves at least 360px for the diff. */
+  const listShown = $derived(Math.round(Math.max(LIST_MIN, Math.min(listWidth, bodyWidth - 360))));
+
+  function saveWidth(): void {
+    try {
+      localStorage.setItem(WIDTH_KEY, String(listShown));
+    } catch {
+      // Not persisted.
+    }
+  }
+
+  function resizeStart(event: PointerEvent): void {
+    const target = event.currentTarget as HTMLElement;
+    target.setPointerCapture(event.pointerId);
+    const startX = event.clientX;
+    const startWidth = listShown;
+    dragging = true;
+    const move = (e: PointerEvent) => {
+      listWidth = startWidth + (e.clientX - startX);
+    };
+    const up = () => {
+      target.removeEventListener("pointermove", move);
+      target.removeEventListener("pointerup", up);
+      target.removeEventListener("pointercancel", up);
+      dragging = false;
+      saveWidth();
+    };
+    target.addEventListener("pointermove", move);
+    target.addEventListener("pointerup", up);
+    target.addEventListener("pointercancel", up);
+  }
+
+  function resizeKey(event: KeyboardEvent): void {
+    const step = event.key === "ArrowLeft" ? -16 : event.key === "ArrowRight" ? 16 : 0;
+    if (!step) return;
+    event.preventDefault();
+    event.stopPropagation();
+    listWidth = listShown + step;
+    saveWidth();
+  }
+
   let list = $state<HTMLDivElement>();
   let pane = $state<HTMLDivElement>();
 
@@ -111,9 +168,10 @@
     </button>
   </header>
 
-  <div class="body">
+  <div class="body" class:dragging bind:clientWidth={bodyWidth}>
     <div
       class="list"
+      style:width="{listShown}px"
       role="listbox"
       aria-label={t("history.list")}
       bind:this={list}
@@ -203,6 +261,17 @@
         <button class="more" onclick={() => void history.loadMore()}>{t("history.more")}</button>
       {/if}
     </div>
+    <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
+    <div
+      class="grip"
+      role="separator"
+      aria-orientation="vertical"
+      aria-label={t("history.resize")}
+      aria-valuenow={listShown}
+      tabindex="0"
+      onpointerdown={resizeStart}
+      onkeydown={resizeKey}
+    ></div>
     <div class="pane" bind:this={pane}>
       {#if history.entries.length > 0}
         <DiffView {path} source={history} />
@@ -307,10 +376,33 @@
   }
   .list {
     flex-shrink: 0;
-    width: 340px;
     overflow-y: auto;
-    border-right: 1px solid var(--border);
     background: var(--surface-1);
+  }
+  .body.dragging {
+    cursor: col-resize;
+    user-select: none;
+  }
+  .grip {
+    position: relative;
+    flex-shrink: 0;
+    width: 1px;
+    background: var(--border);
+    cursor: col-resize;
+    touch-action: none;
+    outline: none;
+  }
+  /* Wider invisible hit area around the 1px divider. */
+  .grip::before {
+    content: "";
+    position: absolute;
+    inset: 0 -3px;
+    z-index: 3;
+  }
+  .grip:hover,
+  .grip:focus-visible,
+  .body.dragging .grip {
+    background: var(--accent);
   }
   .item {
     display: flex;

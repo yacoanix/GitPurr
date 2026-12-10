@@ -68,17 +68,48 @@
   <button class="link" onclick={() => void openLink(REPO_URL)}>{REPO_URL}</button>
   <section class="sponsor" aria-labelledby="sponsor-title">
     <h4 id="sponsor-title">
-      <span class="heart" aria-hidden="true">&#9829;</span>
+      <svg class="heart" viewBox="0 0 16 16" aria-hidden="true">
+        <path
+          d="M8 14s-5.5-3.4-5.5-7.4A3.1 3.1 0 0 1 8 4.7a3.1 3.1 0 0 1 5.5 1.9C13.5 10.6 8 14 8 14z"
+          fill="currentColor"
+        />
+      </svg>
       {t("settings.about.supportTitle")}
     </h4>
     <p class="meta">{t("settings.about.sponsorHint")}</p>
     <div class="sponsor-links">
       <button class="sponsor-btn sponsors" onclick={() => void openLink(SPONSOR_URL)}>
-        <span aria-hidden="true">&#9829;</span>
+        <svg class="ico" viewBox="0 0 16 16" aria-hidden="true">
+          <path
+            d="M8 14s-5.5-3.4-5.5-7.4A3.1 3.1 0 0 1 8 4.7a3.1 3.1 0 0 1 5.5 1.9C13.5 10.6 8 14 8 14z"
+            fill="currentColor"
+          />
+        </svg>
         {t("settings.about.sponsor")}
       </button>
       <button class="sponsor-btn kofi" onclick={() => void openLink(KOFI_URL)}>
-        <span aria-hidden="true">&#9749;</span>
+        <svg class="ico" viewBox="0 0 16 16" aria-hidden="true">
+          <path
+            d="M2.5 6h8.5v3.2A3.8 3.8 0 0 1 7.2 13h-0.9a3.8 3.8 0 0 1-3.8-3.8z"
+            fill="currentColor"
+            stroke="currentColor"
+            stroke-width="1.4"
+            stroke-linejoin="round"
+          />
+          <path
+            d="M11 7.2h1.2a1.7 1.7 0 0 1 0 3.4H10.6"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.4"
+            stroke-linecap="round"
+          />
+          <path
+            d="M5 1.8v2M7.6 1.8v2"
+            stroke="currentColor"
+            stroke-width="1.4"
+            stroke-linecap="round"
+          />
+        </svg>
         {t("settings.about.kofi")}
       </button>
     </div>
@@ -91,8 +122,11 @@
     display: flex;
     flex-direction: column;
     align-items: center;
+    justify-content: center;
     gap: 6px;
-    padding-top: 16px;
+    min-height: 100%;
+    padding: 8px 0;
+    box-sizing: border-box;
     text-align: center;
   }
   h3 {
@@ -183,7 +217,14 @@
     background: var(--brand-kofi);
   }
   .heart {
+    width: 18px;
+    height: 18px;
     color: var(--brand-sponsors);
+  }
+  .ico {
+    flex-shrink: 0;
+    width: 18px;
+    height: 18px;
   }
   .credits {
     max-width: 380px;

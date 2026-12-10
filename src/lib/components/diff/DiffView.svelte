@@ -432,8 +432,9 @@
     {/if}
     {#if change}<StatusBadge status={change.status} />{/if}
     <span class="file" title={diff?.path}>
-      {#if diff?.oldPath}<span class="dir">{diff.oldPath} → </span>{/if}
-      <span class="dir">{fileDiffPath.dir}</span><span class="name">{fileDiffPath.name}</span>
+      {#if diff?.oldPath}<span class="dir old">{diff.oldPath} → </span>{/if}
+      <!-- Right-to-left so the directory is cut from the left; the mark keeps the slash last. -->
+      <span class="dir">{fileDiffPath.dir}&lrm;</span><span class="name">{fileDiffPath.name}</span>
     </span>
     {#if lineage}
       <span class="lineage">
@@ -482,8 +483,24 @@
     {/if}
     <span class="spacer"></span>
     {#if working && !staged && change && !embedded}
-      <button class="ws danger" disabled={locked} onclick={discardFile}>
-        {t("staging.discard")}
+      <button
+        class="ws danger"
+        disabled={locked}
+        title={t("staging.discard")}
+        aria-label={t("staging.discard")}
+        onclick={discardFile}
+      >
+        <svg class="ic" viewBox="0 0 16 16" aria-hidden="true">
+          <path
+            d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.5 8.5h6l.5-8.5"
+            stroke="currentColor"
+            stroke-width="1.4"
+            fill="none"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          />
+        </svg>
+        <span class="lbl">{t("staging.discard")}</span>
       </button>
     {/if}
     {#if mode === "file"}
@@ -543,32 +560,79 @@
       class:active={ignoreWs}
       aria-pressed={ignoreWs}
       title={t("diff.ignoreWhitespace.title")}
+      aria-label={t("diff.ignoreWhitespace")}
       onclick={toggleWhitespace}
     >
-      {t("diff.ignoreWhitespace")}
+      <svg class="ic" viewBox="0 0 16 16" aria-hidden="true">
+        <path
+          d="M2.5 9.5v3h11v-3M5 6.5l-2 2 2 2M11 6.5l2 2-2 2M3 8.5h10"
+          stroke="currentColor"
+          stroke-width="1.4"
+          fill="none"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        />
+      </svg>
+      <span class="lbl">{t("diff.ignoreWhitespace")}</span>
     </button>
     <div class="modes" role="group">
       <button
         class:active={mode === "unified"}
         aria-pressed={mode === "unified"}
+        title={t("diff.unified")}
+        aria-label={t("diff.unified")}
         onclick={() => setMode("unified")}
       >
-        {t("diff.unified")}
+        <svg class="ic" viewBox="0 0 16 16" aria-hidden="true">
+          <path
+            d="M2.5 4h11M2.5 8h11M2.5 12h11"
+            stroke="currentColor"
+            stroke-width="1.5"
+            fill="none"
+            stroke-linecap="round"
+          />
+        </svg>
+        <span class="lbl">{t("diff.unified")}</span>
       </button>
       <button
         class:active={mode === "split"}
         aria-pressed={mode === "split"}
+        title={t("diff.split")}
+        aria-label={t("diff.split")}
         onclick={() => setMode("split")}
       >
-        {t("diff.split")}
+        <svg class="ic" viewBox="0 0 16 16" aria-hidden="true">
+          <rect
+            x="2.5"
+            y="3"
+            width="11"
+            height="10"
+            rx="1.5"
+            stroke="currentColor"
+            stroke-width="1.4"
+            fill="none"
+          />
+          <path d="M8 3v10" stroke="currentColor" stroke-width="1.4" />
+        </svg>
+        <span class="lbl">{t("diff.split")}</span>
       </button>
       <button
         class:active={mode === "file"}
         aria-pressed={mode === "file"}
         title={t("diff.file.title")}
+        aria-label={t("diff.file")}
         onclick={() => setMode("file")}
       >
-        {t("diff.file")}
+        <svg class="ic" viewBox="0 0 16 16" aria-hidden="true">
+          <path
+            d="M4 2.5h5l3 3v8H4zM9 2.5v3h3"
+            stroke="currentColor"
+            stroke-width="1.4"
+            fill="none"
+            stroke-linejoin="round"
+          />
+        </svg>
+        <span class="lbl">{t("diff.file")}</span>
       </button>
     </div>
   </header>
@@ -718,6 +782,10 @@
     border-bottom: 1px solid var(--border);
     background: var(--surface-1);
     font-size: calc(13px * var(--ui-scale, 1));
+    container-type: inline-size;
+  }
+  header > :global(*) {
+    flex-shrink: 0;
   }
   .icon {
     display: grid;
@@ -743,16 +811,29 @@
     width: 15px;
     height: 15px;
   }
-  .file {
+  header > .file {
+    flex: 0 1 auto;
     min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    display: flex;
     white-space: nowrap;
   }
   .dir {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
     color: var(--text-faint);
+    /* Cut the directory from the left so the file name stays readable. */
+    direction: rtl;
+    text-align: left;
+  }
+  .dir.old {
+    direction: ltr;
   }
   .name {
+    flex-shrink: 0;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
     font-weight: 600;
   }
   .counts {
@@ -771,6 +852,7 @@
     flex: 1;
   }
   .pos {
+    white-space: nowrap;
     font-size: calc(12px * var(--ui-scale, 1));
     color: var(--text-faint);
   }
@@ -784,6 +866,31 @@
     font-size: calc(12px * var(--ui-scale, 1));
     white-space: nowrap;
     cursor: pointer;
+  }
+  .ws {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .ic {
+    display: none;
+    width: 14px;
+    height: 14px;
+  }
+  /* Narrow header: the text buttons become icon buttons (the label stays as tooltip). */
+  @container (max-width: 880px) {
+    .ic {
+      display: block;
+    }
+    .lbl {
+      display: none;
+    }
+    .ws {
+      padding: 3px 7px;
+    }
+    .modes button {
+      padding: 3px 7px;
+    }
   }
   .ws:hover {
     background: var(--hover);
@@ -824,7 +931,10 @@
     color: var(--text-muted);
     font: inherit;
     font-size: calc(12px * var(--ui-scale, 1));
+    white-space: nowrap;
     cursor: pointer;
+    display: inline-flex;
+    align-items: center;
   }
   .modes button:hover {
     background: var(--hover);
