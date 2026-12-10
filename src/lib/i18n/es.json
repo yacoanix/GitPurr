@@ -912,6 +912,7 @@
   "pr.error.forbidden": "La cuenta no tiene permiso sobre este repositorio, o el token no tiene los permisos necesarios.",
   "pr.error.token": "El proveedor rechazó el token. Vuelve a conectar la cuenta en los ajustes.",
   "pr.error.host": "No se puede conectar con el proveedor.",
+  "pr.error.rateLimited": "Límite de peticiones anónimas alcanzado. Conecta una cuenta para aumentarlo o inténtalo más tarde.",
   "menu.createPullRequest": "Crear {noun}...",
   "menu.openPullRequest": "Abrir {noun} #{number}",
   "shortcut.remoteRepos": "Repositorios remotos",

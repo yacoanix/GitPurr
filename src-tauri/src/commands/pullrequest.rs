@@ -27,21 +27,44 @@ fn hosting_of(path: &str) -> AppResult<Option<HostingInfo>> {
     ))
 }
 
-/// Everything an API call needs: the hosting repository and the account that may use it.
+fn no_hosting() -> AppError {
+    AppError::NotFound("this repository has no remote on GitHub, GitLab or Bitbucket".into())
+}
+
+fn no_account(info: &HostingInfo) -> AppError {
+    AppError::NoAccount(format!("no account is connected for {}", info.host))
+}
+
+/// Everything a write needs: the hosting repository and the account that may use it.
 fn context(path: &str) -> AppResult<(HostingInfo, Account, Secret)> {
-    let info = hosting_of(path)?.ok_or_else(|| {
-        AppError::NotFound("this repository has no remote on GitHub, GitLab or Bitbucket".into())
-    })?;
+    let info = hosting_of(path)?.ok_or_else(no_hosting)?;
     let Some(id) = info.account_id.clone() else {
-        return Err(AppError::NoAccount(format!(
-            "no account is connected for {}",
-            info.host
-        )));
+        return Err(no_account(&info));
     };
     let store = store::global()?;
     let account = store.get(&id)?;
     let secret = store.secret(&id)?;
     Ok((info, account, secret))
+}
+
+/// Everything a read needs. Without an account, public repositories of the cloud hosts are read
+/// anonymously (`None`); self-hosted instances still need an account.
+fn read_context(path: &str) -> AppResult<(HostingInfo, Option<(Account, Secret)>)> {
+    let info = hosting_of(path)?.ok_or_else(no_hosting)?;
+    let Some(id) = info.account_id.clone() else {
+        if hosting::anonymous_read_allowed(&info) {
+            return Ok((info, None));
+        }
+        return Err(no_account(&info));
+    };
+    let store = store::global()?;
+    let account = store.get(&id)?;
+    let secret = store.secret(&id)?;
+    Ok((info, Some((account, secret))))
+}
+
+fn auth_of(creds: &Option<(Account, Secret)>) -> pr::Auth<'_> {
+    creds.as_ref().map(|(a, s)| (a, s))
 }
 
 #[tauri::command]
@@ -55,8 +78,8 @@ pub async fn list_pull_requests(
     state: Option<PrFilter>,
 ) -> AppResult<Vec<PullRequest>> {
     blocking(move || {
-        let (info, account, secret) = context(&repo_path)?;
-        pr::list(&account, &secret, &info, state.unwrap_or_default())
+        let (info, creds) = read_context(&repo_path)?;
+        pr::list(auth_of(&creds), &info, state.unwrap_or_default())
     })
     .await
 }
@@ -88,8 +111,8 @@ pub async fn create_pull_request(
 #[tauri::command]
 pub async fn hosting_default_branch(repo_path: String) -> AppResult<Option<String>> {
     blocking(move || {
-        let (info, account, secret) = context(&repo_path)?;
-        pr::default_branch(&account, &secret, &info)
+        let (info, creds) = read_context(&repo_path)?;
+        pr::default_branch(auth_of(&creds), &info)
     })
     .await
 }
@@ -103,8 +126,8 @@ pub async fn checkout_pull_request(
     number: u64,
 ) -> AppResult<String> {
     blocking(move || {
-        let (info, account, secret) = context(&repo_path)?;
-        let found = pr::detail(&account, &secret, &info, number)?;
+        let (info, creds) = read_context(&repo_path)?;
+        let found = pr::detail(auth_of(&creds), &info, number)?;
         let plan: CheckoutPlan = pr::checkout_plan(&info, &found)?;
         let mut sink = emitter(app, repo_path.clone(), "fetch");
         git_pr::checkout(&repo_path, &plan, &mut sink)

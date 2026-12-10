@@ -52,6 +52,9 @@ pub enum AppError {
     /// No connected account matches the host of the repository: the UI offers to connect one.
     #[error("{0}")]
     NoAccount(String),
+    /// The provider throttled the requests (for anonymous calls: connect an account to raise it).
+    #[error("{0}")]
+    RateLimited(String),
     /// The hosting repository or pull request does not exist (or the account cannot see it).
     #[error("{0}")]
     NotFound(String),
@@ -96,6 +99,7 @@ impl AppError {
             AppError::HostUnreachable(_) => "hostUnreachable",
             AppError::Network(_) => "network",
             AppError::NoAccount(_) => "noAccount",
+            AppError::RateLimited(_) => "rateLimited",
             AppError::NotFound(_) => "notFound",
             AppError::SecretStorage(_) => "secretStorage",
             AppError::OAuthExpired(_) => "oauthExpired",

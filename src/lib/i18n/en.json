@@ -912,6 +912,7 @@
   "pr.error.forbidden": "The account has no permission for this repository, or the token lacks scopes.",
   "pr.error.token": "The provider rejected the token. Reconnect the account in the settings.",
   "pr.error.host": "Cannot reach the provider.",
+  "pr.error.rateLimited": "Rate limit reached for anonymous requests. Connect an account to raise the limit, or try again later.",
   "menu.createPullRequest": "Create {noun}...",
   "menu.openPullRequest": "Open {noun} #{number}",
   "shortcut.remoteRepos": "Remote repositories",

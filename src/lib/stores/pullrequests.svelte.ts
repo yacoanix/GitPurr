@@ -54,12 +54,6 @@ export class RepoPullRequests {
         this.status = "none";
         return;
       }
-      if (!hosting.accountId) {
-        this.prs = [];
-        this.errorKind = "noAccount";
-        this.status = "noAccount";
-        return;
-      }
       const prs = await listPullRequests(this.path, "open");
       if (generation !== this.generation) return;
       this.prs = prs;

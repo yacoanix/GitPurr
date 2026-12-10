@@ -114,6 +114,7 @@ const ERROR_KEYS: Record<string, MessageKey> = {
   insufficientScopes: "pr.error.forbidden",
   invalidToken: "pr.error.token",
   hostUnreachable: "pr.error.host",
+  rateLimited: "pr.error.rateLimited",
 };
 
 /** i18n key for a failed pull request call, `null` when the raw message should be shown. */
