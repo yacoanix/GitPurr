@@ -10,6 +10,7 @@ import { errorMessage } from "$lib/api/repo";
 import { refreshRefs } from "$lib/stores/repos.svelte";
 import { getFilter } from "$lib/stores/graphfilter.svelte";
 import { toBackend } from "$lib/stores/graphfilter";
+import { getOrCreate } from "$lib/stores/registry.svelte";
 
 export const PAGE_SIZE = 200;
 export const MAX_PAGES = 20;
@@ -231,12 +232,7 @@ export class RepoGraph {
 const graphs = new Map<string, RepoGraph>();
 
 export function getGraph(path: string): RepoGraph {
-  let graph = graphs.get(path);
-  if (!graph) {
-    graph = new RepoGraph(path);
-    graphs.set(path, graph);
-  }
-  return graph;
+  return getOrCreate(graphs, path, () => new RepoGraph(path));
 }
 
 /** Loads the graph the first time a tab is shown. */

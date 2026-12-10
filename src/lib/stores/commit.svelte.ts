@@ -8,6 +8,7 @@ import {
 import { canCommit, composeMessage } from "$lib/components/staging/commit";
 import { getGraph, loadGraphFor } from "$lib/stores/graph.svelte";
 import { getRepoStatus } from "$lib/stores/status.svelte";
+import { getOrCreate } from "$lib/stores/registry.svelte";
 
 const DRAFT_PREFIX = "gitpurr.draft.";
 
@@ -166,12 +167,7 @@ export class RepoCommit {
 const commits = new Map<string, RepoCommit>();
 
 export function getRepoCommit(path: string): RepoCommit {
-  let c = commits.get(path);
-  if (!c) {
-    c = new RepoCommit(path);
-    commits.set(path, c);
-  }
-  return c;
+  return getOrCreate(commits, path, () => new RepoCommit(path));
 }
 
 /** Drops state of repositories that are no longer open (drafts stay in storage). */

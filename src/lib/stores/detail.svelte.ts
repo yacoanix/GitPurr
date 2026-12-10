@@ -12,6 +12,7 @@ import { getTagDetails, type TagDetails } from "$lib/api/ops";
 import { errorMessage } from "$lib/api/repo";
 import { getStashUntracked, getStashUntrackedDiff } from "$lib/api/stash";
 import { diffContextArgs, prefs } from "$lib/stores/prefs.svelte";
+import { getOrCreate } from "$lib/stores/registry.svelte";
 
 export const DEBOUNCE_MS = 80;
 export const DETAIL_CACHE_SIZE = 50;
@@ -302,12 +303,7 @@ export class RepoDetail {
 const details = new Map<string, RepoDetail>();
 
 export function getDetail(path: string): RepoDetail {
-  let detail = details.get(path);
-  if (!detail) {
-    detail = new RepoDetail(path);
-    details.set(path, detail);
-  }
-  return detail;
+  return getOrCreate(details, path, () => new RepoDetail(path));
 }
 
 /** Drops state of repositories that are no longer open. */
