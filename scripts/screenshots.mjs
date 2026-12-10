@@ -103,7 +103,7 @@ const aiPrefs = ({ provider = null, ollamaModel = "", confirmed = false }) => ({
   enabled: true,
   provider,
   ollamaModel,
-  repos: { [REPO]: { enabled: true, provider: null, confirmed: confirmed ? [provider] : [] } },
+  repos: { [REPO]: { disabled: false, provider: null, confirmed: confirmed ? [provider] : [] } },
 });
 const settle = async (page, ms = 250) => {
   await page.evaluate(
@@ -197,6 +197,15 @@ const scenes = [
     name: "graph-selected",
     en: true,
     tabs: [REPO],
+    run: async (page) => {
+      await waitGraph(page);
+      await selectRow(page, 4);
+    },
+  },
+  {
+    name: "tabs-multiple",
+    en: true,
+    tabs: ["/mock/solo", "/mock/blog", "/mock/dotfiles", REPO],
     run: async (page) => {
       await waitGraph(page);
       await selectRow(page, 4);
@@ -445,6 +454,16 @@ const scenes = [
         .click();
       await page.locator('[role="alertdialog"]').waitFor();
       await settle(page);
+    },
+  },
+  {
+    name: "remotes-browser",
+    tabs: [REPO],
+    run: async (page, { lang }) => {
+      await waitGraph(page);
+      await page.locator(`button[aria-label="${tr(lang, "toolbar.remote")}"]`).click();
+      await page.locator("nav.side .entry").first().waitFor();
+      await settle(page, 400);
     },
   },
   {
@@ -729,7 +748,12 @@ async function runScene(scene, theme, lang) {
         );
       localStorage.setItem("gitpurr.identitySkipped", "1");
     },
-    { theme, lang, tabs: scene.tabs ?? [], extra: scene.prefs ?? {} },
+    {
+      theme,
+      lang,
+      tabs: scene.tabs ?? [],
+      extra: { ...(args.density ? { density: args.density } : {}), ...(scene.prefs ?? {}) },
+    },
   );
   try {
     await page.goto(`${base}/?mock=${scene.name}${scene.query ?? ""}`, { waitUntil: "load" });

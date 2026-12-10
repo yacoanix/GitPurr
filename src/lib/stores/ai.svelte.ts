@@ -33,6 +33,8 @@ export function setAiEnabled(value: boolean): void {
 
 export function setAiProvider(id: AiProviderId | null): void {
   prefs.ai.provider = id;
+  // Picking a tool means the user wants to use it: turn the feature on.
+  if (id) prefs.ai.enabled = true;
   savePrefs();
 }
 

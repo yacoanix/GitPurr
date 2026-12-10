@@ -75,7 +75,7 @@
         <AccountAvatar {account} />
         <div class="who">
           <span class="name">
-            {account.displayName}
+            <span class="label">{account.displayName}</span>
             {#if account.isDefault && sameHost}
               <span class="badge">{t("integrations.default")}</span>
             {/if}
@@ -202,10 +202,16 @@
     flex-direction: column;
   }
   .name {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    font-weight: 600;
+  }
+  .name .label {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    font-weight: 600;
   }
   .meta {
     overflow: hidden;
@@ -215,8 +221,9 @@
     color: var(--text-muted);
   }
   .badge {
-    margin-left: 6px;
+    flex-shrink: 0;
     padding: 1px 6px;
+    line-height: 1.4;
     border: 1px solid var(--accent);
     border-radius: 8px;
     color: var(--accent);

@@ -95,6 +95,7 @@ describe("prefs", () => {
       theme: "dark",
       customTheme: defaultCustom("dark"),
       uiFontSize: 14,
+      density: "comfortable",
       rowHeight: 28,
       dateFormat: "relative",
       showAvatars: true,
@@ -129,10 +130,12 @@ describe("prefs", () => {
 
   it("validates the appearance settings", () => {
     const p = parsePrefs(
-      '{"uiFontSize":40,"rowHeight":31,"dateFormat":"x","diffFont":"nope","sidebarWidth":9999,"customTheme":{"base":"light","accent":"bad"}}',
+      '{"uiFontSize":40,"density":"tiny","rowHeight":31,"dateFormat":"x","diffFont":"nope","sidebarWidth":9999,"customTheme":{"base":"light","accent":"bad"}}',
     );
     expect(p.uiFontSize).toBe(16);
     expect(p.rowHeight).toBe(28);
+    expect(p.density).toBe("comfortable");
+    expect(parsePrefs('{"density":"compact"}').density).toBe("compact");
     expect(p.dateFormat).toBe("relative");
     expect(p.diffFont).toBe("default");
     expect(p.sidebarWidth).toBe(420);

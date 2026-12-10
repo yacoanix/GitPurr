@@ -128,9 +128,9 @@
 <section class="history" aria-label={t("history.title")}>
   <header>
     <button
-      class="icon"
+      class="change back"
       title={t("history.close")}
-      aria-label={t("history.close")}
+      data-testid="history-back"
       onclick={() => history.close()}
     >
       <svg viewBox="0 0 16 16" aria-hidden="true">
@@ -143,6 +143,8 @@
           stroke-linejoin="round"
         />
       </svg>
+      {t("history.back")}
+      <kbd>Esc</kbd>
     </button>
     <span class="title" title={history.filePath}>
       {t("history.heading", { path: history.filePath })}
@@ -304,26 +306,6 @@
     background: var(--surface-1);
     font-size: calc(13px * var(--ui-scale, 1));
   }
-  .icon {
-    display: grid;
-    place-items: center;
-    width: 26px;
-    height: 26px;
-    padding: 0;
-    border: none;
-    border-radius: 6px;
-    background: transparent;
-    color: var(--text-muted);
-    cursor: pointer;
-  }
-  .icon:hover {
-    background: var(--hover);
-    color: var(--accent);
-  }
-  .icon svg {
-    width: 15px;
-    height: 15px;
-  }
   .title {
     min-width: 0;
     overflow: hidden;
@@ -354,6 +336,14 @@
   .change svg {
     width: 13px;
     height: 13px;
+  }
+  .back kbd {
+    padding: 0 4px;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    color: var(--text-muted);
+    font: inherit;
+    font-size: calc(10px * var(--ui-scale, 1));
   }
   .counts {
     margin-left: 6px;

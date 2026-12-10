@@ -351,8 +351,8 @@
     flex-shrink: 0;
     display: flex;
     overflow: hidden;
-    background: var(--surface-1);
-    border-left: 1px solid var(--border);
+    background: var(--pane-side, var(--surface-1));
+    border-left: 1px solid var(--border-strong);
     transition:
       width 0.16s ease,
       border-color 0.16s ease;
@@ -404,7 +404,7 @@
     top: 0;
     bottom: 0;
     left: 0;
-    width: 6px;
+    width: 8px;
     z-index: 3;
     cursor: col-resize;
     touch-action: none;
@@ -413,7 +413,7 @@
   .grip:hover,
   .grip:focus-visible {
     background: var(--accent);
-    opacity: 0.5;
+    opacity: 0.7;
   }
   h2 {
     margin: 0 0 10px;

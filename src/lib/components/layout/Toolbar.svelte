@@ -409,10 +409,10 @@
     display: flex;
     align-items: center;
     gap: 8px;
-    height: 48px;
+    height: var(--toolbar-h, 48px);
     padding: 0 12px;
-    background: var(--surface-1);
-    border-bottom: 1px solid var(--border);
+    background: var(--bar-toolbar, var(--surface-1));
+    border-bottom: 1px solid var(--border-strong);
   }
   .brand {
     display: flex;
@@ -434,8 +434,8 @@
   .icon {
     display: grid;
     place-items: center;
-    width: 30px;
-    height: 30px;
+    width: var(--ctl-h, 30px);
+    height: var(--ctl-h, 30px);
     padding: 0;
     border: none;
     border-radius: 6px;
@@ -444,8 +444,8 @@
     cursor: pointer;
   }
   .icon svg {
-    width: 17px;
-    height: 17px;
+    width: calc(var(--ctl-h, 30px) * 0.57);
+    height: calc(var(--ctl-h, 30px) * 0.57);
   }
   .icon:hover {
     background: var(--hover);

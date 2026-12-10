@@ -47,12 +47,15 @@ describe("ai preferences", () => {
       enabled: "yes",
       provider: "gpt",
       language: "fr",
-      repos: { "/r": { enabled: true, provider: "ollama", confirmed: ["claude", "x"] }, "/bad": 3 },
+      repos: {
+        "/r": { disabled: false, provider: "ollama", confirmed: ["claude", "x"] },
+        "/bad": 3,
+      },
     });
     expect(p.enabled).toBe(false);
     expect(p.provider).toBeNull();
     expect(p.language).toBe("auto");
-    expect(p.repos["/r"]).toEqual({ enabled: true, provider: "ollama", confirmed: ["claude"] });
+    expect(p.repos["/r"]).toEqual({ disabled: false, provider: "ollama", confirmed: ["claude"] });
     expect(p.repos["/bad"]).toBeUndefined();
     expect(parseAiPrefs(null)).toEqual(defaultAiPrefs());
   });
@@ -69,11 +72,20 @@ describe("ai preferences", () => {
     expect(isLoopbackUrl("nonsense")).toBe(false);
   });
 
+  it("ignores the old opt-in repository switch so stored repos are not blocked", () => {
+    const p = parseAiPrefs({
+      enabled: true,
+      provider: "ollama",
+      repos: { [PATH]: { enabled: false, provider: null, confirmed: [] } },
+    });
+    expect(generateBlock(p, PATH, 1, false)).toBeNull();
+  });
+
   it("uses the repository provider before the global one", () => {
     const p = defaultAiPrefs();
     p.provider = "claude";
     expect(effectiveProvider(p, PATH)).toBe("claude");
-    p.repos[PATH] = { enabled: true, provider: "ollama", confirmed: [] };
+    p.repos[PATH] = { disabled: false, provider: "ollama", confirmed: [] };
     expect(effectiveProvider(p, PATH)).toBe("ollama");
   });
 
@@ -81,8 +93,11 @@ describe("ai preferences", () => {
     const p = defaultAiPrefs();
     expect(generateBlock(p, PATH, 1, false)).toBe("off");
     p.enabled = true;
+    // A repository with no stored settings works as soon as the master switch is on.
+    expect(generateBlock(p, PATH, 1, false)).toBe("noProvider");
+    p.repos[PATH] = { disabled: true, provider: null, confirmed: [] };
     expect(generateBlock(p, PATH, 1, false)).toBe("off");
-    p.repos[PATH] = { enabled: true, provider: null, confirmed: [] };
+    p.repos[PATH] = { disabled: false, provider: null, confirmed: [] };
     expect(generateBlock(p, PATH, 1, false)).toBe("noProvider");
     p.provider = "ollama";
     expect(generateBlock(p, PATH, 0, false)).toBe("nothingStaged");
@@ -94,7 +109,7 @@ describe("ai preferences", () => {
     const p = defaultAiPrefs();
     expect(needsCloudConfirmation(p, PATH, "claude")).toBe(true);
     expect(needsCloudConfirmation(p, PATH, "ollama")).toBe(false);
-    p.repos[PATH] = { enabled: true, provider: null, confirmed: ["claude"] };
+    p.repos[PATH] = { disabled: false, provider: null, confirmed: ["claude"] };
     expect(needsCloudConfirmation(p, PATH, "claude")).toBe(false);
     expect(needsCloudConfirmation(p, PATH, "codex")).toBe(true);
     expect(needsCloudConfirmation(p, "/other", "claude")).toBe(true);
@@ -148,7 +163,14 @@ describe("RepoAi", () => {
       .mockReset()
       .mockResolvedValue({ summary: "feat: x", body: "why", summarized: true });
     setAiEnabled(true);
-    updateRepoAi(PATH, { enabled: true });
+    updateRepoAi(PATH, { disabled: false });
+  });
+
+  it("turns the feature on when a tool is chosen", () => {
+    setAiEnabled(false);
+    setAiProvider("ollama");
+    expect(prefs.ai.enabled).toBe(true);
+    expect(getRepoAi(PATH).block()).toBeNull();
   });
 
   it("does nothing until a provider is chosen", async () => {

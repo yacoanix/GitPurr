@@ -45,3 +45,22 @@ export function isDiffFont(id: unknown): id is DiffFontId {
 export function diffFontStack(id: string): string {
   return (DIFF_FONTS.find((f) => f.id === id) ?? DIFF_FONTS[0]).stack;
 }
+
+/** Interface density: roomier by default, `compact` keeps the dense layout. */
+export type Density = "comfortable" | "compact";
+export const DENSITIES: readonly Density[] = ["comfortable", "compact"];
+export const DENSITY_DEFAULT: Density = "comfortable";
+
+export function isDensity(value: unknown): value is Density {
+  return DENSITIES.includes(value as Density);
+}
+
+/** Extra px added to the UI font size by a density. */
+export function densityFontBump(density: Density): number {
+  return density === "comfortable" ? 1 : 0;
+}
+
+/** Extra px added to the graph row height by a density. */
+export function densityRowExtra(density: Density): number {
+  return density === "comfortable" ? 4 : 0;
+}

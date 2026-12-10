@@ -7,6 +7,12 @@
   --surface-3: #e3e0f2;
   --border: #d9d5ec;
   --border-strong: #b8b3d6;
+  /* Regions of the window: toolbar, tab strip, tabs, side panels. */
+  --bar-toolbar: var(--surface-1);
+  --bar-tabs: color-mix(in srgb, var(--bg) 82%, var(--text));
+  --tab-idle: color-mix(in srgb, var(--bg) 90%, var(--text));
+  --tab-idle-hover: color-mix(in srgb, var(--bg) 96%, var(--text));
+  --pane-side: var(--surface-1);
   --text: #121024;
   --text-muted: #5c5a72;
   --text-faint: #6d6a88;

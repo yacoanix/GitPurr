@@ -1,5 +1,5 @@
 import { setLocale, type Locale } from "$lib/i18n";
-import { setRowHeight } from "$lib/components/graph/rowheight.svelte";
+import { applyDensityToRows, setRowHeight } from "$lib/components/graph/rowheight.svelte";
 import {
   prefs,
   savePrefs,
@@ -10,7 +10,7 @@ import {
   type PullPref,
   type ThemeChoice,
 } from "$lib/stores/prefs.svelte";
-import { clampUiFontSize, isDiffFont } from "$lib/themes/appearance";
+import { clampUiFontSize, isDensity, isDiffFont, type Density } from "$lib/themes/appearance";
 import { applyAppearance, setTheme } from "$lib/themes/theme.svelte";
 
 export type SettingsSection =
@@ -102,6 +102,14 @@ export function setConfirmDestructive(value: boolean): void {
 export function setUiFontSize(size: number): void {
   prefs.uiFontSize = clampUiFontSize(size);
   savePrefs();
+  applyAppearance();
+}
+
+export function setDensity(density: Density): void {
+  if (!isDensity(density)) return;
+  prefs.density = density;
+  savePrefs();
+  applyDensityToRows();
   applyAppearance();
 }
 
