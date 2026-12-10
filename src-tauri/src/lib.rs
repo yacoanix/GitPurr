@@ -69,6 +69,7 @@ pub fn run() {
             commands::repo::remove_recent_repo,
             commands::repo::list_refs,
             commands::graph::load_graph,
+            commands::graph::load_graph_preview,
             commands::graph::get_graph_rows,
             commands::graph::find_commit_row,
             commands::graph::unload_graph,

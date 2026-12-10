@@ -70,6 +70,25 @@ export function loadGraph(path: string, filter?: GraphFilter): Promise<GraphMeta
   return invoke<GraphMeta>("load_graph", { path, filter: filter ?? null });
 }
 
+/** The first rows of the graph, available before the full history is walked. */
+export interface GraphPreview {
+  rows: CommitRow[];
+  maxColumns: number;
+  headSha: string | null;
+}
+
+/**
+ * The first `limit` rows without walking the whole history (needs a commit-graph file and no
+ * author/path filter). `null` when unavailable.
+ */
+export function loadGraphPreview(
+  path: string,
+  limit: number,
+  filter?: GraphFilter,
+): Promise<GraphPreview | null> {
+  return invoke<GraphPreview | null>("load_graph_preview", { path, filter: filter ?? null, limit });
+}
+
 /** Full sha of the commit a sha prefix, branch or tag name points to, or `null`. */
 export function resolveCommit(path: string, query: string): Promise<string | null> {
   return invoke<string | null>("resolve_commit", { path, query });

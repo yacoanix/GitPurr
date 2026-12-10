@@ -6,7 +6,7 @@ use tauri::State;
 
 use super::blocking;
 use crate::error::{AppError, AppResult};
-use crate::git::graph::{self, CommitRow, GraphCache, GraphFilter, GraphMeta};
+use crate::git::graph::{self, CommitRow, GraphCache, GraphFilter, GraphMeta, GraphPreview};
 
 fn join_error(e: tauri::Error) -> AppError {
     AppError::Other(e.to_string())
@@ -31,6 +31,8 @@ pub async fn load_graph(
             return Ok::<_, AppError>((path, graph));
         }
         let graph = Arc::new(graph::build_graph_filtered(&path, &filter)?);
+        // Big repository without a commit-graph: write one so the next load is much faster.
+        graph::ensure_commit_graph(&path, graph.ids().len());
         Ok((path, graph))
     })
     .await
@@ -38,6 +40,22 @@ pub async fn load_graph(
     let meta = graph.meta();
     cache.insert(&key, graph);
     Ok(meta)
+}
+
+/// The first `limit` rows of the graph, computed without walking the whole history (needs a
+/// commit-graph). `None` when unavailable; the frontend then waits for [`load_graph`].
+#[tauri::command]
+pub async fn load_graph_preview(
+    path: String,
+    filter: Option<GraphFilter>,
+    limit: u32,
+) -> AppResult<Option<GraphPreview>> {
+    let filter = filter.unwrap_or_default();
+    tauri::async_runtime::spawn_blocking(move || {
+        graph::build_graph_preview(&path, &filter, limit as usize)
+    })
+    .await
+    .map_err(join_error)?
 }
 
 /// Returns rows `offset..offset + limit` (clamped) of the cached graph.

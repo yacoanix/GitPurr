@@ -28,6 +28,7 @@ use git2::{Oid, Repository, Sort};
 use serde::{Deserialize, Serialize};
 
 use crate::error::{AppError, AppResult};
+use crate::git::cli;
 
 /// Number of lane colors; the frontend maps them to `--lane-0..7`.
 pub const LANE_COLORS: u8 = 8;
@@ -656,8 +657,20 @@ pub fn build_graph(path: &str) -> AppResult<Graph> {
     build_graph_filtered(path, &GraphFilter::default())
 }
 
-/// Builds the graph for the repository at `path`, showing only what `filter` allows.
-pub fn build_graph_filtered(path: &str, filter: &GraphFilter) -> AppResult<Graph> {
+/// Everything the walk needs, gathered from the refs before any history is read.
+struct Plan {
+    repo: Repository,
+    fingerprint: u64,
+    /// Walk roots: visible tips, then the bases of the stashes shown.
+    roots: Vec<Oid>,
+    labels: HashMap<Oid, Vec<RefLabel>>,
+    /// Stash commit -> the commit it was made on.
+    stash_base: HashMap<Oid, Oid>,
+    /// `(stash commit, base)` in stash order.
+    stash_entries: Vec<(Oid, Oid)>,
+}
+
+fn plan(path: &str, filter: &GraphFilter) -> AppResult<Plan> {
     // Taken before reading anything else: a ref moving during the build then makes the
     // next reload see a different fingerprint and rebuild.
     let fingerprint = fingerprint(path, filter)?;
@@ -689,13 +702,8 @@ pub fn build_graph_filtered(path: &str, filter: &GraphFilter) -> AppResult<Graph
         });
     }
 
-    // Walk everything except stashes; the walk includes each stash's base commit unless
-    // branches are hidden, in which case only stashes sitting on visible commits remain.
-    let mut walk = repo.revwalk()?;
-    walk.set_sorting(Sort::TOPOLOGICAL | Sort::TIME)?;
-    for tip in &tips {
-        walk.push(*tip)?;
-    }
+    // The walk includes each stash's base commit unless branches are hidden, in which case
+    // only stashes sitting on visible commits remain.
     if restricted {
         let mut probe = repo.revwalk()?;
         for tip in &tips {
@@ -711,26 +719,126 @@ pub fn build_graph_filtered(path: &str, filter: &GraphFilter) -> AppResult<Graph
             keep
         });
     }
-    for (_, base) in &stash_entries {
-        walk.push(*base)?;
-    }
-    let mut order: Vec<Oid> = walk.collect::<Result<_, _>>()?;
+    let mut roots = tips;
+    roots.extend(stash_entries.iter().map(|(_, base)| *base));
+    Ok(Plan {
+        repo,
+        fingerprint,
+        roots,
+        labels,
+        stash_base,
+        stash_entries,
+    })
+}
 
-    // Place each stash node above its base commit, by time where possible.
-    for (stash, base) in &stash_entries {
-        let Some(base_pos) = order.iter().position(|o| o == base) else {
-            continue;
+/// True when the repository has a commit-graph file git can use.
+fn has_commit_graph(repo: &Repository) -> bool {
+    let info = repo.commondir().join("objects").join("info");
+    info.join("commit-graph").is_file()
+        || info
+            .join("commit-graphs")
+            .join("commit-graph-chain")
+            .is_file()
+}
+
+/// Commit ids with their parents, in display order.
+type Walked = Vec<(Oid, Vec<Oid>)>;
+
+/// Display order from `git rev-list --date-order` (children first, ties by time). With a
+/// commit-graph this is several times faster than the libgit2 walk and yields its first lines
+/// quickly; `limit` keeps only the first commits.
+fn walk_cli(path: &str, roots: &[Oid], limit: Option<usize>) -> AppResult<Walked> {
+    if roots.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut input = String::with_capacity(roots.len() * 41);
+    for root in roots {
+        input.push_str(&root.to_string());
+        input.push('\n');
+    }
+    let max = limit.map(|n| format!("--max-count={n}"));
+    let mut args = vec!["rev-list", "--parents", "--date-order", "--stdin"];
+    if let Some(max) = &max {
+        args.push(max);
+    }
+    let out = cli::run_git(path, &args, Some(input.as_bytes()))?;
+    let mut walked = Vec::with_capacity(limit.unwrap_or(out.len() / 82));
+    for line in out.lines() {
+        let mut ids = line.split_ascii_whitespace().map(Oid::from_str);
+        let Some(Ok(id)) = ids.next() else { continue };
+        walked.push((id, ids.filter_map(Result::ok).collect()));
+    }
+    Ok(walked)
+}
+
+/// Places each stash node above its base commit, by time where possible. With `partial`,
+/// `order` is only a prefix of the full order: a base beyond it counts as sitting right after
+/// the prefix, so the prefix stays exact.
+fn insert_stashes(
+    repo: &Repository,
+    order: &mut Vec<Oid>,
+    stash_entries: &[(Oid, Oid)],
+    partial: bool,
+) -> AppResult<()> {
+    for (stash, base) in stash_entries {
+        let base_pos = match order.iter().position(|o| o == base) {
+            Some(pos) => pos,
+            None if partial => order.len(),
+            None => continue,
         };
         let stash_time = repo.find_commit(*stash)?.time().seconds();
-        let mut at = base_pos;
+        let mut earlier = None;
         for (k, oid) in order.iter().enumerate().take(base_pos) {
             if repo.find_commit(*oid)?.time().seconds() <= stash_time {
-                at = k;
+                earlier = Some(k);
                 break;
             }
         }
-        order.insert(at, *stash);
+        match earlier {
+            Some(k) => order.insert(k, *stash),
+            None if base_pos < order.len() || !partial => order.insert(base_pos, *stash),
+            // Beyond the prefix: no effect on it.
+            None => {}
+        }
     }
+    Ok(())
+}
+
+/// Builds the graph for the repository at `path`, showing only what `filter` allows.
+pub fn build_graph_filtered(path: &str, filter: &GraphFilter) -> AppResult<Graph> {
+    let Plan {
+        repo,
+        fingerprint,
+        roots,
+        mut labels,
+        stash_base,
+        stash_entries,
+    } = plan(path, filter)?;
+    let commit_filter = filter.filters_commits();
+
+    let cli_order = if has_commit_graph(&repo) {
+        walk_cli(path, &roots, None).ok()
+    } else {
+        None
+    };
+    // Parents read by the CLI walk, so no commit object has to be loaded for the layout.
+    let mut cli_parents: Option<HashMap<Oid, Vec<Oid>>> = None;
+    let mut order: Vec<Oid> = match cli_order {
+        Some(walked) => {
+            let order = walked.iter().map(|(id, _)| *id).collect();
+            cli_parents = Some(walked.into_iter().collect());
+            order
+        }
+        None => {
+            let mut walk = repo.revwalk()?;
+            walk.set_sorting(Sort::TOPOLOGICAL | Sort::TIME)?;
+            for root in &roots {
+                walk.push(*root)?;
+            }
+            walk.collect::<Result<_, _>>()?
+        }
+    };
+    insert_stashes(&repo, &mut order, &stash_entries, false)?;
 
     let mut simplified: Option<HashMap<Oid, Vec<Oid>>> = None;
     if commit_filter {
@@ -748,6 +856,13 @@ pub fn build_graph_filtered(path: &str, filter: &GraphFilter) -> AppResult<Graph
             parent_buf.push(*base);
         } else if let Some(map) = &simplified {
             parent_buf.extend(map.get(oid).into_iter().flatten().copied());
+        } else if let Some(map) = &cli_parents {
+            parent_buf.extend(
+                map.get(oid)
+                    .into_iter()
+                    .flatten()
+                    .filter(|p| present.contains(p)),
+            );
         } else {
             let commit = repo.find_commit(*oid)?;
             parent_buf.extend(commit.parent_ids().filter(|p| present.contains(p)));
@@ -773,6 +888,116 @@ pub fn build_graph_filtered(path: &str, filter: &GraphFilter) -> AppResult<Graph
         fingerprint,
         search_ticket: AtomicU64::new(0),
     })
+}
+
+/// The first rows of the graph, computed without walking the whole history.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct GraphPreview {
+    pub rows: Vec<CommitRow>,
+    pub max_columns: u16,
+    pub head_sha: Option<String>,
+}
+
+/// Rows `0..limit` of the graph [`build_graph_filtered`] would build, identical to its first
+/// rows, read from the commit-graph without walking everything. `None` when that is not
+/// possible (no commit-graph, or a filter that needs the whole history); callers then use the
+/// full build.
+pub fn build_graph_preview(
+    path: &str,
+    filter: &GraphFilter,
+    limit: usize,
+) -> AppResult<Option<GraphPreview>> {
+    if filter.filters_commits() || filter.restricts_refs() || limit == 0 {
+        return Ok(None);
+    }
+    let repo = Repository::open(path)?;
+    if !has_commit_graph(&repo) {
+        return Ok(None);
+    }
+    drop(repo);
+    let Plan {
+        repo,
+        roots,
+        labels,
+        stash_base,
+        stash_entries,
+        ..
+    } = plan(path, filter)?;
+    // One extra commit closes the band of the last row.
+    let Ok(walked) = walk_cli(path, &roots, Some(limit + 1)) else {
+        return Ok(None);
+    };
+    let parents_of: HashMap<Oid, Vec<Oid>> = walked.iter().cloned().collect();
+    let mut order: Vec<Oid> = walked.into_iter().map(|(id, _)| id).collect();
+    insert_stashes(&repo, &mut order, &stash_entries, true)?;
+    order.truncate(limit + 1);
+
+    let mut input = LayoutInput::with_capacity(order.len());
+    for oid in &order {
+        match (stash_base.get(oid), parents_of.get(oid)) {
+            (Some(base), _) => input.push(*oid, &[*base]),
+            (None, Some(parents)) => input.push(*oid, parents),
+            (None, None) => {
+                let parents: Vec<Oid> = repo.find_commit(*oid)?.parent_ids().collect();
+                input.push(*oid, &parents);
+            }
+        }
+    }
+    let layout = compute_layout(&input);
+    let max_columns = layout.max_columns;
+    let stashes: HashSet<Oid> = stash_base.keys().copied().collect();
+    let head_sha = repo
+        .head()
+        .ok()
+        .and_then(|h| h.target())
+        .map(|o| o.to_string());
+    let graph = Graph {
+        ids: input.ids,
+        layout,
+        refs: labels,
+        stashes,
+        head_sha: head_sha.clone(),
+        fingerprint: 0,
+        search_ticket: AtomicU64::new(0),
+    };
+    let rows = graph.rows(path, 0, limit)?;
+    Ok(Some(GraphPreview {
+        rows,
+        max_columns,
+        head_sha,
+    }))
+}
+
+/// Writes a commit-graph in the background when the repository has none and is big enough
+/// for it to matter, so the next load can use it. `git commit-graph write` only adds files
+/// under `objects/info`; failures are ignored.
+pub fn ensure_commit_graph(path: &str, commits: usize) {
+    const MIN_COMMITS: usize = 20_000;
+    static RUNNING: Mutex<Vec<String>> = Mutex::new(Vec::new());
+    if commits < MIN_COMMITS {
+        return;
+    }
+    match Repository::open(path) {
+        Ok(repo) if !has_commit_graph(&repo) => {}
+        _ => return,
+    }
+    {
+        let Ok(mut running) = RUNNING.lock() else {
+            return;
+        };
+        if running.iter().any(|p| p == path) {
+            return;
+        }
+        running.push(path.to_string());
+    }
+    let path = path.to_string();
+    std::thread::spawn(move || {
+        let _ = cli::run_git(&path, &["commit-graph", "write", "--reachable"], None);
+        if let Ok(mut running) = RUNNING.lock() {
+            running.retain(|p| p != &path);
+        }
+    });
 }
 
 /// Resolves a sha prefix, branch, tag or any revision expression to a commit id.
@@ -1653,5 +1878,157 @@ mod tests {
         assert_eq!(resolve_commit(p, "nope").unwrap(), None);
         assert_eq!(resolve_commit(p, "").unwrap(), None);
         assert_eq!(resolve_commit(p, "zzzzzzz").unwrap(), None);
+    }
+
+    // ------------------------------------------------------------ preview / chunks
+
+    /// Random DAG in display order: every commit has its first parent right below it or a
+    /// little further, plus occasional merge parents.
+    fn synthetic(n: u32, seed: u64) -> LayoutInput<u32> {
+        let mut seed = seed;
+        let mut rnd = move || {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1);
+            (seed >> 33) as u32
+        };
+        let mut inp = LayoutInput::with_capacity(n as usize);
+        for i in 0..n {
+            let mut parents = Vec::new();
+            if i + 1 < n {
+                parents.push(i + 1 + rnd() % 3.min(n - i - 1));
+                if rnd() % 100 < 20 {
+                    let j = i + 1 + rnd() % 40;
+                    if j < n && !parents.contains(&j) {
+                        parents.push(j);
+                    }
+                }
+                if rnd() % 100 < 3 {
+                    let j = i + 1 + rnd() % 60;
+                    if j < n && !parents.contains(&j) {
+                        parents.push(j);
+                    }
+                }
+            }
+            inp.push(i, &parents);
+        }
+        inp
+    }
+
+    fn prefix(input: &LayoutInput<u32>, len: usize) -> LayoutInput<u32> {
+        let mut out = LayoutInput::with_capacity(len);
+        for i in 0..len {
+            out.push(input.ids[i], input.parents_of(i));
+        }
+        out
+    }
+
+    #[test]
+    fn layout_of_a_prefix_equals_the_prefix_of_the_layout() {
+        for seed in 1..6 {
+            let full_input = synthetic(600, seed);
+            let full = compute_layout(&full_input);
+            check_invariants(&full);
+            // Chunks of any size (one extra row closes the last band) match the full layout.
+            for chunk in [1usize, 7, 50, 199, 200, 599] {
+                let part = compute_layout(&prefix(&full_input, chunk + 1));
+                for i in 0..chunk {
+                    assert_eq!(
+                        part.graph_row(i),
+                        full.graph_row(i),
+                        "seed {seed} chunk {chunk} row {i}"
+                    );
+                }
+            }
+        }
+    }
+
+    /// Writes a commit with explicit parents and time (no ref is moved).
+    fn make_commit(fx: &Fixture, parents: &[Oid], time: i64, msg: &str) -> Oid {
+        let tree = fx
+            .repo
+            .find_tree(fx.repo.treebuilder(None).unwrap().write().unwrap())
+            .unwrap();
+        let sig =
+            Signature::new("Tester", "tester@example.com", &git2::Time::new(time, 0)).unwrap();
+        let parents: Vec<git2::Commit> = parents
+            .iter()
+            .map(|p| fx.repo.find_commit(*p).unwrap())
+            .collect();
+        let refs: Vec<&git2::Commit> = parents.iter().collect();
+        fx.repo.commit(None, &sig, &sig, msg, &tree, &refs).unwrap()
+    }
+
+    #[test]
+    fn preview_matches_the_first_rows_of_the_full_graph() {
+        let mut fx = Fixture::new();
+        // Many interleaved branches and merges.
+        let base = fx.commit("a.txt", "1", "base");
+        let mut time = 1_700_000_000;
+        let mut main = base;
+        let mut side = base;
+        for i in 0..60 {
+            time += 10;
+            main = make_commit(&fx, &[main], time, &format!("main {i}"));
+            time += 10;
+            side = make_commit(&fx, &[side], time, &format!("side {i}"));
+            if i % 7 == 6 {
+                time += 10;
+                main = make_commit(&fx, &[main, side], time, &format!("merge {i}"));
+            }
+        }
+        fx.repo
+            .reference("refs/heads/main", main, true, "test")
+            .unwrap();
+        fx.branch("side", side);
+        fx.stash("a.txt", "wip");
+        cli::run_git(
+            fx.path_str(),
+            &["commit-graph", "write", "--reachable"],
+            None,
+        )
+        .unwrap();
+        assert!(has_commit_graph(&fx.repo));
+
+        let filter = GraphFilter::default();
+        let full = build_graph_filtered(fx.path_str(), &filter).unwrap();
+        let all = full.rows(fx.path_str(), 0, usize::MAX).unwrap();
+        for limit in [1usize, 5, 50, 100] {
+            let preview = build_graph_preview(fx.path_str(), &filter, limit)
+                .unwrap()
+                .expect("preview available");
+            assert_eq!(preview.rows, all[..limit], "limit {limit}");
+            assert_eq!(preview.head_sha, full.meta().head_sha);
+        }
+    }
+
+    #[test]
+    fn preview_needs_a_commit_graph_and_no_commit_filter() {
+        let fx = Fixture::new();
+        fx.commit("a.txt", "1", "one");
+        let filter = GraphFilter::default();
+        assert!(
+            build_graph_preview(fx.path_str(), &filter, 10)
+                .unwrap()
+                .is_none()
+        );
+        cli::run_git(
+            fx.path_str(),
+            &["commit-graph", "write", "--reachable"],
+            None,
+        )
+        .unwrap();
+        assert!(
+            build_graph_preview(fx.path_str(), &filter, 10)
+                .unwrap()
+                .is_some()
+        );
+        let by_author = GraphFilter {
+            author: "x".into(),
+            ..GraphFilter::default()
+        };
+        assert!(
+            build_graph_preview(fx.path_str(), &by_author, 10)
+                .unwrap()
+                .is_none()
+        );
     }
 }

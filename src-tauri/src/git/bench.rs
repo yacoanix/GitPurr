@@ -45,6 +45,9 @@ fn bench_large_repo() {
         build_graph_filtered(path, &GraphFilter::default()).unwrap()
     });
     let total = graph.ids().len();
+    time("preview first page (200, needs commit-graph)", || {
+        crate::git::graph::build_graph_preview(path, &GraphFilter::default(), 200).unwrap()
+    });
     println!("bench commits: {total}");
     time("meta", || graph.meta());
     time("rows page 0 (200)", || graph.rows(path, 0, 200).unwrap());
@@ -315,4 +318,47 @@ fn bench_big_commit_detail() {
         }
         (a, r)
     });
+}
+
+#[test]
+#[ignore]
+fn bench_graph_phases() {
+    use git2::{Oid, Repository, Sort};
+    let Some(path) = bench_repo() else {
+        return;
+    };
+    git2::opts::strict_hash_verification(false);
+    let repo = Repository::open(&path).unwrap();
+    let tips: Vec<Oid> = repo
+        .references()
+        .unwrap()
+        .filter_map(|r| r.ok()?.peel_to_commit().ok().map(|c| c.id()))
+        .collect();
+    println!("bench tips: {}", tips.len());
+    time("fingerprint", || {
+        crate::git::graph::fingerprint(&path, &GraphFilter::default()).unwrap()
+    });
+    for (name, sort) in [
+        ("topo|time", Sort::TOPOLOGICAL | Sort::TIME),
+        ("time", Sort::TIME),
+        ("none", Sort::NONE),
+    ] {
+        let order: Vec<Oid> = time(&format!("revwalk {name}"), || {
+            let mut walk = repo.revwalk().unwrap();
+            walk.set_sorting(sort).unwrap();
+            for t in &tips {
+                walk.push(*t).unwrap();
+            }
+            walk.collect::<Result<_, _>>().unwrap()
+        });
+        if name == "topo|time" {
+            time("find_commit parents (all)", || {
+                let mut n = 0usize;
+                for o in &order {
+                    n += repo.find_commit(*o).unwrap().parent_count();
+                }
+                n
+            });
+        }
+    }
 }

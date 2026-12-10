@@ -3,6 +3,7 @@ import type { CommitRow, GraphMeta } from "$lib/api/graph";
 
 vi.mock("$lib/api/graph", () => ({
   loadGraph: vi.fn(),
+  loadGraphPreview: vi.fn(),
   getGraphRows: vi.fn(),
   findCommitRow: vi.fn(),
   unloadGraph: vi.fn(),
@@ -45,6 +46,7 @@ const meta: GraphMeta = { total: TOTAL, maxColumns: 2, headSha: "sha0" };
 beforeEach(() => {
   resetGraphs();
   vi.mocked(api.loadGraph).mockReset().mockResolvedValue(meta);
+  vi.mocked(api.loadGraphPreview).mockReset().mockResolvedValue(null);
   vi.mocked(api.findCommitRow).mockReset();
   vi.mocked(refreshRefs).mockClear();
   vi.mocked(api.getGraphRows)
@@ -55,6 +57,36 @@ beforeEach(() => {
 });
 
 describe("graph store", () => {
+  it("shows the preview rows before the full graph is ready", async () => {
+    let finish: (m: GraphMeta) => void = () => {};
+    vi.mocked(api.loadGraph).mockReturnValue(new Promise((resolve) => (finish = resolve)));
+    vi.mocked(api.loadGraphPreview).mockResolvedValue({
+      rows: Array.from({ length: PAGE_SIZE }, (_, i) => row(i)),
+      maxColumns: 1,
+      headSha: "sha0",
+    });
+    const g = getGraph("/r");
+    const loading = g.load();
+    await vi.waitFor(() => expect(g.meta?.total).toBe(PAGE_SIZE));
+    expect(g.rowAt(3)?.sha).toBe("sha3");
+    expect(g.loading).toBe(true);
+    finish(meta);
+    await loading;
+    expect(g.meta).toEqual(meta);
+    expect(g.rowAt(3)?.sha).toBe("sha3");
+    expect(g.loading).toBe(false);
+  });
+
+  it("ignores a preview that arrives after the full graph", async () => {
+    let finish: (v: null) => void = () => {};
+    vi.mocked(api.loadGraphPreview).mockReturnValue(new Promise((resolve) => (finish = resolve)));
+    const g = getGraph("/r");
+    await g.load();
+    finish(null);
+    await Promise.resolve();
+    expect(g.meta).toEqual(meta);
+  });
+
   it("loads meta and the first page", async () => {
     const g = getGraph("/r");
     await g.load();
