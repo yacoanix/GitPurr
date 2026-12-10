@@ -11,7 +11,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 
 use super::Secret;
-use super::oauth_config::OAuthConfig;
+use super::oauth_config::{OAuthConfig, OAuthFlow};
 use crate::error::{AppError, AppResult};
 
 /// Interval used when the provider does not say one.
@@ -88,7 +88,15 @@ pub fn map_error_code(code: &str) -> AppError {
         "incorrect_device_code" | "invalid_grant" => {
             AppError::OAuthExpired("the sign-in code is no longer valid".into())
         }
-        other => AppError::Network(format!("sign-in failed ({other})")),
+        other => {
+            // Only plain OAuth error codes are echoed, never arbitrary provider text.
+            let plain =
+                other.len() <= 40 && other.chars().all(|c| c.is_ascii_lowercase() || c == '_');
+            AppError::Network(format!(
+                "sign-in failed ({})",
+                if plain { other } else { "unknown" }
+            ))
+        }
     }
 }
 
@@ -126,8 +134,10 @@ pub fn parse_token_response(json: &Value, now: u64) -> AppResult<PollStep> {
     }
     let access_token = str_of(json, "access_token")
         .ok_or_else(|| AppError::Network("unexpected answer to the sign-in request".into()))?;
+    // GitHub and GitLab say `scope`, Bitbucket `scopes`.
     let scopes = json
         .get("scope")
+        .or_else(|| json.get("scopes"))
         .and_then(Value::as_str)
         .map(|s| {
             s.split([',', ' '])
@@ -220,7 +230,17 @@ pub fn refresh_secret(
         "refresh_token": old,
     });
     let answer = http.post_json(&cfg.token_url, &body)?;
-    if let Some(code) = str_of(&answer, "error") {
+    apply_refresh(&answer, old, scopes, now)
+}
+
+/// Turns the answer of a refresh request into the new secret (shared by every flow).
+pub(super) fn apply_refresh(
+    answer: &Value,
+    old: &str,
+    scopes: &[String],
+    now: u64,
+) -> AppResult<Secret> {
+    if let Some(code) = str_of(answer, "error") {
         return Err(match code.as_str() {
             "invalid_grant" | "invalid_token" | "expired_token" | "access_denied" => {
                 AppError::OAuthReauth("the session expired, sign in again".into())
@@ -228,13 +248,13 @@ pub fn refresh_secret(
             other => map_error_code(other),
         });
     }
-    match parse_token_response(&answer, now)? {
+    match parse_token_response(answer, now)? {
         PollStep::Granted(mut tokens) => {
             if tokens.refresh_token.is_none() {
-                tokens.refresh_token = Some(old.clone());
+                tokens.refresh_token = Some(old.to_string());
             }
             if tokens.scopes.is_empty() {
-                tokens.scopes = scopes.clone();
+                tokens.scopes = scopes.to_vec();
             }
             Ok(tokens.into_secret())
         }
@@ -313,13 +333,20 @@ pub fn cancellable_sleep(cancel: &AtomicBool, total: Duration) {
 
 // ------------------------------------------------------------------- sessions
 
-/// A sign-in waiting for the user. The device code never leaves the backend.
+/// What a pending sign-in is waiting for.
+#[derive(Clone)]
+pub enum SessionFlow {
+    Device(DeviceCode),
+    AuthCode(super::oauth_authcode::AuthCodeSession),
+}
+
+/// A sign-in waiting for the user. The device code and the PKCE verifier never leave the backend.
 #[derive(Clone)]
 pub struct Session {
     pub provider: super::ProviderKind,
     pub host: String,
     pub config: OAuthConfig,
-    pub code: DeviceCode,
+    pub flow: SessionFlow,
     pub cancel: Arc<AtomicBool>,
 }
 
@@ -328,8 +355,11 @@ pub struct Session {
 #[serde(rename_all = "camelCase")]
 pub struct DeviceCodeInfo {
     pub session_id: String,
+    pub flow: OAuthFlow,
+    /// Empty in the browser (authorization code) flow, which has no code to type.
     pub user_code: String,
-    /// Page to open: the one with the code filled in when the provider offers it.
+    /// Page to open: the one with the code filled in when the provider offers it, or the
+    /// authorization page of the browser flow.
     pub verification_uri: String,
     pub expires_in: u64,
     pub interval: u64,
@@ -350,9 +380,9 @@ impl OAuthSessions {
         cfg: OAuthConfig,
         code: DeviceCode,
     ) -> (String, DeviceCodeInfo) {
-        let id = format!("oauth-{}", self.counter.fetch_add(1, Ordering::SeqCst));
         let info = DeviceCodeInfo {
-            session_id: id.clone(),
+            session_id: String::new(),
+            flow: OAuthFlow::Device,
             user_code: code.user_code.clone(),
             verification_uri: code
                 .verification_uri_complete
@@ -361,11 +391,43 @@ impl OAuthSessions {
             expires_in: code.expires_in,
             interval: code.interval,
         };
+        self.insert(provider, host, cfg, SessionFlow::Device(code), info)
+    }
+
+    /// Registers a browser sign-in whose loopback listener is already bound.
+    pub fn start_auth_code(
+        &self,
+        provider: super::ProviderKind,
+        host: &str,
+        cfg: OAuthConfig,
+        auth: super::oauth_authcode::AuthCodeSession,
+    ) -> (String, DeviceCodeInfo) {
+        let info = DeviceCodeInfo {
+            session_id: String::new(),
+            flow: OAuthFlow::AuthCode,
+            user_code: String::new(),
+            verification_uri: auth.authorize_url.clone(),
+            expires_in: super::oauth_authcode::CALLBACK_TIMEOUT.as_secs(),
+            interval: 0,
+        };
+        self.insert(provider, host, cfg, SessionFlow::AuthCode(auth), info)
+    }
+
+    fn insert(
+        &self,
+        provider: super::ProviderKind,
+        host: &str,
+        cfg: OAuthConfig,
+        flow: SessionFlow,
+        mut info: DeviceCodeInfo,
+    ) -> (String, DeviceCodeInfo) {
+        let id = format!("oauth-{}", self.counter.fetch_add(1, Ordering::SeqCst));
+        info.session_id = id.clone();
         let session = Session {
             provider,
             host: host.to_string(),
             config: cfg,
-            code,
+            flow,
             cancel: Arc::new(AtomicBool::new(false)),
         };
         if let Ok(mut map) = self.map.lock() {
@@ -404,6 +466,9 @@ mod tests {
 
     fn cfg() -> OAuthConfig {
         OAuthConfig {
+            flow: OAuthFlow::Device,
+            client_secret: None,
+            authorize_url: String::new(),
             client_id: "cid".into(),
             device_code_url: "https://example.test/device".into(),
             token_url: "https://example.test/token".into(),

@@ -41,20 +41,26 @@ describe("oauth helpers", () => {
     expect(secondsLeft(10_000, 20_000)).toBe(0);
   });
 
-  it("only github.com and gitlab.com support signing in", () => {
+  it("only the public hosts support signing in", () => {
     expect(signInHostOffered("github", "")).toBe(true);
     expect(signInHostOffered("github", " GitHub.com ")).toBe(true);
     expect(signInHostOffered("github", "ghe.corp")).toBe(false);
     expect(signInHostOffered("gitlab", "gitlab.com")).toBe(true);
     expect(signInHostOffered("gitlab", "git.corp")).toBe(false);
     expect(signInHostOffered("gitlab", "github.com")).toBe(false);
-    expect(signInHostOffered("bitbucket", "bitbucket.org")).toBe(false);
+    expect(signInHostOffered("bitbucket", "bitbucket.org")).toBe(true);
+    expect(signInHostOffered("bitbucket", "")).toBe(true);
+    expect(signInHostOffered("bitbucket", "bb.corp")).toBe(false);
   });
 
   it("knows where to revoke each provider", () => {
     expect(REVOKE_URLS.gitlab).toBe("https://gitlab.com/-/user_settings/applications");
     expect(REVOKE_URLS.github).toBe("https://github.com/settings/applications");
     expect(integrationErrorKey("oauthReauth")).toBe("integrations.oauth.error.reauth");
+    expect(REVOKE_URLS.bitbucket).toBe(
+      "https://bitbucket.org/account/settings/app-authorizations/",
+    );
+    expect(integrationErrorKey("oauthPortInUse")).toBe("integrations.oauth.error.portInUse");
   });
 
   it("maps oauth errors to messages", () => {
