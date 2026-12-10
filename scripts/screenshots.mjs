@@ -409,6 +409,36 @@ const scenes = [
     },
   },
   {
+    // Stage all with a slow backend: optimistic move, button spinner and status bar indicator.
+    name: "wip-stage-all-busy",
+    tabs: [REPO],
+    query: "&delay=600000",
+    run: async (page) => {
+      await waitGraph(page);
+      await openWip(page);
+      await page.locator(".staging section").nth(0).locator("button.all").click();
+      await page.locator('[data-testid="busy-indicator"]').waitFor({ timeout: 5000 });
+      await settle(page, 200);
+    },
+  },
+  {
+    // Repeated clicks must not stack work; after 10 s the indicator says it is still running.
+    name: "busy-still-working",
+    tabs: [REPO],
+    query: "&delay=600000",
+    run: async (page) => {
+      await waitGraph(page);
+      await openWip(page);
+      const all = page.locator(".staging section button.all");
+      for (let i = 0; i < 6; i++) {
+        await all.nth(i % 2).click({ force: true });
+        await page.waitForTimeout(40);
+      }
+      await page.waitForTimeout(10_500);
+      await settle(page, 200);
+    },
+  },
+  {
     name: "index-locked-confirm",
     tabs: [REPO],
     query: "&lock=1",

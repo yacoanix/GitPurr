@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Loading from "$lib/components/common/Loading.svelte";
   import { i18n, t } from "$lib/i18n";
   import { formatAbsolute, formatDate } from "$lib/components/graph/format";
   import { getGraph } from "$lib/stores/graph.svelte";
@@ -254,7 +255,7 @@
         </div>
       {/each}
       {#if history.listLoading}
-        <p class="hint" aria-busy="true">{t("history.loading")}</p>
+        <p class="hint"><Loading text={t("history.loading")} /></p>
       {:else if history.listError}
         <p class="hint error">{t("history.error", { message: history.listError })}</p>
       {:else if history.entries.length === 0}

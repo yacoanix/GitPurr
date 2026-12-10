@@ -7,6 +7,8 @@ import {
   type GraphMeta,
 } from "$lib/api/graph";
 import { errorMessage } from "$lib/api/repo";
+import { t } from "$lib/i18n";
+import { beginBusy } from "$lib/stores/busy.svelte";
 import { refreshRefs } from "$lib/stores/repos.svelte";
 import { getFilter } from "$lib/stores/graphfilter.svelte";
 import { toBackend } from "$lib/stores/graphfilter";
@@ -161,6 +163,8 @@ export class RepoGraph {
     this.queue = [];
     this.loading = true;
     this.error = null;
+    // Reloads after a change are quiet; only the first load of a repository is announced.
+    const endBusy = this.meta ? null : beginBusy(t("busy.loadRepo"), { repo: this.path });
     try {
       const filter = toBackend(getFilter(this.path));
       let fullDone = false;
@@ -202,6 +206,7 @@ export class RepoGraph {
         this.loading = false;
         this.partial = false;
       }
+      endBusy?.();
     }
   }
 

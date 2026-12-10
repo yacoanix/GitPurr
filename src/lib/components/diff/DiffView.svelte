@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Loading from "$lib/components/common/Loading.svelte";
   import { i18n, t } from "$lib/i18n";
   import type { DiffLine } from "$lib/api/diff";
   import type { PatchAction } from "$lib/api/status";
@@ -640,7 +641,7 @@
   {#if errorText}
     <div class="state error">{t("diff.error", { message: errorText })}</div>
   {:else if loading || !diff}
-    <div class="state" aria-busy="true">{t("diff.loading")}</div>
+    <div class="state"><Loading text={t("diff.loading")} /></div>
   {:else if diff.submodule}
     <div class="state submodule">
       <strong>{t("submodule.changed")}</strong>

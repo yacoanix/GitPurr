@@ -357,6 +357,43 @@ mod tests {
     }
 
     #[test]
+    fn rapid_stage_all_unstage_all_with_concurrent_refreshes_stays_fast() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use std::time::Instant;
+        let fx = Fixture::new();
+        fx.commit("a.txt", "1\n", "first");
+        write(&fx, "a.txt", "2\n");
+        let stop = AtomicBool::new(false);
+        let path = fx.path_str().to_string();
+        let mut worst = std::time::Duration::ZERO;
+        let started = Instant::now();
+        std::thread::scope(|scope| {
+            // Status refreshes triggered by watcher events keep reading while we write.
+            scope.spawn(|| {
+                while !stop.load(Ordering::SeqCst) {
+                    get_status(&path).unwrap();
+                }
+            });
+            for i in 0..30 {
+                let t = Instant::now();
+                if i % 2 == 0 {
+                    stage_all(&path).unwrap();
+                } else {
+                    unstage_all(&path).unwrap();
+                }
+                worst = worst.max(t.elapsed());
+            }
+            stop.store(true, Ordering::SeqCst);
+        });
+        eprintln!("30 ops in {:?}, worst {:?}", started.elapsed(), worst);
+        // 30 is even: the last op was an unstage.
+        let s = get_status(&path).unwrap();
+        assert!(s.staged.is_empty());
+        assert_eq!(s.unstaged.len(), 1);
+        assert!(worst < std::time::Duration::from_secs(3), "worst {worst:?}");
+    }
+
+    #[test]
     fn unstage_with_unborn_head() {
         let fx = Fixture::new();
         write(&fx, "a.txt", "x\n");

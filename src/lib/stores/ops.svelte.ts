@@ -25,6 +25,7 @@ import type { RepoChangedEvent } from "$lib/api/status";
 import { t, type MessageKey } from "$lib/i18n";
 import { askConfirm } from "$lib/stores/dialogs.svelte";
 import { loadGraphFor } from "$lib/stores/graph.svelte";
+import { beginBusy } from "$lib/stores/busy.svelte";
 import { beginProgress, endProgress } from "$lib/stores/progress.svelte";
 import { getRepoStatus } from "$lib/stores/status.svelte";
 import { getOrCreate } from "$lib/stores/registry.svelte";
@@ -219,6 +220,7 @@ export class RepoOps {
     const network = isNetworkActivity(options.activity);
     if (network) beginProgress(this.path, options.activity as NetworkOp);
     opsUi.error = null;
+    const endBusy = beginBusy(t("busy.running", { op: options.label }), { repo: this.path });
     try {
       const result = await op();
       const conflicts = isOpResult(result) && result.status === "conflicts";
@@ -233,7 +235,11 @@ export class RepoOps {
       return { ok: false, conflicts: false, error };
     } finally {
       if (network) endProgress(this.path);
-      await this.refreshAll();
+      try {
+        await this.refreshAll();
+      } finally {
+        endBusy();
+      }
       this.busy = false;
       this.activity = null;
     }

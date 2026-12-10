@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Loading from "$lib/components/common/Loading.svelte";
   import { onMount } from "svelte";
   import { t } from "$lib/i18n";
   import { getHistory } from "$lib/stores/history.svelte";
@@ -153,7 +154,7 @@
   {#if history.filesError}
     <p class="state error">{t("history.picker.error", { message: history.filesError })}</p>
   {:else if history.filesLoading && history.files.length === 0}
-    <p class="state" aria-busy="true">{t("history.picker.loading")}</p>
+    <p class="state"><Loading text={t("history.picker.loading")} /></p>
   {:else if rowCount === 0}
     <p class="state">{t("history.picker.empty", { query: trimmed })}</p>
   {:else}

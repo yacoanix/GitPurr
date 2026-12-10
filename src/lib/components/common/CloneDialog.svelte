@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Loading from "$lib/components/common/Loading.svelte";
   import { onDestroy, onMount } from "svelte";
   import { open } from "@tauri-apps/plugin-dialog";
   import { t, type MessageKey } from "$lib/i18n";
@@ -314,7 +315,7 @@
           </li>
         {/each}
         {#if listing}
-          <li class="repo-note">{t("status.loading")}</li>
+          <li class="repo-note"><Loading text={t("status.loading")} /></li>
         {:else if repos.length === 0 && !listError}
           <li class="repo-note">{t("clone.account.empty")}</li>
         {/if}

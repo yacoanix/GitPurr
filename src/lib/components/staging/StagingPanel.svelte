@@ -1,6 +1,7 @@
 <script lang="ts">
   import { t } from "$lib/i18n";
   import type { FileChange } from "$lib/api/diff";
+  import Spinner from "$lib/components/common/Spinner.svelte";
   import ConfirmDialog from "$lib/components/common/ConfirmDialog.svelte";
   import FileList from "$lib/components/diff/FileList.svelte";
   import { actionTargets, applyClick, orderedPaths } from "$lib/components/diff/multiselect";
@@ -200,9 +201,11 @@
         <h3>{t("staging.unstaged", { count: unstaged.length })}</h3>
         <button
           class="all"
-          disabled={unstaged.length === 0 || status.busy}
+          disabled={unstaged.length === 0}
+          aria-busy={status.pendingKind === "stageAll"}
           onclick={() => void status.stageAllFiles()}
         >
+          {#if status.pendingKind === "stageAll"}<Spinner size={10} />{/if}
           {t("staging.stageAll")}
         </button>
       </div>
@@ -242,9 +245,11 @@
         <h3>{t("staging.staged", { count: staged.length })}</h3>
         <button
           class="all"
-          disabled={staged.length === 0 || status.busy}
+          disabled={staged.length === 0}
+          aria-busy={status.pendingKind === "unstageAll"}
           onclick={() => void status.unstageAllFiles()}
         >
+          {#if status.pendingKind === "unstageAll"}<Spinner size={10} />{/if}
           {t("staging.unstageAll")}
         </button>
       </div>
@@ -326,6 +331,9 @@
     color: var(--text);
   }
   .all {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
     padding: 2px 10px;
     border: 1px solid var(--border-strong);
     border-radius: 6px;
