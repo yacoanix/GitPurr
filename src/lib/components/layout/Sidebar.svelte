@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { SvelteSet } from "svelte/reactivity";
   import { t } from "$lib/i18n";
   import type { RemoteBranch } from "$lib/api/repo";
   import { activeTab, openRepo } from "$lib/stores/repos.svelte";
@@ -83,6 +84,11 @@
   }
 
   let selected = $state<string | null>(null);
+  const closedRemotes = new SvelteSet<string>();
+
+  function toggleRemote(name: string): void {
+    if (!closedRemotes.delete(name)) closedRemotes.add(name);
+  }
 
   const remoteGroups = $derived.by(() => {
     const groups: [string, RemoteBranch[]][] = (tab?.remotes ?? []).map((r) => [r.name, []]);
@@ -182,6 +188,38 @@
   </span>
 {/snippet}
 
+{#snippet icon(kind: "branch" | "remote" | "tag" | "stash" | "worktree" | "submodule" | "cloud")}
+  <svg
+    class="icon"
+    viewBox="0 0 16 16"
+    aria-hidden="true"
+    fill="none"
+    stroke="currentColor"
+    stroke-width="1.4"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  >
+    {#if kind === "branch" || kind === "remote"}
+      <circle cx="4.5" cy="3.5" r="1.6" />
+      <circle cx="4.5" cy="12.5" r="1.6" />
+      <circle cx="11.5" cy="5.5" r="1.6" />
+      <path d="M4.5 5.1v5.8M11.5 7.1c0 2.4-3 2.2-7 4" />
+    {:else if kind === "tag"}
+      <path d="M2 2.5h5.5L14 9l-4.5 4.5L3 7V2.5z" />
+      <circle cx="5" cy="5" r="0.9" fill="currentColor" stroke="none" />
+    {:else if kind === "stash"}
+      <path d="M2.5 9.5l1.2-5h8.6l1.2 5v3h-11v-3z" />
+      <path d="M2.5 9.5h3.2l.8 1.5h3l.8-1.5h3.2" />
+    {:else if kind === "worktree" || kind === "submodule"}
+      <path
+        d="M1.8 4.2c0-.7.5-1.2 1.2-1.2h3l1.5 1.7H13c.7 0 1.2.5 1.2 1.2v6.1c0 .7-.5 1.2-1.2 1.2H3c-.7 0-1.2-.5-1.2-1.2V4.2z"
+      />
+    {:else}
+      <path d="M4.5 12.5a3 3 0 0 1-.3-6 4 4 0 0 1 7.6 1 2.6 2.6 0 0 1-.3 5H4.5z" />
+    {/if}
+  </svg>
+{/snippet}
+
 {#snippet empty()}
   <p class="empty">{t("sidebar.empty")}</p>
 {/snippet}
@@ -232,6 +270,7 @@
               })}
           >
             <span class="marker" class:on={branch.isHead} title={t("sidebar.head")}></span>
+            {@render icon("branch")}
             <span class="name">{branch.name}</span>
             {#if branch.ahead > 0}
               <span class="badge ahead" title={t("sidebar.ahead", { n: branch.ahead })}>
@@ -258,15 +297,21 @@
       >
         {#each remoteGroups as [remote, branches] (remote)}
           {@const url = tab.remotes.find((r) => r.name === remote)?.fetchUrl ?? ""}
+          {@const open = !closedRemotes.has(remote)}
           <!-- svelte-ignore a11y_no_static_element_interactions -->
           <div
             class="group"
             title={url}
             oncontextmenu={(e) => menu(e, { type: "remoteRepo", name: remote, url })}
           >
-            {remote}
+            <button class="group-btn" aria-expanded={open} onclick={() => toggleRemote(remote)}>
+              <span class="chevron" class:collapsed={!open} aria-hidden="true">▾</span>
+              {@render icon("cloud")}
+              <span class="name">{remote}</span>
+              <span class="badge">{branches.length}</span>
+            </button>
           </div>
-          {#each branches as branch (branch.fullName)}
+          {#each open ? branches : [] as branch (branch.fullName)}
             {@const key = `remote:${branch.fullName}`}
             <button
               class="item nested"
@@ -284,6 +329,7 @@
                   name: branch.name,
                 })}
             >
+              {@render icon("remote")}
               <span class="name">{branch.name}</span>
               {@render eye(remoteKey(branch.fullName))}
             </button>
@@ -315,6 +361,7 @@
             ondblclick={() => checkoutTag(tag.name)}
             oncontextmenu={(e) => menu(e, { type: "tag", name: tag.name })}
           >
+            {@render icon("tag")}
             <span class="name">{tag.name}</span>
           </button>
         {:else}
@@ -333,6 +380,7 @@
             oncontextmenu={(e) =>
               menu(e, { type: "stash", index: stash.index, message: stash.message })}
           >
+            {@render icon("stash")}
             <span class="name">{stash.message}</span>
           </button>
         {:else}
@@ -355,6 +403,7 @@
               })}
           >
             <span class="dot {sub.state}" title={stateLabel(sub.state)}></span>
+            {@render icon("submodule")}
             <span class="name">{sub.path}</span>
             <span class="badge">{stateLabel(sub.state)}</span>
           </button>
@@ -388,6 +437,7 @@
           >
             <span class="marker" class:on={wt.isCurrent} title={t("sidebar.worktree.current")}
             ></span>
+            {@render icon("worktree")}
             <span class="name">{wt.branch ?? t("sidebar.detached")}</span>
             {#if wt.isMain}<span class="badge">{t("sidebar.worktree.main")}</span>{/if}
             {#if wt.locked}
@@ -494,12 +544,13 @@
   }
   .empty {
     margin: 0;
-    padding: 4px 14px 4px 28px;
+    padding: 4px 14px 4px 32px;
     font-size: calc(12px * var(--ui-scale, 1));
+    font-style: italic;
     color: var(--text-faint);
   }
   .publish {
-    margin: 4px 14px 6px 28px;
+    margin: 4px 14px 6px 32px;
     padding: 4px 12px;
     border: 1px solid var(--accent);
     border-radius: 6px;
@@ -515,11 +566,44 @@
   .norepo {
     padding: 8px 14px;
   }
-  .group {
-    padding: 4px 14px 2px 28px;
-    font-size: calc(11px * var(--ui-scale, 1));
+  .group-btn {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    width: 100%;
+    height: 26px;
+    padding: 0 12px 0 12px;
+    border: none;
+    background: transparent;
+    color: var(--text-muted);
+    font: inherit;
+    font-size: calc(13px * var(--ui-scale, 1));
     font-weight: 600;
-    color: var(--accent-2);
+    text-align: left;
+    cursor: pointer;
+  }
+  .group-btn:hover {
+    background: var(--hover);
+    color: var(--text);
+  }
+  .chevron {
+    width: 10px;
+    flex-shrink: 0;
+    font-size: calc(10px * var(--ui-scale, 1));
+    transition: transform 0.15s ease;
+  }
+  .chevron.collapsed {
+    transform: rotate(-90deg);
+  }
+  .icon {
+    flex-shrink: 0;
+    width: 14px;
+    height: 14px;
+    color: var(--text-muted);
+  }
+  .item.head .icon,
+  .item.selected .icon {
+    color: var(--accent);
   }
   .item {
     display: flex;
@@ -527,7 +611,7 @@
     gap: 6px;
     width: 100%;
     height: 26px;
-    padding: 0 12px 0 14px;
+    padding: 0 12px 0 22px;
     border: none;
     border-left: 2px solid transparent;
     background: transparent;
@@ -541,7 +625,7 @@
       border-color 0.15s ease;
   }
   .item.nested {
-    padding-left: 28px;
+    padding-left: 40px;
   }
   .item[data-drop-branch],
   .item.nested {

@@ -37,11 +37,18 @@
 
 <style>
   section {
-    margin-bottom: 4px;
+    margin-top: 10px;
+    padding-bottom: 2px;
   }
   .head {
     display: flex;
     align-items: center;
+    background: var(--surface-2);
+    border-top: 1px solid var(--border);
+    border-bottom: 1px solid var(--border);
+  }
+  .body {
+    padding-top: 3px;
   }
   .add {
     flex-shrink: 0;
@@ -69,7 +76,7 @@
     display: flex;
     align-items: center;
     gap: 6px;
-    padding: 6px 12px;
+    padding: 5px 12px;
     border: none;
     background: transparent;
     color: var(--text-muted);
@@ -94,15 +101,16 @@
   }
   .title {
     flex: 1;
-    font-size: calc(11px * var(--ui-scale, 1));
-    font-weight: 600;
-    letter-spacing: 0.08em;
+    font-size: calc(10.5px * var(--ui-scale, 1));
+    font-weight: 700;
+    letter-spacing: 0.12em;
     text-transform: uppercase;
   }
   .count {
     padding: 0 6px;
     border-radius: 8px;
     background: var(--surface-3);
+    color: var(--text-muted);
     font-size: calc(10px * var(--ui-scale, 1));
     line-height: 16px;
   }
