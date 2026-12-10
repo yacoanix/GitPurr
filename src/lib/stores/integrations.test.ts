@@ -4,9 +4,13 @@ import {
   accountOptionLabel,
   accountsOf,
   connectReady,
+  formatCountdown,
   hostEditable,
   integrationErrorKey,
+  signInHostOffered,
+  secondsLeft,
   mergeRepos,
+  REVOKE_URLS,
   needsUsername,
   repoCloneUrl,
 } from "./integrations";
@@ -22,9 +26,43 @@ function account(over: Partial<Account>): Account {
     createdAt: 0,
     useForGit: true,
     isDefault: false,
+    authKind: "token",
+    needsReauth: false,
     ...over,
   };
 }
+
+describe("oauth helpers", () => {
+  it("formats the countdown", () => {
+    expect(formatCountdown(900)).toBe("15:00");
+    expect(formatCountdown(61)).toBe("1:01");
+    expect(formatCountdown(-5)).toBe("0:00");
+    expect(secondsLeft(10_000, 8_500)).toBe(2);
+    expect(secondsLeft(10_000, 20_000)).toBe(0);
+  });
+
+  it("only github.com and gitlab.com support signing in", () => {
+    expect(signInHostOffered("github", "")).toBe(true);
+    expect(signInHostOffered("github", " GitHub.com ")).toBe(true);
+    expect(signInHostOffered("github", "ghe.corp")).toBe(false);
+    expect(signInHostOffered("gitlab", "gitlab.com")).toBe(true);
+    expect(signInHostOffered("gitlab", "git.corp")).toBe(false);
+    expect(signInHostOffered("gitlab", "github.com")).toBe(false);
+    expect(signInHostOffered("bitbucket", "bitbucket.org")).toBe(false);
+  });
+
+  it("knows where to revoke each provider", () => {
+    expect(REVOKE_URLS.gitlab).toBe("https://gitlab.com/-/user_settings/applications");
+    expect(REVOKE_URLS.github).toBe("https://github.com/settings/applications");
+    expect(integrationErrorKey("oauthReauth")).toBe("integrations.oauth.error.reauth");
+  });
+
+  it("maps oauth errors to messages", () => {
+    expect(integrationErrorKey("oauthDenied")).toBe("integrations.oauth.error.denied");
+    expect(integrationErrorKey("oauthExpired")).toBe("integrations.oauth.error.expired");
+    expect(integrationErrorKey("oauthUnavailable")).toBe("integrations.oauth.error.unavailable");
+  });
+});
 
 describe("provider rules", () => {
   it("only bitbucket needs a username and has a fixed host", () => {

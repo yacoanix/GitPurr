@@ -3,6 +3,17 @@
 All notable changes to this project are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/) and the project uses [SemVer](https://semver.org/).
 
+## [0.12.0-beta.1] - 2026-12-10
+
+### Features
+
+- **remotes**: Sign in to github with oauth device flow (#34)
+- **remotes**: Sign in to gitlab with oauth device flow (#36)
+
+### Maintenance
+
+- **ui**: Add square logo for oauth app listings (#35)
+
 ## [0.11.0-beta.1] - 2026-12-10
 
 ### Features

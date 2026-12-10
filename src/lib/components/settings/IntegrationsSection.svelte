@@ -3,6 +3,7 @@
   import { t } from "$lib/i18n";
   import type { Account, ProviderId } from "$lib/api/integrations";
   import { errorMessage } from "$lib/api/repo";
+  import { openExternal } from "$lib/api/system";
   import {
     accounts,
     disconnectAccount,
@@ -10,7 +11,7 @@
     makeDefault,
     toggleUseForGit,
   } from "$lib/stores/accounts.svelte";
-  import { PROVIDERS, accountsOf } from "$lib/stores/integrations";
+  import { PROVIDERS, REVOKE_URLS, accountsOf } from "$lib/stores/integrations";
   import AccountAvatar from "./AccountAvatar.svelte";
   import ConfirmDialog from "$lib/components/common/ConfirmDialog.svelte";
   import ConnectAccountDialog from "./ConnectAccountDialog.svelte";
@@ -28,6 +29,18 @@
     error = null;
     try {
       await action();
+    } catch (e) {
+      error = errorMessage(e);
+    }
+  }
+
+  const revokeUrl = $derived(
+    removing && removing.authKind === "oauth" ? (REVOKE_URLS[removing.provider] ?? null) : null,
+  );
+
+  async function openRevokePage(url: string): Promise<void> {
+    try {
+      await openExternal(url);
     } catch (e) {
       error = errorMessage(e);
     }
@@ -68,7 +81,22 @@
             {/if}
           </span>
           <span class="meta">@{account.username} · {account.host}</span>
+          <span class="meta">
+            {account.authKind === "oauth"
+              ? t("integrations.authKind.oauth", {
+                  provider: t(`integrations.provider.${account.provider}`),
+                })
+              : t("integrations.authKind.token")}
+          </span>
+          {#if account.needsReauth}
+            <span class="meta reauth">{t("integrations.reauth.needed")}</span>
+          {/if}
         </div>
+        {#if account.needsReauth}
+          <button class="btn small" onclick={() => (connecting = account.provider)}>
+            {t("integrations.reauth.action")}
+          </button>
+        {/if}
         <label class="toggle">
           <input
             type="checkbox"
@@ -104,9 +132,23 @@
   })}
   confirmLabel={t("integrations.remove")}
   danger
+  {extra}
   onconfirm={() => void confirmRemove()}
   oncancel={() => (removing = null)}
 />
+
+{#snippet extra()}
+  {#if removing && revokeUrl}
+    <p class="revoke">
+      {t("integrations.remove.oauthNote", {
+        provider: t(`integrations.provider.${removing.provider}`),
+      })}
+      <button class="link" type="button" onclick={() => void openRevokePage(revokeUrl)}>
+        {t("integrations.remove.revokeLink")}
+      </button>
+    </p>
+  {/if}
+{/snippet}
 
 <style>
   .intro,
@@ -206,6 +248,23 @@
   }
   .btn:hover {
     background: var(--hover);
+  }
+  .reauth {
+    color: var(--status-deleted);
+  }
+  .revoke {
+    margin: 0 0 12px;
+    font-size: calc(12px * var(--ui-scale, 1));
+    color: var(--text-muted);
+  }
+  .link {
+    padding: 0;
+    border: none;
+    background: none;
+    color: var(--accent);
+    font: inherit;
+    text-decoration: underline;
+    cursor: pointer;
   }
   .btn.small {
     padding: 3px 8px;

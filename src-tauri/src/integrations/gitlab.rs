@@ -3,13 +3,16 @@
 use serde_json::{Value, json};
 
 use super::hosting::HostingInfo;
+use super::oauth;
+use super::oauth_config;
 use super::pullrequest::{self, NewPullRequest, PrFilter, PrState, PrUser, PullRequest};
 use super::{
-    Account, ApiRequest, Listing, Namespace, NamespaceKind, NewRepo, Provider, ProviderKind,
-    RepoScope, RepoSort, RepoSummary, Secret, UserInfo, bool_field, require, str_field,
-    string_list,
+    Account, ApiRequest, AuthKind, Listing, Namespace, NamespaceKind, NewRepo, Provider,
+    ProviderKind, RepoScope, RepoSort, RepoSummary, Secret, UserInfo, bool_field, require,
+    str_field, string_list,
 };
 use crate::error::{AppError, AppResult};
+use crate::recent::now_secs;
 
 pub struct GitLab;
 
@@ -23,7 +26,13 @@ impl Provider for GitLab {
     }
 
     fn auth_headers(&self, secret: &Secret) -> Vec<(String, String)> {
-        vec![("PRIVATE-TOKEN".into(), secret.token().to_string())]
+        match secret {
+            Secret::Token { token, .. } => vec![("PRIVATE-TOKEN".into(), token.clone())],
+            // OAuth access tokens are not accepted in PRIVATE-TOKEN.
+            Secret::OAuth { access_token, .. } => {
+                vec![("Authorization".into(), format!("Bearer {access_token}"))]
+            }
+        }
     }
 
     fn user_path(&self) -> &'static str {
@@ -184,7 +193,18 @@ impl Provider for GitLab {
     }
 
     fn git_username(&self, account: &Account) -> String {
-        account.username.clone()
+        // OAuth tokens authenticate git over HTTPS as the fixed user `oauth2`.
+        match account.auth_kind {
+            AuthKind::Oauth => "oauth2".to_string(),
+            AuthKind::Token => account.username.clone(),
+        }
+    }
+
+    fn refresh_oauth(&self, account: &Account, secret: &Secret) -> AppResult<Option<Secret>> {
+        let Some(cfg) = oauth_config::config_for(ProviderKind::Gitlab, &account.host) else {
+            return Ok(None);
+        };
+        oauth::refresh_secret(&oauth::ReqwestPost, &cfg, secret, now_secs()).map(Some)
     }
 
     fn token_url(&self, host: &str) -> String {
@@ -331,6 +351,47 @@ fn strip_draft_prefix(title: &str) -> Option<&str> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    fn account(kind: AuthKind) -> Account {
+        Account {
+            id: "gitlab:gitlab.com:bob".into(),
+            provider: ProviderKind::Gitlab,
+            host: "gitlab.com".into(),
+            username: "bob".into(),
+            display_name: "Bob".into(),
+            avatar_url: None,
+            created_at: 0,
+            use_for_git: true,
+            is_default: true,
+            auth_kind: kind,
+            needs_reauth: false,
+        }
+    }
+
+    #[test]
+    fn git_username_is_oauth2_only_for_oauth_accounts() {
+        assert_eq!(GitLab.git_username(&account(AuthKind::Oauth)), "oauth2");
+        assert_eq!(GitLab.git_username(&account(AuthKind::Token)), "bob");
+    }
+
+    #[test]
+    fn oauth_tokens_use_the_bearer_header() {
+        let pat = Secret::Token {
+            token: "glpat".into(),
+            auth_user: None,
+        };
+        assert_eq!(GitLab.auth_headers(&pat)[0].0, "PRIVATE-TOKEN");
+        let oauth = Secret::OAuth {
+            access_token: "at".into(),
+            refresh_token: None,
+            expires_at: None,
+            scopes: vec![],
+        };
+        assert_eq!(
+            GitLab.auth_headers(&oauth),
+            vec![("Authorization".to_string(), "Bearer at".to_string())]
+        );
+    }
 
     #[test]
     fn parses_user() {

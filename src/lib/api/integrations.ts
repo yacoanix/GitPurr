@@ -2,6 +2,9 @@ import { invoke } from "@tauri-apps/api/core";
 
 export type ProviderId = "github" | "gitlab" | "bitbucket";
 
+/** How an account was connected: a pasted token or the provider's sign-in (OAuth). */
+export type AuthKind = "token" | "oauth";
+
 export interface Account {
   id: string;
   provider: ProviderId;
@@ -14,6 +17,9 @@ export interface Account {
   useForGit: boolean;
   /** Default account of its provider and host. */
   isDefault: boolean;
+  authKind: AuthKind;
+  /** The OAuth session cannot be refreshed: the user has to sign in again. */
+  needsReauth: boolean;
 }
 
 export interface RepoSummary {
@@ -119,3 +125,30 @@ export const ensureDirectory = (path: string) => invoke<string>("ensure_director
 /** Provider page where a token is created, with the recommended scopes prefilled. */
 export const accountTokenUrl = (provider: ProviderId, host: string | null) =>
   invoke<string>("account_token_url", { provider, host });
+
+/** What the user needs to authorize a sign-in on the provider page. */
+export interface DeviceCodeInfo {
+  /** Identifies the sign-in in `oauthComplete` and `oauthCancel`. */
+  sessionId: string;
+  userCode: string;
+  verificationUri: string;
+  /** Seconds the code stays valid. */
+  expiresIn: number;
+  /** Seconds between provider polls. */
+  interval: number;
+}
+
+/** Whether "Sign in with <provider>" works for the host (a client id is configured). */
+export const oauthAvailable = (provider: ProviderId, host: string | null) =>
+  invoke<boolean>("oauth_available", { provider, host });
+
+/** Starts a device flow and returns the code to show to the user. */
+export const oauthStart = (provider: ProviderId, host: string | null) =>
+  invoke<DeviceCodeInfo>("oauth_start", { provider, host });
+
+/** Resolves once the user authorizes the sign-in and the account is saved. */
+export const oauthComplete = (sessionId: string) =>
+  invoke<Account>("oauth_complete", { sessionId });
+
+/** Stops a sign-in; the pending `oauthComplete` fails with a `cancelled` error. */
+export const oauthCancel = (sessionId: string) => invoke<boolean>("oauth_cancel", { sessionId });

@@ -12,9 +12,10 @@
 //!
 //! SSH remotes and hosts without a matching account are left to the system as before.
 
-use super::Account;
 use super::store::{self, SecretBackend};
-use crate::error::AppError;
+use super::{Account, ProviderKind, Secret};
+use crate::error::{AppError, AppResult};
+use crate::recent::now_secs;
 
 pub const ENV_HOST: &str = "GITPURR_ASKPASS_HOST";
 pub const ENV_USER: &str = "GITPURR_ASKPASS_USER";
@@ -119,29 +120,100 @@ fn build<B: SecretBackend>(
     backend: &B,
     url: &str,
     exe: &str,
-) -> Option<GitAuth> {
-    let account = select_account(accounts, url)?;
-    let secret = backend.get(&account.id).ok().flatten()?;
-    let user = account.provider.implementation().git_username(account);
-    Some(GitAuth::new(exe, &account.host, &user, secret.token()))
+) -> AppResult<Option<GitAuth>> {
+    let mark = |a: &Account| {
+        if let Ok(s) = store::global() {
+            let _ = s.set_needs_reauth(&a.id, true);
+        }
+    };
+    build_with(
+        accounts,
+        backend,
+        url,
+        exe,
+        now_secs(),
+        &|a, s| a.provider.implementation().refresh_oauth(a, s),
+        &mark,
+    )
 }
 
-/// Credentials for a clone/fetch/push of `url`, when an account applies. Any failure (no
-/// config dir, keychain locked) quietly yields `None`: git then behaves exactly as before.
-pub fn for_url(url: &str) -> Option<GitAuth> {
-    parse_https_url(url)?;
-    let exe = std::env::current_exe().ok()?;
-    let exe = exe.to_str()?.to_string();
+fn provider_name(account: &Account) -> &'static str {
+    match account.provider {
+        ProviderKind::Github => "GitHub",
+        ProviderKind::Gitlab => "GitLab",
+        ProviderKind::Bitbucket => "Bitbucket",
+    }
+}
+
+/// [`build`] with the clock, the provider refresh and the "needs a new sign-in" marker injected.
+/// A refresh the provider refuses (`OAuthReauth`) marks the account and fails with a message
+/// naming it; any other failure yields no credentials, so git runs as it would without us.
+fn build_with<B: SecretBackend>(
+    accounts: &[Account],
+    backend: &B,
+    url: &str,
+    exe: &str,
+    now: u64,
+    refresh: &dyn Fn(&Account, &Secret) -> AppResult<Option<Secret>>,
+    mark_reauth: &dyn Fn(&Account),
+) -> AppResult<Option<GitAuth>> {
+    let Some(account) = select_account(accounts, url) else {
+        return Ok(None);
+    };
+    let Some(secret) = backend.get(&account.id).ok().flatten() else {
+        return Ok(None);
+    };
+    let secret = match store::refreshed_with(backend, account, secret, now, refresh) {
+        Ok(secret) => secret,
+        Err(AppError::OAuthReauth(_)) => {
+            mark_reauth(account);
+            return Err(AppError::OAuthReauth(format!(
+                "Your {} sign-in for @{} expired, sign in again",
+                provider_name(account),
+                account.username
+            )));
+        }
+        Err(_) => return Ok(None),
+    };
+    let user = account.provider.implementation().git_username(account);
+    Ok(Some(GitAuth::new(
+        exe,
+        &account.host,
+        &user,
+        secret.token(),
+    )))
+}
+
+/// Credentials for a clone/fetch/push of `url`, when an account applies. Failures (no config
+/// dir, keychain locked, network down while refreshing) quietly yield `None`: git then behaves
+/// exactly as before. The exception is an OAuth login that can no longer be refreshed, which
+/// fails with `OAuthReauth` so the user is asked to sign in again.
+pub fn for_url(url: &str) -> AppResult<Option<GitAuth>> {
+    if parse_https_url(url).is_none() {
+        return Ok(None);
+    }
+    let Some(exe) = std::env::current_exe()
+        .ok()
+        .and_then(|e| e.to_str().map(str::to_string))
+    else {
+        return Ok(None);
+    };
     // Hosts are stored normalized and `parse_https_url` lowercases the URL's, so they compare.
-    let accounts = store::global().ok()?.list();
-    build(&accounts, &store::KeyringBackend, url, &exe)
+    let Ok(store) = store::global() else {
+        return Ok(None);
+    };
+    build(&store.list(), &store::KeyringBackend, url, &exe)
 }
 
 /// Credentials for a network command run in the repository at `path`. Remotes named in `args`
 /// are considered first; otherwise every remote is (`fetch --all`, a default `pull`).
-pub fn for_repo(path: &str, args: &[&str]) -> Option<GitAuth> {
-    let repo = git2::Repository::open(path).ok()?;
-    let names = repo.remotes().ok()?;
+pub fn for_repo(path: &str, args: &[&str]) -> AppResult<Option<GitAuth>> {
+    let Ok(repo) = git2::Repository::open(path) else {
+        return Ok(None);
+    };
+    let Ok(names) = repo.remotes() else {
+        return Ok(None);
+    };
     let names: Vec<&str> = names.iter().flatten().flatten().collect();
     let mentioned: Vec<&str> = names.iter().copied().filter(|n| args.contains(n)).collect();
     let chosen = if mentioned.is_empty() {
@@ -149,16 +221,25 @@ pub fn for_repo(path: &str, args: &[&str]) -> Option<GitAuth> {
     } else {
         mentioned
     };
-    chosen.into_iter().find_map(|name| {
-        let remote = repo.find_remote(name).ok()?;
-        for_url(remote.url().ok()?)
-    })
+    for name in chosen {
+        let Some(url) = repo
+            .find_remote(name)
+            .ok()
+            .and_then(|r| r.url().ok().map(str::to_string))
+        else {
+            continue;
+        };
+        if let Some(auth) = for_url(&url)? {
+            return Ok(Some(auth));
+        }
+    }
+    Ok(None)
 }
 
 #[cfg(test)]
 mod tests {
     use super::super::store::tests::MemoryBackend;
-    use super::super::{ProviderKind, Secret};
+    use super::super::{AuthKind, ProviderKind};
     use super::*;
 
     fn acct(provider: ProviderKind, host: &str, user: &str, default: bool, git: bool) -> Account {
@@ -172,6 +253,8 @@ mod tests {
             created_at: 0,
             use_for_git: git,
             is_default: default,
+            auth_kind: AuthKind::Token,
+            needs_reauth: false,
         }
     }
 
@@ -224,6 +307,101 @@ mod tests {
     }
 
     #[test]
+    fn expired_gitlab_oauth_token_is_refreshed_and_used_with_oauth2() {
+        let mut account = acct(ProviderKind::Gitlab, "gitlab.com", "bob", true, true);
+        account.auth_kind = AuthKind::Oauth;
+        let list = vec![account];
+        let backend = MemoryBackend::default();
+        let old = Secret::OAuth {
+            access_token: "stale".into(),
+            refresh_token: Some("r1".into()),
+            expires_at: Some(10_000),
+            scopes: vec![],
+        };
+        backend.set(&list[0].id, &old).unwrap();
+        let fresh = Secret::OAuth {
+            access_token: "fresh".into(),
+            refresh_token: Some("r2".into()),
+            expires_at: Some(99_999),
+            scopes: vec![],
+        };
+        let refresh = |_: &Account, _: &Secret| Ok(Some(fresh.clone()));
+        let url = "https://gitlab.com/o/r.git";
+        // Inside the margin: the new token is used and saved.
+        let none = |_: &Account| {};
+        let auth = build_with(&list, &backend, url, "/bin/gp", 9_950, &refresh, &none)
+            .unwrap()
+            .unwrap();
+        let env: std::collections::HashMap<_, _> = auth.env().into_iter().collect();
+        assert_eq!(env[ENV_USER], "oauth2");
+        assert_eq!(env[ENV_TOKEN], "fresh");
+        assert_eq!(backend.get(&list[0].id).unwrap(), Some(fresh.clone()));
+        // Far from expiry the stored token is used untouched, even if refreshing would fail.
+        backend.set(&list[0].id, &old).unwrap();
+        let refuse = |_: &Account, _: &Secret| Err(AppError::OAuthReauth("x".into()));
+        let auth = build_with(&list, &backend, url, "/bin/gp", 1, &refuse, &none)
+            .unwrap()
+            .unwrap();
+        let env: std::collections::HashMap<_, _> = auth.env().into_iter().collect();
+        assert_eq!(env[ENV_TOKEN], "stale");
+    }
+
+    #[test]
+    fn refused_refresh_marks_the_account_and_fails_naming_it() {
+        let mut account = acct(ProviderKind::Gitlab, "gitlab.com", "bob", true, true);
+        account.auth_kind = AuthKind::Oauth;
+        let list = vec![account];
+        let backend = MemoryBackend::default();
+        let old = Secret::OAuth {
+            access_token: "stale".into(),
+            refresh_token: Some("r1".into()),
+            expires_at: Some(10_000),
+            scopes: vec![],
+        };
+        backend.set(&list[0].id, &old).unwrap();
+        let refuse = |_: &Account, _: &Secret| Err(AppError::OAuthReauth("x".into()));
+        let marked = std::cell::RefCell::new(Vec::new());
+        let mark = |a: &Account| marked.borrow_mut().push(a.id.clone());
+        let url = "https://gitlab.com/o/r.git";
+        let Err(AppError::OAuthReauth(message)) =
+            build_with(&list, &backend, url, "/bin/gp", 9_950, &refuse, &mark)
+        else {
+            panic!("expected a re-sign-in error")
+        };
+        assert_eq!(
+            message,
+            "Your GitLab sign-in for @bob expired, sign in again"
+        );
+        assert_eq!(*marked.borrow(), vec![list[0].id.clone()]);
+    }
+
+    #[test]
+    fn transient_refresh_failures_fall_back_to_running_git_without_credentials() {
+        let mut account = acct(ProviderKind::Gitlab, "gitlab.com", "bob", true, true);
+        account.auth_kind = AuthKind::Oauth;
+        let list = vec![account];
+        let backend = MemoryBackend::default();
+        backend
+            .set(
+                &list[0].id,
+                &Secret::OAuth {
+                    access_token: "stale".into(),
+                    refresh_token: Some("r1".into()),
+                    expires_at: Some(10_000),
+                    scopes: vec![],
+                },
+            )
+            .unwrap();
+        let down = |_: &Account, _: &Secret| Err(AppError::Network("down".into()));
+        let marked = std::cell::Cell::new(false);
+        let mark = |_: &Account| marked.set(true);
+        let url = "https://gitlab.com/o/r.git";
+        let result = build_with(&list, &backend, url, "/bin/gp", 9_950, &down, &mark);
+        assert!(matches!(result, Ok(None)));
+        assert!(!marked.get());
+    }
+
+    #[test]
     fn builds_env_without_putting_the_token_in_arguments() {
         let list = vec![acct(
             ProviderKind::Github,
@@ -248,6 +426,7 @@ mod tests {
             "https://github.com/o/r.git",
             "/bin/gitpurr",
         )
+        .unwrap()
         .unwrap();
         let env: std::collections::HashMap<_, _> = auth.env().into_iter().collect();
         assert_eq!(env["GIT_ASKPASS"], "/bin/gitpurr");
@@ -263,6 +442,7 @@ mod tests {
                 "https://github.com/o/r",
                 "x"
             )
+            .unwrap()
             .is_none()
         );
     }
@@ -286,7 +466,9 @@ mod tests {
                 },
             )
             .unwrap();
-        let auth = build(&list, &backend, "https://bitbucket.org/w/r.git", "x").unwrap();
+        let auth = build(&list, &backend, "https://bitbucket.org/w/r.git", "x")
+            .unwrap()
+            .unwrap();
         let env: std::collections::HashMap<_, _> = auth.env().into_iter().collect();
         assert_eq!(env[ENV_USER], "x-bitbucket-api-token-auth");
     }

@@ -55,6 +55,18 @@ pub enum AppError {
     /// The hosting repository or pull request does not exist (or the account cannot see it).
     #[error("{0}")]
     NotFound(String),
+    /// The sign-in code expired before the user authorized it.
+    #[error("{0}")]
+    OAuthExpired(String),
+    /// The user denied access on the provider page.
+    #[error("{0}")]
+    OAuthDenied(String),
+    /// The OAuth session expired and cannot be refreshed: the user must sign in again.
+    #[error("{0}")]
+    OAuthReauth(String),
+    /// OAuth sign-in is not configured or not enabled for the provider.
+    #[error("{0}")]
+    OAuthUnavailable(String),
     /// The OS keychain is missing or refused access; secrets are never stored elsewhere.
     #[error("{0}")]
     SecretStorage(String),
@@ -83,6 +95,10 @@ impl AppError {
             AppError::NoAccount(_) => "noAccount",
             AppError::NotFound(_) => "notFound",
             AppError::SecretStorage(_) => "secretStorage",
+            AppError::OAuthExpired(_) => "oauthExpired",
+            AppError::OAuthDenied(_) => "oauthDenied",
+            AppError::OAuthUnavailable(_) => "oauthUnavailable",
+            AppError::OAuthReauth(_) => "oauthReauth",
         }
     }
 }

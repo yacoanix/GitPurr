@@ -224,6 +224,7 @@ pub fn read_remotes(path: &str) -> crate::error::AppResult<RemoteSet> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::integrations::AuthKind;
 
     fn loc(url: &str) -> Option<(String, String)> {
         parse_remote_url(url).map(|l| (l.host, l.path))
@@ -332,6 +333,8 @@ mod tests {
             created_at: 0,
             use_for_git: false,
             is_default: default,
+            auth_kind: AuthKind::Token,
+            needs_reauth: false,
         }
     }
 
