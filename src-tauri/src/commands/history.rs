@@ -44,3 +44,11 @@ pub async fn get_blame(
     .await
     .map_err(join_error)?
 }
+
+/// Paths of the files tracked at HEAD, for the file history picker.
+#[tauri::command]
+pub async fn list_repo_files(path: String) -> AppResult<Vec<String>> {
+    tauri::async_runtime::spawn_blocking(move || history::list_files(&path))
+        .await
+        .map_err(join_error)?
+}

@@ -20,6 +20,7 @@ import { promptGoTo, runGoToHead } from "$lib/stores/goto";
 import { rebaseUi } from "$lib/stores/rebase.svelte";
 import { menuState } from "$lib/stores/menu.svelte";
 import { createBranchFromHead, runToolbarAction } from "$lib/stores/menuactions";
+import { getHistory } from "$lib/stores/history.svelte";
 import { getRepoOps, opsUi } from "$lib/stores/ops.svelte";
 import { toggleDetail, toggleSidebar } from "$lib/stores/layout";
 import { settingsUi, toggleSettings, toggleShortcuts } from "$lib/stores/settings.svelte";
@@ -78,6 +79,9 @@ export function runShortcut(match: Match): boolean {
       return true;
     case "goTo":
       if (tab && !isAwayFromTabs()) void promptGoTo(tab.id);
+      return true;
+    case "fileHistory":
+      if (tab && !isAwayFromTabs()) void getHistory(tab.id).openPicker();
       return true;
     case "newTab":
       showWelcome();
