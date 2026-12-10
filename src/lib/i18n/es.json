@@ -81,6 +81,7 @@
   "detail.resize": "Redimensionar el panel de detalles",
   "detail.files": "{count} archivos modificados",
   "detail.files.one": "1 archivo modificado",
+  "detail.files.showAll": "Mostrar {count} archivos más",
   "detail.filesNone": "Sin cambios en archivos",
   "detail.filesView.list": "Lista plana",
   "detail.filesView.tree": "Vista de árbol",

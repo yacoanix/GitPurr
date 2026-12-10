@@ -81,6 +81,7 @@
   "detail.resize": "Resize details panel",
   "detail.files": "{count} files changed",
   "detail.files.one": "1 file changed",
+  "detail.files.showAll": "Show {count} more files",
   "detail.filesNone": "No file changes",
   "detail.filesView.list": "Flat list",
   "detail.filesView.tree": "Tree view",

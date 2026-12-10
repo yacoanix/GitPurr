@@ -25,4 +25,6 @@ pub mod tags;
 pub mod worktree;
 
 #[cfg(test)]
+mod bench;
+#[cfg(test)]
 pub mod test_utils;
