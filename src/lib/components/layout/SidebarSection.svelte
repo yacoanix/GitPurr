@@ -37,15 +37,15 @@
 
 <style>
   section {
-    margin-top: 10px;
+    margin-top: 14px;
     padding-bottom: 2px;
   }
   .head {
     display: flex;
     align-items: center;
-    background: var(--surface-2);
-    border-top: 1px solid var(--border);
-    border-bottom: 1px solid var(--border);
+    background: var(--surface-3);
+    border-top: 1px solid var(--border-strong);
+    border-bottom: 1px solid var(--border-strong);
   }
   .body {
     padding-top: 3px;
@@ -76,10 +76,11 @@
     display: flex;
     align-items: center;
     gap: 6px;
+    min-height: calc(var(--row-h, 26px) - 2px);
     padding: 5px 12px;
     border: none;
     background: transparent;
-    color: var(--text-muted);
+    color: var(--text);
     font: inherit;
     text-align: left;
     cursor: pointer;
@@ -101,7 +102,7 @@
   }
   .title {
     flex: 1;
-    font-size: calc(10.5px * var(--ui-scale, 1));
+    font-size: calc(11px * var(--ui-scale, 1));
     font-weight: 700;
     letter-spacing: 0.12em;
     text-transform: uppercase;

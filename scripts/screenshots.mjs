@@ -203,6 +203,15 @@ const scenes = [
     },
   },
   {
+    name: "tabs-multiple",
+    en: true,
+    tabs: ["/mock/solo", "/mock/blog", "/mock/dotfiles", REPO],
+    run: async (page) => {
+      await waitGraph(page);
+      await selectRow(page, 4);
+    },
+  },
+  {
     name: "graph-single-branch",
     tabs: ["/mock/solo"],
     run: async (page) => {
@@ -709,7 +718,12 @@ async function runScene(scene, theme, lang) {
         );
       localStorage.setItem("gitpurr.identitySkipped", "1");
     },
-    { theme, lang, tabs: scene.tabs ?? [], extra: scene.prefs ?? {} },
+    {
+      theme,
+      lang,
+      tabs: scene.tabs ?? [],
+      extra: { ...(args.density ? { density: args.density } : {}), ...(scene.prefs ?? {}) },
+    },
   );
   try {
     await page.goto(`${base}/?mock=${scene.name}${scene.query ?? ""}`, { waitUntil: "load" });

@@ -108,6 +108,21 @@
   }
   :global(:root) {
     --ui-scale: 1;
+    /* Comfortable density (default); compact overrides below. */
+    --toolbar-h: 56px;
+    --ctl-h: 36px;
+    --tab-h: 38px;
+    --head-h: 40px;
+    --row-h: 32px;
+    --status-h: 28px;
+  }
+  :global(:root[data-density="compact"]) {
+    --toolbar-h: 48px;
+    --ctl-h: 30px;
+    --tab-h: 30px;
+    --head-h: 32px;
+    --row-h: 26px;
+    --status-h: 24px;
   }
   @keyframes -global-gp-dialog-in {
     from {
