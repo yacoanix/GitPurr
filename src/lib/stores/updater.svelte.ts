@@ -12,6 +12,8 @@ interface UpdaterState {
   phase: UpdatePhase;
   /** Version offered to the user; `null` when none or dismissed. */
   version: string | null;
+  /** The offered update will ask Windows for administrator permission. */
+  needsAdmin: boolean;
   /** 0..100 while downloading; `null` when the size is unknown. */
   percent: number | null;
   /** Result of the last manual check or install, for the settings dialog. */
@@ -22,6 +24,7 @@ interface UpdaterState {
 export const updater: UpdaterState = $state({
   phase: "idle",
   version: null,
+  needsAdmin: false,
   percent: null,
   result: null,
   error: null,
@@ -47,6 +50,7 @@ export async function checkUpdates(silent: boolean): Promise<CheckResult> {
     const found = await checkForUpdate();
     pending = found;
     updater.version = found?.version ?? null;
+    updater.needsAdmin = found?.needsAdmin ?? false;
     updater.result = found ? "available" : "up-to-date";
     return updater.result;
   } catch (e) {

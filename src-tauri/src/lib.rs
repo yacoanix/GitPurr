@@ -52,6 +52,8 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
             commands::app::app_info,
+            commands::updater::update_needs_elevation,
+            commands::updater::install_update_elevated,
             commands::system::git_version,
             commands::system::git_identity,
             commands::system::git_check,
