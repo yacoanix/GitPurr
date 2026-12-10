@@ -18,7 +18,9 @@ Download the latest installer from [Releases](https://github.com/yacoanix/GitPur
 - **Windows**: `GitPurr_<version>_x64-setup.exe`
 - **Linux**: `.deb` (Ubuntu/Debian), `.rpm` or `.AppImage`
 
-GitPurr needs `git` installed and on your `PATH`. Installed copies update themselves.
+GitPurr needs `git` installed and on your `PATH` (the Windows installer offers to install it with winget; the `.deb`/`.rpm` packages depend on `git`). Installed copies update themselves.
+
+On Windows the installer asks whether to install for **just you** (no administrator rights, `%LOCALAPPDATA%`) or for **all users** (`Program Files`, asks for administrator permission). Installing into a folder you cannot write to is refused with an explanation, and updates of an administrator install ask Windows for permission when needed.
 
 ## Features
 

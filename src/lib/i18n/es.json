@@ -524,6 +524,7 @@
   "update.available": "GitPurr {version} está disponible",
   "update.install": "Instalar y reiniciar",
   "update.later": "Más tarde",
+  "update.needsAdmin": "Windows pedirá permiso de administrador para instalar esta actualización.",
   "update.downloading": "Descargando actualización… {percent}%",
   "update.downloadingUnknown": "Descargando actualización…",
   "update.installing": "Instalando y reiniciando…",

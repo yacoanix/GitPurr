@@ -18,7 +18,7 @@ import {
 } from "./updater.svelte";
 
 function fakeUpdate(install = vi.fn().mockResolvedValue(undefined)) {
-  return { version: "1.2.3", notes: null, install };
+  return { version: "1.2.3", notes: null, needsAdmin: false, install };
 }
 
 beforeEach(() => {
@@ -28,6 +28,7 @@ beforeEach(() => {
   relaunchApp.mockReset();
   updater.phase = "idle";
   updater.version = null;
+  updater.needsAdmin = false;
   updater.percent = null;
   updater.result = null;
   updater.error = null;
@@ -51,6 +52,15 @@ describe("checkUpdates", () => {
     expect(await checkUpdates(false)).toBe("available");
     expect(updater.version).toBe("1.2.3");
     expect(updater.phase).toBe("idle");
+  });
+
+  it("flags updates that need administrator permission", async () => {
+    checkForUpdate.mockResolvedValue({ ...fakeUpdate(), needsAdmin: true });
+    await checkUpdates(false);
+    expect(updater.needsAdmin).toBe(true);
+    checkForUpdate.mockResolvedValue(null);
+    await checkUpdates(false);
+    expect(updater.needsAdmin).toBe(false);
   });
 
   it("reports up to date", async () => {
