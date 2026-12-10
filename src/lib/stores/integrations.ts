@@ -70,6 +70,7 @@ const ERROR_KEYS: Record<string, MessageKey> = {
   oauthExpired: "integrations.oauth.error.expired",
   oauthDenied: "integrations.oauth.error.denied",
   oauthUnavailable: "integrations.oauth.error.unavailable",
+  oauthReauth: "integrations.oauth.error.reauth",
 };
 
 /** i18n key for a failed integrations call, or `null` when the raw message should be shown. */
@@ -80,11 +81,16 @@ export function integrationErrorKey(kind: string | null): MessageKey | null {
 /** Page where the user can revoke GitPurr's access after removing an OAuth account. */
 export const REVOKE_URLS: Partial<Record<ProviderId, string>> = {
   github: "https://github.com/settings/applications",
+  gitlab: "https://gitlab.com/-/user_settings/applications",
 };
 
-/** Whether a host input means github.com, the only host that supports signing in. */
-export function isGithubDotCom(provider: ProviderId, host: string): boolean {
-  return provider === "github" && ["", "github.com"].includes(host.trim().toLowerCase());
+/** Whether the host input is the public host of a provider that supports signing in. */
+export function signInHostOffered(provider: ProviderId, host: string): boolean {
+  const h = host.trim().toLowerCase();
+  return (
+    (provider === "github" && ["", "github.com"].includes(h)) ||
+    (provider === "gitlab" && ["", "gitlab.com"].includes(h))
+  );
 }
 
 /** `m:ss` of a number of seconds, never negative. */

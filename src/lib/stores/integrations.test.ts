@@ -7,9 +7,10 @@ import {
   formatCountdown,
   hostEditable,
   integrationErrorKey,
-  isGithubDotCom,
+  signInHostOffered,
   secondsLeft,
   mergeRepos,
+  REVOKE_URLS,
   needsUsername,
   repoCloneUrl,
 } from "./integrations";
@@ -26,6 +27,7 @@ function account(over: Partial<Account>): Account {
     useForGit: true,
     isDefault: false,
     authKind: "token",
+    needsReauth: false,
     ...over,
   };
 }
@@ -39,11 +41,20 @@ describe("oauth helpers", () => {
     expect(secondsLeft(10_000, 20_000)).toBe(0);
   });
 
-  it("only github.com supports signing in", () => {
-    expect(isGithubDotCom("github", "")).toBe(true);
-    expect(isGithubDotCom("github", " GitHub.com ")).toBe(true);
-    expect(isGithubDotCom("github", "ghe.corp")).toBe(false);
-    expect(isGithubDotCom("gitlab", "github.com")).toBe(false);
+  it("only github.com and gitlab.com support signing in", () => {
+    expect(signInHostOffered("github", "")).toBe(true);
+    expect(signInHostOffered("github", " GitHub.com ")).toBe(true);
+    expect(signInHostOffered("github", "ghe.corp")).toBe(false);
+    expect(signInHostOffered("gitlab", "gitlab.com")).toBe(true);
+    expect(signInHostOffered("gitlab", "git.corp")).toBe(false);
+    expect(signInHostOffered("gitlab", "github.com")).toBe(false);
+    expect(signInHostOffered("bitbucket", "bitbucket.org")).toBe(false);
+  });
+
+  it("knows where to revoke each provider", () => {
+    expect(REVOKE_URLS.gitlab).toBe("https://gitlab.com/-/user_settings/applications");
+    expect(REVOKE_URLS.github).toBe("https://github.com/settings/applications");
+    expect(integrationErrorKey("oauthReauth")).toBe("integrations.oauth.error.reauth");
   });
 
   it("maps oauth errors to messages", () => {

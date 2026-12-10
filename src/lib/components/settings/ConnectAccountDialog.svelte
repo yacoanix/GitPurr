@@ -21,7 +21,7 @@
     formatCountdown,
     hostEditable,
     integrationErrorKey,
-    isGithubDotCom,
+    signInHostOffered,
     needsUsername,
     secondsLeft,
   } from "$lib/stores/integrations";
@@ -57,7 +57,7 @@
   let timer: ReturnType<typeof setInterval> | undefined;
 
   const ready = $derived(connectReady({ provider, host, username, token }) && !busy);
-  const signInOffered = $derived(isGithubDotCom(provider, host));
+  const signInOffered = $derived(signInHostOffered(provider, host));
   const showTokenForm = $derived(!signInOffered || useToken);
   const providerName = $derived(t(`integrations.provider.${provider}`));
   const locked = $derived(busy || starting);
@@ -69,7 +69,7 @@
   $effect(() => {
     const p = provider;
     const h = host;
-    if (!isGithubDotCom(p, h)) {
+    if (!signInHostOffered(p, h)) {
       oauthOk = false;
       return;
     }

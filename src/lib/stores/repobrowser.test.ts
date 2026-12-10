@@ -54,6 +54,7 @@ function account(id: string, over: Partial<Account> = {}): Account {
     useForGit: true,
     isDefault: false,
     authKind: "token",
+    needsReauth: false,
     ...over,
   };
 }

@@ -67,19 +67,18 @@ impl SecretBackend for KeyringBackend {
 
 /// Replaces an expired OAuth `secret` of `account` with a refreshed one, saving it. When the
 /// provider cannot refresh, the secret is returned as is.
-pub fn refreshed<B: SecretBackend>(
+/// The clock and the provider call are injected for the tests.
+pub fn refreshed_with<B: SecretBackend>(
     backend: &B,
     account: &Account,
     secret: Secret,
+    now: u64,
+    refresh: &dyn Fn(&Account, &Secret) -> AppResult<Option<Secret>>,
 ) -> AppResult<Secret> {
-    if !secret.is_expired(now_secs()) {
+    if !secret.is_expired(now) {
         return Ok(secret);
     }
-    match account
-        .provider
-        .implementation()
-        .refresh_oauth(account, &secret)?
-    {
+    match refresh(account, &secret)? {
         Some(fresh) => {
             backend.set(&account.id, &fresh)?;
             Ok(fresh)
@@ -126,14 +125,46 @@ impl<B: SecretBackend> AccountStore<B> {
     }
 
     /// The secret of an account; an expired OAuth token is refreshed (and saved) first.
+    /// A refresh the provider refuses marks the account as needing a new sign-in.
     pub fn secret(&self, id: &str) -> AppResult<Secret> {
+        self.secret_with(id, now_secs(), &|a, s| {
+            a.provider.implementation().refresh_oauth(a, s)
+        })
+    }
+
+    /// [`AccountStore::secret`] with the clock and the provider call injected.
+    pub fn secret_with(
+        &self,
+        id: &str,
+        now: u64,
+        refresh: &dyn Fn(&Account, &Secret) -> AppResult<Option<Secret>>,
+    ) -> AppResult<Secret> {
         let secret = self.backend.get(id)?.ok_or_else(|| {
             AppError::SecretStorage("the token of this account is missing from the keychain".into())
         })?;
-        if secret.is_expired(now_secs()) {
-            return refreshed(&self.backend, &self.get(id)?, secret);
+        if !secret.is_expired(now) {
+            return Ok(secret);
         }
-        Ok(secret)
+        let account = self.get(id)?;
+        match refreshed_with(&self.backend, &account, secret, now, refresh) {
+            Err(e @ AppError::OAuthReauth(_)) => {
+                self.set_needs_reauth(id, true)?;
+                Err(e)
+            }
+            other => other,
+        }
+    }
+
+    fn set_needs_reauth(&self, id: &str, value: bool) -> AppResult<()> {
+        let _guard = write_guard();
+        let mut list = self.list();
+        if let Some(account) = list.iter_mut().find(|a| a.id == id)
+            && account.needs_reauth != value
+        {
+            account.needs_reauth = value;
+            save(&self.file, &list)?;
+        }
+        Ok(())
     }
 
     /// Saves (or refreshes) the account of `user` on `host`. The secret is stored first so a
@@ -163,6 +194,7 @@ impl<B: SecretBackend> AccountStore<B> {
             use_for_git: existing.is_none_or(|i| list[i].use_for_git),
             is_default: existing.map_or(first_of_host, |i| list[i].is_default || first_of_host),
             auth_kind: secret.auth_kind(),
+            needs_reauth: false,
         };
         match existing {
             Some(i) => list[i] = account.clone(),
@@ -470,6 +502,108 @@ pub mod tests {
             .add(ProviderKind::Github, "github.com", &user("o"), &expired)
             .unwrap();
         assert_eq!(s.secret(&a.id).unwrap(), expired);
+    }
+
+    fn expiring(access: &str, expires_at: u64) -> Secret {
+        Secret::OAuth {
+            access_token: access.into(),
+            refresh_token: Some("r1".into()),
+            expires_at: Some(expires_at),
+            scopes: vec![],
+        }
+    }
+
+    #[test]
+    fn store_refreshes_inside_the_expiry_margin_and_saves_the_rotation() {
+        let dir = tempfile::tempdir().unwrap();
+        let s = store(dir.path());
+        let a = s
+            .add(
+                ProviderKind::Gitlab,
+                "gitlab.com",
+                &user("o"),
+                &expiring("old", 10_000),
+            )
+            .unwrap();
+        let fresh = Secret::OAuth {
+            access_token: "new".into(),
+            refresh_token: Some("r2".into()),
+            expires_at: Some(20_000),
+            scopes: vec![],
+        };
+        let calls = std::cell::Cell::new(0);
+        let refresh = |_: &Account, _: &Secret| {
+            calls.set(calls.get() + 1);
+            Ok(Some(fresh.clone()))
+        };
+        // Well before the margin: no refresh.
+        assert_eq!(
+            s.secret_with(&a.id, 1_000, &refresh).unwrap(),
+            expiring("old", 10_000)
+        );
+        assert_eq!(calls.get(), 0);
+        // Inside the 60 s margin: refreshed and persisted (rotated refresh token included).
+        assert_eq!(s.secret_with(&a.id, 9_950, &refresh).unwrap(), fresh);
+        assert_eq!(calls.get(), 1);
+        assert_eq!(s.backend.map.borrow().get(&a.id), Some(&fresh));
+        assert_eq!(s.secret_with(&a.id, 9_960, &refresh).unwrap(), fresh);
+        assert_eq!(calls.get(), 1);
+    }
+
+    #[test]
+    fn refused_refresh_marks_the_account_until_it_signs_in_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let s = store(dir.path());
+        let a = s
+            .add(
+                ProviderKind::Gitlab,
+                "gitlab.com",
+                &user("o"),
+                &expiring("old", 10),
+            )
+            .unwrap();
+        assert!(!a.needs_reauth);
+        let refuse = |_: &Account, _: &Secret| Err(AppError::OAuthReauth("again".into()));
+        let err = s.secret_with(&a.id, 100, &refuse).unwrap_err();
+        assert!(matches!(err, AppError::OAuthReauth(_)));
+        assert!(s.get(&a.id).unwrap().needs_reauth);
+        let again = s
+            .add(
+                ProviderKind::Gitlab,
+                "gitlab.com",
+                &user("o"),
+                &expiring("fresh", 99_999),
+            )
+            .unwrap();
+        assert!(!again.needs_reauth);
+        // A network failure leaves the account alone.
+        let down = |_: &Account, _: &Secret| Err(AppError::Network("down".into()));
+        s.add(
+            ProviderKind::Gitlab,
+            "gitlab.com",
+            &user("o"),
+            &expiring("x", 10),
+        )
+        .unwrap();
+        assert!(s.secret_with(&a.id, 100, &down).is_err());
+        assert!(!s.get(&a.id).unwrap().needs_reauth);
+    }
+
+    #[test]
+    fn refreshed_with_keeps_the_secret_when_the_provider_cannot_refresh() {
+        let dir = tempfile::tempdir().unwrap();
+        let s = store(dir.path());
+        let a = s
+            .add(
+                ProviderKind::Github,
+                "github.com",
+                &user("o"),
+                &expiring("old", 10),
+            )
+            .unwrap();
+        let none = |_: &Account, _: &Secret| Ok(None);
+        let kept = refreshed_with(&s.backend, &a, expiring("old", 10), 100, &none).unwrap();
+        assert_eq!(kept, expiring("old", 10));
     }
 
     #[test]

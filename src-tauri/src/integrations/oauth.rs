@@ -28,6 +28,8 @@ pub struct DeviceCode {
     pub device_code: String,
     pub user_code: String,
     pub verification_uri: String,
+    /// Same page with the code already filled in, when the provider offers it.
+    pub verification_uri_complete: Option<String>,
     pub expires_in: u64,
     pub interval: u64,
 }
@@ -100,6 +102,7 @@ pub fn parse_device_code(json: &Value) -> AppResult<DeviceCode> {
         device_code: str_of(json, "device_code").ok_or_else(unexpected)?,
         user_code: str_of(json, "user_code").ok_or_else(unexpected)?,
         verification_uri: str_of(json, "verification_uri").ok_or_else(unexpected)?,
+        verification_uri_complete: str_of(json, "verification_uri_complete"),
         expires_in: json
             .get("expires_in")
             .and_then(Value::as_u64)
@@ -192,6 +195,55 @@ pub fn request_device_code(http: &dyn JsonPost, cfg: &OAuthConfig) -> AppResult<
     parse_device_code(&http.post_json(&cfg.device_code_url, &body)?)
 }
 
+/// Exchanges the refresh token of `secret` for new tokens. Providers that rotate refresh tokens
+/// (GitLab) send a new one, which replaces the old; otherwise the old one is kept. A refused
+/// refresh token means the user has to sign in again.
+pub fn refresh_secret(
+    http: &dyn JsonPost,
+    cfg: &OAuthConfig,
+    secret: &Secret,
+    now: u64,
+) -> AppResult<Secret> {
+    let Secret::OAuth {
+        refresh_token: Some(old),
+        scopes,
+        ..
+    } = secret
+    else {
+        return Err(AppError::OAuthReauth(
+            "the session cannot be refreshed".into(),
+        ));
+    };
+    let body = json!({
+        "client_id": cfg.client_id,
+        "grant_type": "refresh_token",
+        "refresh_token": old,
+    });
+    let answer = http.post_json(&cfg.token_url, &body)?;
+    if let Some(code) = str_of(&answer, "error") {
+        return Err(match code.as_str() {
+            "invalid_grant" | "invalid_token" | "expired_token" | "access_denied" => {
+                AppError::OAuthReauth("the session expired, sign in again".into())
+            }
+            other => map_error_code(other),
+        });
+    }
+    match parse_token_response(&answer, now)? {
+        PollStep::Granted(mut tokens) => {
+            if tokens.refresh_token.is_none() {
+                tokens.refresh_token = Some(old.clone());
+            }
+            if tokens.scopes.is_empty() {
+                tokens.scopes = scopes.clone();
+            }
+            Ok(tokens.into_secret())
+        }
+        _ => Err(AppError::Network(
+            "unexpected answer to the refresh request".into(),
+        )),
+    }
+}
+
 // -------------------------------------------------------------------- polling
 
 /// Polls the token endpoint until the user approves, denies, the code expires or `cancel` is
@@ -277,6 +329,7 @@ pub struct Session {
 pub struct DeviceCodeInfo {
     pub session_id: String,
     pub user_code: String,
+    /// Page to open: the one with the code filled in when the provider offers it.
     pub verification_uri: String,
     pub expires_in: u64,
     pub interval: u64,
@@ -301,7 +354,10 @@ impl OAuthSessions {
         let info = DeviceCodeInfo {
             session_id: id.clone(),
             user_code: code.user_code.clone(),
-            verification_uri: code.verification_uri.clone(),
+            verification_uri: code
+                .verification_uri_complete
+                .clone()
+                .unwrap_or_else(|| code.verification_uri.clone()),
             expires_in: code.expires_in,
             interval: code.interval,
         };
@@ -361,9 +417,105 @@ mod tests {
             device_code: "dc".into(),
             user_code: "ABCD-1234".into(),
             verification_uri: "https://example.test/verify".into(),
+            verification_uri_complete: None,
             expires_in,
             interval,
         }
+    }
+
+    fn oauth_secret(refresh: Option<&str>) -> Secret {
+        Secret::OAuth {
+            access_token: "old-access".into(),
+            refresh_token: refresh.map(str::to_string),
+            expires_at: Some(1),
+            scopes: vec!["api".into()],
+        }
+    }
+
+    #[test]
+    fn parses_the_gitlab_device_code_and_prefers_the_complete_uri() {
+        let parsed = parse_device_code(&json!({
+            "device_code": "dc", "user_code": "ABCD1234",
+            "verification_uri": "https://gitlab.com/oauth/device",
+            "verification_uri_complete": "https://gitlab.com/oauth/device?user_code=ABCD1234",
+            "expires_in": 300, "interval": 5
+        }))
+        .unwrap();
+        assert_eq!(parsed.expires_in, 300);
+        let sessions = OAuthSessions::default();
+        let (_, info) = sessions.start(
+            super::super::ProviderKind::Gitlab,
+            "gitlab.com",
+            cfg(),
+            parsed,
+        );
+        assert_eq!(info.user_code, "ABCD1234");
+        assert_eq!(
+            info.verification_uri,
+            "https://gitlab.com/oauth/device?user_code=ABCD1234"
+        );
+    }
+
+    #[test]
+    fn parses_the_gitlab_token_with_expiry_and_refresh_token() {
+        let step = parse_token_response(
+            &json!({ "access_token": "a", "token_type": "Bearer", "expires_in": 7200,
+                     "refresh_token": "r", "scope": "api read_user", "created_at": 1 }),
+            1000,
+        )
+        .unwrap();
+        let PollStep::Granted(t) = step else {
+            panic!("not granted")
+        };
+        assert_eq!(t.expires_at, Some(8200));
+        assert_eq!(t.refresh_token.as_deref(), Some("r"));
+        assert_eq!(t.scopes, vec!["api", "read_user"]);
+    }
+
+    #[test]
+    fn refresh_rotates_the_refresh_token() {
+        let http = Scripted::new(vec![Ok(json!({
+            "access_token": "new-access", "refresh_token": "new-refresh", "expires_in": 7200
+        }))]);
+        let fresh = refresh_secret(&http, &cfg(), &oauth_secret(Some("old-refresh")), 100).unwrap();
+        assert_eq!(
+            fresh,
+            Secret::OAuth {
+                access_token: "new-access".into(),
+                refresh_token: Some("new-refresh".into()),
+                expires_at: Some(7300),
+                scopes: vec!["api".into()],
+            }
+        );
+        assert_eq!(
+            http.bodies.borrow()[0],
+            json!({ "client_id": "cid", "grant_type": "refresh_token",
+                    "refresh_token": "old-refresh" })
+        );
+    }
+
+    #[test]
+    fn refresh_keeps_the_old_refresh_token_when_none_is_sent() {
+        let http = Scripted::new(vec![Ok(json!({ "access_token": "n", "expires_in": 60 }))]);
+        let fresh = refresh_secret(&http, &cfg(), &oauth_secret(Some("keep")), 0).unwrap();
+        let Secret::OAuth { refresh_token, .. } = fresh else {
+            panic!("not oauth")
+        };
+        assert_eq!(refresh_token.as_deref(), Some("keep"));
+    }
+
+    #[test]
+    fn refresh_failures_ask_for_a_new_sign_in() {
+        let http = Scripted::new(vec![err("invalid_grant")]);
+        let result = refresh_secret(&http, &cfg(), &oauth_secret(Some("r")), 0);
+        assert!(matches!(result, Err(AppError::OAuthReauth(_))));
+        let http = Scripted::new(vec![]);
+        let result = refresh_secret(&http, &cfg(), &oauth_secret(None), 0);
+        assert!(matches!(result, Err(AppError::OAuthReauth(_))));
+        assert!(http.bodies.borrow().is_empty());
+        let http = Scripted::new(vec![Err(AppError::Network("down".into()))]);
+        let result = refresh_secret(&http, &cfg(), &oauth_secret(Some("r")), 0);
+        assert!(matches!(result, Err(AppError::Network(_))));
     }
 
     /// Answers from a script and records the bodies it was asked with.

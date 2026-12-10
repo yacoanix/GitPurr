@@ -12,9 +12,10 @@
 //!
 //! SSH remotes and hosts without a matching account are left to the system as before.
 
-use super::Account;
 use super::store::{self, SecretBackend};
-use crate::error::AppError;
+use super::{Account, Secret};
+use crate::error::{AppError, AppResult};
+use crate::recent::now_secs;
 
 pub const ENV_HOST: &str = "GITPURR_ASKPASS_HOST";
 pub const ENV_USER: &str = "GITPURR_ASKPASS_USER";
@@ -120,9 +121,23 @@ fn build<B: SecretBackend>(
     url: &str,
     exe: &str,
 ) -> Option<GitAuth> {
+    build_with(accounts, backend, url, exe, now_secs(), &|a, s| {
+        a.provider.implementation().refresh_oauth(a, s)
+    })
+}
+
+/// [`build`] with the clock and the provider refresh injected.
+fn build_with<B: SecretBackend>(
+    accounts: &[Account],
+    backend: &B,
+    url: &str,
+    exe: &str,
+    now: u64,
+    refresh: &dyn Fn(&Account, &Secret) -> AppResult<Option<Secret>>,
+) -> Option<GitAuth> {
     let account = select_account(accounts, url)?;
     let secret = backend.get(&account.id).ok().flatten()?;
-    let secret = store::refreshed(backend, account, secret).ok()?;
+    let secret = store::refreshed_with(backend, account, secret, now, refresh).ok()?;
     let user = account.provider.implementation().git_username(account);
     Some(GitAuth::new(exe, &account.host, &user, secret.token()))
 }
@@ -159,7 +174,7 @@ pub fn for_repo(path: &str, args: &[&str]) -> Option<GitAuth> {
 #[cfg(test)]
 mod tests {
     use super::super::store::tests::MemoryBackend;
-    use super::super::{AuthKind, ProviderKind, Secret};
+    use super::super::{AuthKind, ProviderKind};
     use super::*;
 
     fn acct(provider: ProviderKind, host: &str, user: &str, default: bool, git: bool) -> Account {
@@ -174,6 +189,7 @@ mod tests {
             use_for_git: git,
             is_default: default,
             auth_kind: AuthKind::Token,
+            needs_reauth: false,
         }
     }
 
@@ -223,6 +239,43 @@ mod tests {
     fn disabled_accounts_are_never_used() {
         let list = vec![acct(ProviderKind::Github, "github.com", "a", true, false)];
         assert!(select_account(&list, "https://github.com/o/r").is_none());
+    }
+
+    #[test]
+    fn expired_gitlab_oauth_token_is_refreshed_and_used_with_oauth2() {
+        let mut account = acct(ProviderKind::Gitlab, "gitlab.com", "bob", true, true);
+        account.auth_kind = AuthKind::Oauth;
+        let list = vec![account];
+        let backend = MemoryBackend::default();
+        let old = Secret::OAuth {
+            access_token: "stale".into(),
+            refresh_token: Some("r1".into()),
+            expires_at: Some(10_000),
+            scopes: vec![],
+        };
+        backend.set(&list[0].id, &old).unwrap();
+        let fresh = Secret::OAuth {
+            access_token: "fresh".into(),
+            refresh_token: Some("r2".into()),
+            expires_at: Some(99_999),
+            scopes: vec![],
+        };
+        let refresh = |_: &Account, _: &Secret| Ok(Some(fresh.clone()));
+        let url = "https://gitlab.com/o/r.git";
+        // Inside the margin: the new token is used and saved.
+        let auth = build_with(&list, &backend, url, "/bin/gp", 9_950, &refresh).unwrap();
+        let env: std::collections::HashMap<_, _> = auth.env().into_iter().collect();
+        assert_eq!(env[ENV_USER], "oauth2");
+        assert_eq!(env[ENV_TOKEN], "fresh");
+        assert_eq!(backend.get(&list[0].id).unwrap(), Some(fresh.clone()));
+        // A refused refresh yields no credentials rather than a stale token.
+        backend.set(&list[0].id, &old).unwrap();
+        let refuse = |_: &Account, _: &Secret| Err(AppError::OAuthReauth("x".into()));
+        assert!(build_with(&list, &backend, url, "/bin/gp", 9_950, &refuse).is_none());
+        // Far from expiry the stored token is used untouched.
+        let auth = build_with(&list, &backend, url, "/bin/gp", 1, &refuse).unwrap();
+        let env: std::collections::HashMap<_, _> = auth.env().into_iter().collect();
+        assert_eq!(env[ENV_TOKEN], "stale");
     }
 
     #[test]

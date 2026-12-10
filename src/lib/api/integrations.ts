@@ -18,6 +18,8 @@ export interface Account {
   /** Default account of its provider and host. */
   isDefault: boolean;
   authKind: AuthKind;
+  /** The OAuth session cannot be refreshed: the user has to sign in again. */
+  needsReauth: boolean;
 }
 
 export interface RepoSummary {

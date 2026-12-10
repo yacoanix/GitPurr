@@ -61,6 +61,9 @@ pub enum AppError {
     /// The user denied access on the provider page.
     #[error("{0}")]
     OAuthDenied(String),
+    /// The OAuth session expired and cannot be refreshed: the user must sign in again.
+    #[error("{0}")]
+    OAuthReauth(String),
     /// OAuth sign-in is not configured or not enabled for the provider.
     #[error("{0}")]
     OAuthUnavailable(String),
@@ -95,6 +98,7 @@ impl AppError {
             AppError::OAuthExpired(_) => "oauthExpired",
             AppError::OAuthDenied(_) => "oauthDenied",
             AppError::OAuthUnavailable(_) => "oauthUnavailable",
+            AppError::OAuthReauth(_) => "oauthReauth",
         }
     }
 }
