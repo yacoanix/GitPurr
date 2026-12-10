@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("$lib/api/graph", () => ({
   resolveCommit: vi.fn(),
   loadGraph: vi.fn(),
+  loadGraphPreview: vi.fn(async () => null),
   getGraphRows: vi.fn(),
   findCommitRow: vi.fn(),
   unloadGraph: vi.fn(),

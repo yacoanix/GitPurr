@@ -2,6 +2,7 @@ import {
   findCommitRow,
   getGraphRows,
   loadGraph,
+  loadGraphPreview,
   type CommitRow,
   type GraphMeta,
 } from "$lib/api/graph";
@@ -122,7 +123,27 @@ export class RepoGraph {
     this.loading = true;
     this.error = null;
     try {
-      const meta = await loadGraph(this.path, toBackend(getFilter(this.path)));
+      const filter = toBackend(getFilter(this.path));
+      let fullDone = false;
+      if (!this.meta) {
+        // First load of a big repository: show the first page as soon as the commit-graph
+        // delivers it, while the full walk below keeps running.
+        void loadGraphPreview(this.path, PAGE_SIZE, filter)
+          .then((preview) => {
+            if (!preview || fullDone || generation !== this.generation) return;
+            this.pages.set(0, preview.rows);
+            this.lastUsed = 0;
+            this.meta = {
+              total: preview.rows.length,
+              maxColumns: preview.maxColumns,
+              headSha: preview.headSha,
+            };
+            this.version++;
+          })
+          .catch(() => {});
+      }
+      const meta = await loadGraph(this.path, filter);
+      fullDone = true;
       const first = meta.total > 0 ? await getGraphRows(this.path, 0, PAGE_SIZE) : [];
       if (generation !== this.generation) return;
       this.pages.clear();
