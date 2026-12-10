@@ -36,6 +36,7 @@
       {#each SETTINGS_SECTIONS as section (section)}
         <button
           class="nav-item"
+          data-testid="settings-nav-{section}"
           class:active={settingsUi.section === section}
           aria-current={settingsUi.section === section ? "page" : undefined}
           onclick={() => (settingsUi.section = section)}
