@@ -46,6 +46,7 @@
   <div class="update">
     <button
       class="check"
+      data-testid="check-updates"
       disabled={updater.phase !== "idle"}
       onclick={() => void checkUpdates(false)}
     >

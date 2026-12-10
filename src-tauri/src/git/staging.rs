@@ -178,10 +178,11 @@ fn raw_file(repo: &Repository, file_path: &str, staged: bool) -> AppResult<(RawF
     let (kind, mode_file) = match delta.status() {
         Delta::Added | Delta::Untracked => (FileKind::Added, delta.new_file()),
         Delta::Deleted => (FileKind::Deleted, delta.old_file()),
-        Delta::Modified => (FileKind::Modified, delta.new_file()),
+        // A staged rename is edited at its new path; the old path stays deleted in the index.
+        Delta::Modified | Delta::Renamed | Delta::Copied => (FileKind::Modified, delta.new_file()),
         _ => {
             return Err(AppError::Other(
-                "only added, modified and deleted files can be partially staged".into(),
+                "only added, modified, renamed and deleted files can be partially staged".into(),
             ));
         }
     };
@@ -769,5 +770,235 @@ mod tests {
         )
         .unwrap();
         assert_eq!(git_out(&fx, &["show", ":my file.txt"]), "a\nc\nB\n");
+    }
+
+    #[test]
+    fn stages_a_change_at_the_very_start_and_end_of_a_file() {
+        let fx = Fixture::new();
+        fx.commit("a.txt", &numbered(20), "first");
+        let changed = numbered(20)
+            .replacen("l1\n", "FIRST\n", 1)
+            .replace("l20\n", "LAST\n");
+        write(&fx, "a.txt", &changed);
+        let d = get_working_diff(fx.path_str(), "a.txt", false, None).unwrap();
+        assert_eq!(d.hunks.len(), 2);
+        // Only the replacement of the last line (-l20, +LAST).
+        apply_patch_selection(
+            fx.path_str(),
+            "a.txt",
+            false,
+            1,
+            None,
+            Some(&[3, 4]),
+            PatchAction::Stage,
+        )
+        .unwrap();
+        let cached = git_out(&fx, &["show", ":a.txt"]);
+        assert_eq!(cached, numbered(19) + "LAST\n");
+        // Now the first line: only the addition, keeping the old line.
+        let d = get_working_diff(fx.path_str(), "a.txt", false, None).unwrap();
+        let add = d.hunks[0]
+            .lines
+            .iter()
+            .position(|l| l.content == "FIRST")
+            .unwrap() as u32;
+        apply_patch_selection(
+            fx.path_str(),
+            "a.txt",
+            false,
+            0,
+            None,
+            Some(&[add]),
+            PatchAction::Stage,
+        )
+        .unwrap();
+        let cached = git_out(&fx, &["show", ":a.txt"]);
+        assert!(cached.starts_with("l1\nFIRST\nl2\n"), "{cached}");
+    }
+
+    #[test]
+    fn stages_only_a_deletion() {
+        let fx = Fixture::new();
+        fx.commit("a.txt", "1\n2\n3\n4\n", "first");
+        write(&fx, "a.txt", "1\n4\n");
+        let d = get_working_diff(fx.path_str(), "a.txt", false, None).unwrap();
+        let del3 = d.hunks[0]
+            .lines
+            .iter()
+            .position(|l| l.content == "3")
+            .unwrap() as u32;
+        apply_patch_selection(
+            fx.path_str(),
+            "a.txt",
+            false,
+            0,
+            None,
+            Some(&[del3]),
+            PatchAction::Stage,
+        )
+        .unwrap();
+        assert_eq!(git_out(&fx, &["show", ":a.txt"]), "1\n2\n4\n");
+    }
+
+    #[test]
+    fn stages_only_some_deleted_lines_of_a_deleted_file() {
+        let fx = Fixture::new();
+        fx.commit("a.txt", "1\n2\n3\n", "first");
+        std::fs::remove_file(fx.dir.path().join("a.txt")).unwrap();
+        apply_patch_selection(
+            fx.path_str(),
+            "a.txt",
+            false,
+            0,
+            None,
+            Some(&[1]),
+            PatchAction::Stage,
+        )
+        .unwrap();
+        assert_eq!(git_out(&fx, &["show", ":a.txt"]), "1\n3\n");
+    }
+
+    #[test]
+    fn partial_selection_keeps_crlf_line_endings() {
+        let fx = Fixture::new();
+        fx.commit("a.txt", "a\r\nb\r\nc\r\nd\r\n", "first");
+        write(&fx, "a.txt", "a\r\nB\r\nC\r\nd\r\n");
+        // a, -b, -c, +B, +C, d : stage only -b and +B.
+        apply_patch_selection(
+            fx.path_str(),
+            "a.txt",
+            false,
+            0,
+            None,
+            Some(&[1, 3]),
+            PatchAction::Stage,
+        )
+        .unwrap();
+        assert_eq!(git_out(&fx, &["show", ":a.txt"]), "a\r\nc\r\nB\r\nd\r\n");
+        // Unstage that same pair again.
+        let sd = get_working_diff(fx.path_str(), "a.txt", true, None).unwrap();
+        let idx: Vec<u32> = sd.hunks[0]
+            .lines
+            .iter()
+            .enumerate()
+            .filter(|(_, l)| l.kind != crate::git::diff::LineKind::Context)
+            .map(|(i, _)| i as u32)
+            .collect();
+        apply_patch_selection(
+            fx.path_str(),
+            "a.txt",
+            true,
+            0,
+            None,
+            Some(&idx),
+            PatchAction::Unstage,
+        )
+        .unwrap();
+        assert_eq!(git_out(&fx, &["show", ":a.txt"]), "a\r\nb\r\nc\r\nd\r\n");
+    }
+
+    #[test]
+    fn partial_selection_near_a_missing_final_newline() {
+        let fx = Fixture::new();
+        fx.commit("a.txt", "a\nb\nc", "first");
+        write(&fx, "a.txt", "A\nb\nc");
+        apply_patch_selection(
+            fx.path_str(),
+            "a.txt",
+            false,
+            0,
+            None,
+            Some(&[0]),
+            PatchAction::Stage,
+        )
+        .unwrap();
+        // Only the deletion is staged; the added line is still pending.
+        assert_eq!(git_out(&fx, &["show", ":a.txt"]), "b\nc");
+        apply_patch_selection(
+            fx.path_str(),
+            "a.txt",
+            false,
+            0,
+            None,
+            None,
+            PatchAction::Stage,
+        )
+        .unwrap();
+        assert_eq!(git_out(&fx, &["show", ":a.txt"]), "A\nb\nc");
+    }
+
+    #[test]
+    fn unstages_lines_of_a_staged_new_file() {
+        let fx = Fixture::new();
+        fx.commit("a.txt", "x\n", "first");
+        write(&fx, "n.txt", "one\ntwo\nthree\n");
+        stage_files(fx.path_str(), &paths(&["n.txt"])).unwrap();
+        apply_patch_selection(
+            fx.path_str(),
+            "n.txt",
+            true,
+            0,
+            None,
+            Some(&[1]),
+            PatchAction::Unstage,
+        )
+        .unwrap();
+        assert_eq!(git_out(&fx, &["show", ":n.txt"]), "one\nthree\n");
+    }
+
+    #[test]
+    fn unstages_lines_of_a_staged_rename() {
+        let fx = Fixture::new();
+        fx.commit("old.txt", &numbered(12), "first");
+        git_out(&fx, &["mv", "old.txt", "new.txt"]);
+        write(&fx, "new.txt", &numbered(12).replace("l6\n", "SIX\n"));
+        stage_files(fx.path_str(), &paths(&["new.txt"])).unwrap();
+        let sd = get_working_diff(fx.path_str(), "new.txt", true, None).unwrap();
+        assert_eq!(sd.status, FileStatus::Renamed);
+        let idx: Vec<u32> = sd.hunks[0]
+            .lines
+            .iter()
+            .enumerate()
+            .filter(|(_, l)| l.kind != crate::git::diff::LineKind::Context)
+            .map(|(i, _)| i as u32)
+            .collect();
+        apply_patch_selection(
+            fx.path_str(),
+            "new.txt",
+            true,
+            0,
+            None,
+            Some(&idx),
+            PatchAction::Unstage,
+        )
+        .unwrap();
+        assert_eq!(git_out(&fx, &["show", ":new.txt"]), numbered(12));
+    }
+
+    #[test]
+    fn partial_selection_with_autocrlf_checkout() {
+        let fx = Fixture::new();
+        fx.commit("a.txt", "a\nb\nc\n", "first");
+        git_out(&fx, &["config", "core.autocrlf", "true"]);
+        // A Windows checkout: CRLF in the working tree, LF in the index.
+        write(&fx, "a.txt", "a\r\nB\r\nc\r\nD\r\n");
+        let d = get_working_diff(fx.path_str(), "a.txt", false, None).unwrap();
+        let b = d.hunks[0]
+            .lines
+            .iter()
+            .position(|l| l.content.trim_end() == "B")
+            .unwrap() as u32;
+        let del = b - 1;
+        apply_patch_selection(
+            fx.path_str(),
+            "a.txt",
+            false,
+            0,
+            None,
+            Some(&[del, b]),
+            PatchAction::Stage,
+        )
+        .unwrap();
+        assert_eq!(git_out(&fx, &["show", ":a.txt"]), "a\nB\nc\n");
     }
 }

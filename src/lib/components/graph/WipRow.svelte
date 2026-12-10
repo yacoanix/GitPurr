@@ -4,6 +4,8 @@
   import { wipMessage } from "./wip";
 
   interface Props {
+    /** Offset in px from the top of the rows layer. */
+    top: number;
     selected: boolean;
     count: number;
     /** Commit summary typed so far. */
@@ -11,7 +13,7 @@
     onselect: () => void;
   }
 
-  let { selected, count, draft, onselect }: Props = $props();
+  let { top, selected, count, draft, onselect }: Props = $props();
 
   const message = $derived(wipMessage(draft, count, t));
 </script>
@@ -19,8 +21,9 @@
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 <div
   class="row"
+  data-testid="wip-row"
   class:selected
-  style:top="0px"
+  style:top="{top}px"
   style:height="{rowMetrics.height}px"
   onclick={onselect}
 >
