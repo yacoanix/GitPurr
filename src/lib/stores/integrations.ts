@@ -26,6 +26,13 @@ export const REQUIRED_SCOPES: Record<ProviderId, string> = {
   bitbucket: "read:user:bitbucket, read:repository:bitbucket, write:repository:bitbucket",
 };
 
+/** Permissions a token needs to create repositories. */
+export const CREATE_SCOPES: Record<ProviderId, string> = {
+  github: "repo (classic) or Administration: write (fine-grained), read:org for organizations",
+  gitlab: "api",
+  bitbucket: "admin:repository:bitbucket, write:repository:bitbucket",
+};
+
 export interface ConnectForm {
   provider: ProviderId;
   host: string;

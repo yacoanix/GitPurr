@@ -7,6 +7,7 @@ export type ShortcutId =
   | "openRepo"
   | "cloneRepo"
   | "newRepo"
+  | "remoteRepos"
   | "goHead"
   | "goTo"
   | "newTab"
@@ -55,6 +56,12 @@ export const SHORTCUTS: readonly Shortcut[] = [
   { id: "openRepo", group: "general", combos: ["Mod+O"], label: "shortcut.openRepo" },
   { id: "cloneRepo", group: "general", combos: ["Mod+Shift+C"], label: "shortcut.cloneRepo" },
   { id: "newRepo", group: "general", combos: ["Mod+Shift+N"], label: "shortcut.newRepo" },
+  {
+    id: "remoteRepos",
+    group: "general",
+    combos: ["Mod+Shift+E"],
+    label: "shortcut.remoteRepos",
+  },
   {
     id: "refresh",
     group: "general",

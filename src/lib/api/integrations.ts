@@ -27,6 +27,45 @@ export interface RepoSummary {
   defaultBranch: string | null;
   updatedAt: string | null;
   webUrl: string;
+  fork: boolean;
+  archived: boolean;
+  language: string | null;
+  stars: number | null;
+  topics: string[];
+}
+
+export type NamespaceKind = "organization" | "group" | "workspace";
+
+/** An organization, group or workspace of an account. */
+export interface Namespace {
+  /** Provider id (numeric for GitLab groups, the slug elsewhere). */
+  id: string;
+  slug: string;
+  name: string;
+  avatarUrl: string | null;
+  kind: NamespaceKind;
+}
+
+export type RepoScope =
+  { kind: "all" } | { kind: "mine" } | { kind: "starred" } | { kind: "namespace"; slug: string };
+
+export type RepoSort = "updated" | "name";
+
+export interface NewRemoteRepo {
+  name: string;
+  description: string | null;
+  private: boolean;
+  initReadme: boolean;
+  /** `null` creates the repository in the user's own space. */
+  namespace: { id: string; slug: string } | null;
+  /** Bitbucket project key. */
+  projectKey: string | null;
+}
+
+/** A local repository and the `host/path` keys of its remotes. */
+export interface LocalClone {
+  path: string;
+  keys: string[];
 }
 
 export interface RepoPage {
@@ -52,8 +91,30 @@ export const setDefaultAccount = (id: string) => invoke<void>("set_default_accou
 export const setUseForGit = (id: string, value: boolean) =>
   invoke<void>("set_use_for_git", { id, value });
 
-export const listAccountRepos = (accountId: string, query: string | null, page: number | null) =>
-  invoke<RepoPage>("list_account_repos", { accountId, query, page });
+export const listAccountRepos = (
+  accountId: string,
+  query: string | null,
+  page: number | null,
+  scope: RepoScope | null = null,
+  sort: RepoSort | null = null,
+) => invoke<RepoPage>("list_account_repos", { accountId, query, page, scope, sort });
+
+export const listAccountNamespaces = (accountId: string) =>
+  invoke<Namespace[]>("list_account_namespaces", { accountId });
+
+/** Creates a repository on the provider of the account. */
+export const createAccountRepo = (accountId: string, repo: NewRemoteRepo) =>
+  invoke<RepoSummary>("create_account_repo", { accountId, new: repo });
+
+/** Local repositories (recents and the ones in `folder`) with the keys of their remotes. */
+export const listLocalClones = (folder: string | null) =>
+  invoke<LocalClone[]>("list_local_clones", { folder });
+
+/** `~/Projects` of the current user. */
+export const defaultCloneFolder = () => invoke<string>("default_clone_folder");
+
+/** Creates the folder (and parents) when missing. */
+export const ensureDirectory = (path: string) => invoke<string>("ensure_directory", { path });
 
 /** Provider page where a token is created, with the recommended scopes prefilled. */
 export const accountTokenUrl = (provider: ProviderId, host: string | null) =>

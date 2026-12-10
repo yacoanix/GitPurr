@@ -6,8 +6,8 @@ use serde_json::{Value, json};
 use super::hosting::HostingInfo;
 use super::pullrequest::{self, NewPullRequest, PrFilter, PrState, PrUser, PullRequest};
 use super::{
-    Account, ApiRequest, Provider, ProviderKind, RepoSummary, Secret, UserInfo, require, str_field,
-    strip_userinfo,
+    Account, ApiRequest, Listing, Namespace, NamespaceKind, NewRepo, Provider, ProviderKind,
+    RepoScope, RepoSort, RepoSummary, Secret, UserInfo, require, str_field, strip_userinfo,
 };
 use crate::error::{AppError, AppResult};
 
@@ -15,6 +15,23 @@ use crate::error::{AppError, AppResult};
 pub const GIT_USERNAME: &str = "x-bitbucket-api-token-auth";
 
 pub struct Bitbucket;
+
+/// Slug Bitbucket derives from a repository name: lowercase letters, digits, `-`, `_` and `.`.
+fn repo_slug(name: &str) -> String {
+    let mapped: String = name
+        .trim()
+        .to_lowercase()
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.') {
+                c
+            } else {
+                '-'
+            }
+        })
+        .collect();
+    mapped.trim_matches(['-', '.']).to_string()
+}
 
 impl Provider for Bitbucket {
     fn kind(&self) -> ProviderKind {
@@ -54,68 +71,163 @@ impl Provider for Bitbucket {
         true
     }
 
-    fn repos_request(&self, _user: &UserInfo, query: &str, page: u32, per_page: u32) -> ApiRequest {
+    fn repos_request(
+        &self,
+        _user: &UserInfo,
+        listing: &Listing,
+        page: u32,
+        per_page: u32,
+    ) -> ApiRequest {
+        let sort = match listing.sort {
+            RepoSort::Updated => "-updated_on",
+            RepoSort::Name => "name",
+        };
         let mut q = vec![
-            ("role".to_string(), "member".to_string()),
-            ("sort".into(), "-updated_on".into()),
+            ("sort".to_string(), sort.to_string()),
             ("pagelen".into(), per_page.to_string()),
             ("page".into(), page.to_string()),
         ];
-        if !query.is_empty() {
-            let safe = query.replace(['"', '\\'], "");
+        let path = match listing.scope {
+            RepoScope::Namespace { slug } => {
+                format!("/repositories/{}", pullrequest::encode_segment(slug))
+            }
+            RepoScope::Mine => {
+                q.push(("role".into(), "owner".into()));
+                "/repositories".to_string()
+            }
+            // Bitbucket has no starred list: callers skip it, `member` is the harmless fallback.
+            RepoScope::All | RepoScope::Starred => {
+                q.push(("role".into(), "member".into()));
+                "/repositories".to_string()
+            }
+        };
+        if !listing.query.is_empty() {
+            let safe = listing.query.replace(['"', '\\'], "");
             q.push(("q".into(), format!("name ~ \"{safe}\"")));
         }
+        ApiRequest { path, query: q }
+    }
+
+    fn repo_items<'a>(&self, json: &'a Value) -> AppResult<&'a [Value]> {
+        json.get("values")
+            .and_then(Value::as_array)
+            .map(Vec::as_slice)
+            .ok_or_else(|| AppError::Network("unexpected answer: repositories".into()))
+    }
+
+    fn parse_repo(&self, r: &Value) -> AppResult<RepoSummary> {
+        let full_name = require(r, "full_name")?;
+        let clone = |kind: &str| {
+            r.pointer("/links/clone")
+                .and_then(Value::as_array)
+                .and_then(|links| {
+                    links
+                        .iter()
+                        .find(|l| l.get("name").and_then(Value::as_str) == Some(kind))
+                })
+                .and_then(|l| str_field(l, "href"))
+        };
+        Ok(RepoSummary {
+            name: require(r, "name")?,
+            owner: full_name.split('/').next().unwrap_or("").to_string(),
+            full_name,
+            description: str_field(r, "description"),
+            private: r
+                .get("is_private")
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
+            clone_https: clone("https")
+                .map(|u| strip_userinfo(&u))
+                .ok_or_else(|| AppError::Network("repository without HTTPS URL".into()))?,
+            clone_ssh: clone("ssh"),
+            default_branch: r
+                .pointer("/mainbranch/name")
+                .and_then(Value::as_str)
+                .map(str::to_string),
+            updated_at: str_field(r, "updated_on"),
+            web_url: r
+                .pointer("/links/html/href")
+                .and_then(Value::as_str)
+                .map(str::to_string)
+                .ok_or_else(|| AppError::Network("repository without web URL".into()))?,
+            fork: r.get("parent").is_some_and(|p| !p.is_null()),
+            archived: false,
+            language: str_field(r, "language"),
+            stars: None,
+            topics: Vec::new(),
+        })
+    }
+
+    fn supports_starred(&self) -> bool {
+        false
+    }
+
+    fn namespaces_request(&self, page: u32, per_page: u32) -> ApiRequest {
         ApiRequest {
-            path: "/repositories".into(),
-            query: q,
+            path: "/user/permissions/workspaces".into(),
+            query: vec![
+                ("pagelen".into(), per_page.to_string()),
+                ("page".into(), page.to_string()),
+            ],
         }
     }
 
-    fn parse_repos(&self, json: &Value) -> AppResult<Vec<RepoSummary>> {
+    /// Items are `{ "workspace": {...} }` permission entries; bare workspaces are accepted too.
+    fn parse_namespaces(&self, json: &Value) -> AppResult<Vec<Namespace>> {
         let items = json
             .get("values")
             .and_then(Value::as_array)
-            .ok_or_else(|| AppError::Network("unexpected answer: repositories".into()))?;
+            .ok_or_else(|| AppError::Network("unexpected answer: workspaces".into()))?;
         items
             .iter()
-            .map(|r| {
-                let full_name = require(r, "full_name")?;
-                let clone = |kind: &str| {
-                    r.pointer("/links/clone")
-                        .and_then(Value::as_array)
-                        .and_then(|links| {
-                            links
-                                .iter()
-                                .find(|l| l.get("name").and_then(Value::as_str) == Some(kind))
-                        })
-                        .and_then(|l| str_field(l, "href"))
-                };
-                Ok(RepoSummary {
-                    name: require(r, "name")?,
-                    owner: full_name.split('/').next().unwrap_or("").to_string(),
-                    full_name,
-                    description: str_field(r, "description"),
-                    private: r
-                        .get("is_private")
-                        .and_then(Value::as_bool)
-                        .unwrap_or(false),
-                    clone_https: clone("https")
-                        .map(|u| strip_userinfo(&u))
-                        .ok_or_else(|| AppError::Network("repository without HTTPS URL".into()))?,
-                    clone_ssh: clone("ssh"),
-                    default_branch: r
-                        .pointer("/mainbranch/name")
+            .map(|entry| {
+                let w = entry.get("workspace").unwrap_or(entry);
+                let slug = require(w, "slug")?;
+                Ok(Namespace {
+                    id: slug.clone(),
+                    name: str_field(w, "name").unwrap_or_else(|| slug.clone()),
+                    slug,
+                    avatar_url: w
+                        .pointer("/links/avatar/href")
                         .and_then(Value::as_str)
                         .map(str::to_string),
-                    updated_at: str_field(r, "updated_on"),
-                    web_url: r
-                        .pointer("/links/html/href")
-                        .and_then(Value::as_str)
-                        .map(str::to_string)
-                        .ok_or_else(|| AppError::Network("repository without web URL".into()))?,
+                    kind: NamespaceKind::Workspace,
                 })
             })
             .collect()
+    }
+
+    fn create_request(&self, _user: &UserInfo, new: &NewRepo) -> AppResult<(String, Value)> {
+        let ns = new.namespace.as_ref().ok_or_else(|| {
+            AppError::Other("choose the Bitbucket workspace for the new repository".into())
+        })?;
+        let slug = repo_slug(&new.name);
+        if slug.is_empty() {
+            return Err(AppError::Other("the repository name is not valid".into()));
+        }
+        let mut body = json!({
+            "scm": "git",
+            "name": new.name.trim(),
+            "description": new.description.as_deref().unwrap_or("").trim(),
+            "is_private": new.private,
+        });
+        if let Some(key) = new.project_key.as_deref().map(str::trim)
+            && !key.is_empty()
+        {
+            body["project"] = json!({ "key": key });
+        }
+        Ok((
+            format!(
+                "/repositories/{}/{}",
+                pullrequest::encode_segment(&ns.slug),
+                slug
+            ),
+            body,
+        ))
+    }
+
+    fn create_scope(&self) -> &'static str {
+        "the 'admin:repository:bitbucket' and 'write:repository:bitbucket' permissions"
     }
 
     fn has_more(&self, json: &Value, _returned: usize, _per_page: u32) -> bool {
@@ -303,7 +415,94 @@ mod tests {
             display_name: "u".into(),
             avatar_url: None,
         };
-        let req = Bitbucket.repos_request(&u, "a\"b", 1, 30);
+        let listing = Listing {
+            scope: &RepoScope::All,
+            query: "a\"b",
+            sort: RepoSort::Updated,
+        };
+        let req = Bitbucket.repos_request(&u, &listing, 1, 30);
         assert!(req.query.contains(&("q".into(), "name ~ \"ab\"".into())));
+        assert!(req.query.contains(&("role".into(), "member".into())));
+    }
+
+    fn user() -> UserInfo {
+        UserInfo {
+            username: "u".into(),
+            display_name: "u".into(),
+            avatar_url: None,
+        }
+    }
+
+    #[test]
+    fn scopes_map_to_endpoints() {
+        let scope = RepoScope::Namespace { slug: "ws".into() };
+        let listing = Listing {
+            scope: &scope,
+            query: "",
+            sort: RepoSort::Name,
+        };
+        let req = Bitbucket.repos_request(&user(), &listing, 1, 30);
+        assert_eq!(req.path, "/repositories/ws");
+        assert!(req.query.contains(&("sort".into(), "name".into())));
+        let listing = Listing {
+            scope: &RepoScope::Mine,
+            query: "",
+            sort: RepoSort::Updated,
+        };
+        let req = Bitbucket.repos_request(&user(), &listing, 1, 30);
+        assert!(req.query.contains(&("role".into(), "owner".into())));
+        assert!(!Bitbucket.supports_starred());
+    }
+
+    #[test]
+    fn parses_workspaces() {
+        let page = json!({"values":[
+            {"type":"workspace_access","workspace":{
+                "slug":"acme","name":"Acme Inc","links":{"avatar":{"href":"https://bb/w.png"}}}},
+            {"slug":"solo","name":"Solo"}
+        ]});
+        let ws = Bitbucket.parse_namespaces(&page).unwrap();
+        assert_eq!(ws[0].slug, "acme");
+        assert_eq!(ws[0].name, "Acme Inc");
+        assert_eq!(ws[0].avatar_url.as_deref(), Some("https://bb/w.png"));
+        assert_eq!(ws[1].slug, "solo");
+        assert_eq!(ws[1].kind, NamespaceKind::Workspace);
+    }
+
+    #[test]
+    fn parses_fork_and_language() {
+        let page = json!({"values":[{
+            "name":"p","full_name":"ws/p","language":"rust","parent":{"full_name":"o/p"},
+            "links":{"html":{"href":"https://bitbucket.org/ws/p"},
+            "clone":[{"name":"https","href":"https://bitbucket.org/ws/p.git"}]}
+        }]});
+        let r = &Bitbucket.parse_repos(&page).unwrap()[0];
+        assert!(r.fork);
+        assert_eq!(r.language.as_deref(), Some("rust"));
+        assert_eq!(r.stars, None);
+    }
+
+    #[test]
+    fn create_needs_a_workspace_and_slugifies_the_name() {
+        assert_eq!(repo_slug(" My Repo!! "), "my-repo");
+        assert_eq!(repo_slug("a_b.c"), "a_b.c");
+        let mut new = NewRepo {
+            name: "My Repo".into(),
+            description: None,
+            private: true,
+            init_readme: false,
+            namespace: None,
+            project_key: Some(" PROJ ".into()),
+        };
+        assert!(Bitbucket.create_request(&user(), &new).is_err());
+        new.namespace = Some(crate::integrations::NamespaceRef {
+            id: "acme".into(),
+            slug: "acme".into(),
+        });
+        let (path, body) = Bitbucket.create_request(&user(), &new).unwrap();
+        assert_eq!(path, "/repositories/acme/my-repo");
+        assert_eq!(body["scm"], "git");
+        assert_eq!(body["is_private"], true);
+        assert_eq!(body["project"]["key"], "PROJ");
     }
 }
