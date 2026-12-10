@@ -89,6 +89,13 @@ export function capList<T>(
   return { visible: items.slice(0, limit), hidden: items.length - limit };
 }
 
+/** Index reached by moving `delta` rows from `index` in a list of `length`, or -1 at an edge. */
+export function neighborIndex(index: number, delta: -1 | 1, length: number): number {
+  if (length === 0) return -1;
+  const next = index < 0 ? (delta === 1 ? 0 : length - 1) : index + delta;
+  return next < 0 || next >= length ? -1 : next;
+}
+
 /** Depth-first visible rows, skipping children of collapsed directories. */
 export function flattenTree(nodes: TreeNode[], collapsed: ReadonlySet<string>): TreeRow[] {
   const rows: TreeRow[] = [];

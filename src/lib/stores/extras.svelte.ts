@@ -1,5 +1,6 @@
 import { listSubmodules, type SubmoduleInfo } from "$lib/api/submodule";
 import { listWorktrees, type WorktreeInfo } from "$lib/api/worktree";
+import { getOrCreate } from "$lib/stores/registry.svelte";
 
 /** Wait after the last event before re-reading submodules and worktrees. */
 export const EXTRAS_DEBOUNCE_MS = 300;
@@ -43,12 +44,7 @@ export class RepoExtras {
 const extras = new Map<string, RepoExtras>();
 
 export function getExtras(path: string): RepoExtras {
-  let value = extras.get(path);
-  if (!value) {
-    value = new RepoExtras(path);
-    extras.set(path, value);
-  }
-  return value;
+  return getOrCreate(extras, path, () => new RepoExtras(path));
 }
 
 /** Drops state of repositories that are no longer open. */

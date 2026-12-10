@@ -27,6 +27,7 @@ import { askConfirm } from "$lib/stores/dialogs.svelte";
 import { loadGraphFor } from "$lib/stores/graph.svelte";
 import { beginProgress, endProgress } from "$lib/stores/progress.svelte";
 import { getRepoStatus } from "$lib/stores/status.svelte";
+import { getOrCreate } from "$lib/stores/registry.svelte";
 
 /** Wait after the last watcher event before re-reading the operation state. */
 export const STATE_DEBOUNCE_MS = 200;
@@ -707,12 +708,7 @@ export class RepoOps {
 const opsByRepo = new Map<string, RepoOps>();
 
 export function getRepoOps(path: string): RepoOps {
-  let ops = opsByRepo.get(path);
-  if (!ops) {
-    ops = new RepoOps(path);
-    opsByRepo.set(path, ops);
-  }
-  return ops;
+  return getOrCreate(opsByRepo, path, () => new RepoOps(path));
 }
 
 /** Loads the operation state the first time a tab is shown. */

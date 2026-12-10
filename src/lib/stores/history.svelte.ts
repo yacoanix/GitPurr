@@ -10,6 +10,7 @@ import {
 import { errorMessage } from "$lib/api/repo";
 import type { DiffSource } from "$lib/components/diff/source";
 import { diffContextArgs, prefs } from "$lib/stores/prefs.svelte";
+import { getOrCreate } from "$lib/stores/registry.svelte";
 
 export const HISTORY_PAGE_SIZE = 50;
 
@@ -204,12 +205,7 @@ export class RepoHistory implements DiffSource {
 const histories = new Map<string, RepoHistory>();
 
 export function getHistory(path: string): RepoHistory {
-  let history = histories.get(path);
-  if (!history) {
-    history = new RepoHistory(path);
-    histories.set(path, history);
-  }
-  return history;
+  return getOrCreate(histories, path, () => new RepoHistory(path));
 }
 
 /** Drops state of repositories that are no longer open. */
