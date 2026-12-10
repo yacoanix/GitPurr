@@ -3,6 +3,16 @@
 All notable changes to this project are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/) and the project uses [SemVer](https://semver.org/).
 
+## [0.14.0-beta.1] - 2026-12-10
+
+### Features
+
+- **remotes**: Public pr reads, provider marks and connect dialog polish (#40)
+
+### Performance
+
+- **graph**: Stream the first page of the commit graph (#41)
+
 ## [0.13.0-beta.1] - 2026-12-10
 
 ### Features
