@@ -11,7 +11,9 @@ vi.mock("$lib/api/status", () => ({
   unstageAll: vi.fn(),
   discardFiles: vi.fn(),
   applyPatchSelection: vi.fn(),
+  removeIndexLock: vi.fn(),
 }));
+vi.mock("$lib/stores/dialogs.svelte", () => ({ askConfirm: vi.fn() }));
 vi.mock("$lib/api/repo", () => ({
   errorMessage: (e: unknown) => (e instanceof Error ? e.message : String(e)),
 }));
@@ -23,6 +25,7 @@ vi.mock("$lib/stores/graph.svelte", () => ({
 vi.mock("$lib/stores/repos.svelte", () => ({ repos: { error: null as string | null } }));
 
 import * as api from "$lib/api/status";
+import { askConfirm } from "$lib/stores/dialogs.svelte";
 import { loadGraphFor } from "$lib/stores/graph.svelte";
 import { repos } from "$lib/stores/repos.svelte";
 import {
@@ -174,6 +177,26 @@ describe("RepoStatus", () => {
     expect(repos.error).toBe("nope");
     expect(api.getStatus).toHaveBeenCalled();
     expect(s.busy).toBe(false);
+  });
+
+  it("offers to remove a stale index lock and retries", async () => {
+    const locked = { kind: "indexLocked", message: "git error: index.lock: File exists" };
+    vi.mocked(api.stageFiles).mockRejectedValueOnce(locked).mockResolvedValueOnce();
+    vi.mocked(askConfirm).mockResolvedValue(true);
+    const s = getRepoStatus("/r");
+    expect(await s.stage([file("a")])).toBe(true);
+    expect(api.removeIndexLock).toHaveBeenCalledWith("/r");
+    expect(api.stageFiles).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps the lock when the user declines to remove it", async () => {
+    const locked = Object.assign(new Error("locked"), { kind: "indexLocked" });
+    vi.mocked(api.stageFiles).mockRejectedValue(locked);
+    vi.mocked(askConfirm).mockResolvedValue(false);
+    const s = getRepoStatus("/r");
+    expect(await s.stage([file("a")])).toBe(false);
+    expect(api.removeIndexLock).not.toHaveBeenCalled();
+    expect(repos.error).toBe("locked");
   });
 
   it("forwards hunk and line selections", async () => {
