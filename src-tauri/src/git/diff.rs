@@ -199,8 +199,42 @@ pub fn find_commit<'r>(repo: &'r Repository, sha: &str) -> AppResult<git2::Commi
         .map_err(|_| AppError::Git(format!("not a commit: {sha}")))
 }
 
+/// Line counts and binary flag of one delta, computed straight from its two blobs.
+///
+/// `Patch::from_diff` looks up gitattributes and diff drivers for every file, which costs
+/// milliseconds per file (seconds for commits touching hundreds of files). Diffing the raw
+/// blobs gives the same counts. Returns `None` when a side is not a stored blob (a working
+/// tree file, a missing object), so the caller can fall back to `Patch::from_diff`.
+pub(crate) fn blob_line_stats(
+    repo: &Repository,
+    delta: &git2::DiffDelta<'_>,
+) -> Option<(u32, u32, bool)> {
+    let side = |file: git2::DiffFile<'_>| -> Option<Option<git2::Blob<'_>>> {
+        if !file.exists() {
+            return Some(None);
+        }
+        if file.id().is_zero() {
+            return None;
+        }
+        repo.find_blob(file.id()).ok().map(Some)
+    };
+    let old = side(delta.old_file())?;
+    let new = side(delta.new_file())?;
+    let old_bytes = old.as_ref().map_or(&[][..], |b| b.content());
+    let new_bytes = new.as_ref().map_or(&[][..], |b| b.content());
+    let mut opts = DiffOptions::new();
+    opts.context_lines(0);
+    let patch = Patch::from_buffers(old_bytes, None, new_bytes, None, Some(&mut opts)).ok()?;
+    let (_, additions, deletions) = patch.line_stats().ok()?;
+    let binary = delta.flags().is_binary() || patch.delta().flags().is_binary();
+    Some((additions as u32, deletions as u32, binary))
+}
+
 /// Changed files and totals of a diff.
-pub(crate) fn changes_of(diff: &Diff<'_>) -> AppResult<(Vec<FileChange>, DiffStats)> {
+pub(crate) fn changes_of(
+    repo: &Repository,
+    diff: &Diff<'_>,
+) -> AppResult<(Vec<FileChange>, DiffStats)> {
     let mut files = Vec::with_capacity(diff.deltas().len());
     let mut stats = DiffStats {
         files_changed: 0,
@@ -208,19 +242,27 @@ pub(crate) fn changes_of(diff: &Diff<'_>) -> AppResult<(Vec<FileChange>, DiffSta
         deletions: 0,
     };
     for idx in 0..diff.deltas().len() {
-        let patch = Patch::from_diff(diff, idx)?;
-        let (delta, additions, deletions) = match &patch {
-            Some(p) => {
-                let (_, a, d) = p.line_stats()?;
-                (p.delta(), a as u32, d as u32)
-            }
-            None => match diff.get_delta(idx) {
-                Some(d) => (d, 0, 0),
-                None => continue,
+        let Some(first) = diff.get_delta(idx) else {
+            continue;
+        };
+        let submodule = submodule_change(&first);
+        let fast = if submodule.is_some() {
+            None
+        } else {
+            blob_line_stats(repo, &first)
+        };
+        let (additions, deletions, is_binary) = match fast {
+            Some(counts) => counts,
+            None => match Patch::from_diff(diff, idx)? {
+                Some(p) => {
+                    let (_, a, d) = p.line_stats()?;
+                    (a as u32, d as u32, p.delta().flags().is_binary())
+                }
+                None => (0, 0, first.flags().is_binary()),
             },
         };
+        let delta = first;
         let status = status_of(delta.status());
-        let submodule = submodule_change(&delta);
         let (additions, deletions) = if submodule.is_some() {
             (0, 0)
         } else {
@@ -241,7 +283,7 @@ pub(crate) fn changes_of(diff: &Diff<'_>) -> AppResult<(Vec<FileChange>, DiffSta
             status,
             additions,
             deletions,
-            is_binary: delta.flags().is_binary(),
+            is_binary,
             submodule,
         });
     }
@@ -254,7 +296,7 @@ pub fn commit_detail(path: &str, sha: &str) -> AppResult<CommitDetail> {
     let repo = Repository::open(path)?;
     let commit = find_commit(&repo, sha)?;
     let diff = commit_diff(&repo, &commit, DiffSettings::new(Some(0), None))?;
-    let (files, stats) = changes_of(&diff)?;
+    let (files, stats) = changes_of(&repo, &diff)?;
 
     let author = commit.author();
     let committer = commit.committer();
@@ -346,7 +388,7 @@ pub fn compare_detail(path: &str, from: &str, to: &str) -> AppResult<CompareDeta
     let from = find_commit(&repo, from)?;
     let to = find_commit(&repo, to)?;
     let diff = compare_diff(&repo, &from, &to, DiffSettings::new(Some(0), None))?;
-    let (files, stats) = changes_of(&diff)?;
+    let (files, stats) = changes_of(&repo, &diff)?;
     Ok(CompareDetail {
         from: brief_of(&from),
         to: brief_of(&to),

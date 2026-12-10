@@ -94,6 +94,23 @@ describe("graph store", () => {
     expect(g.cachedPages).not.toContain(1);
   });
 
+  it("keeps recency right when pages are read in alternation", async () => {
+    const g = getGraph("/r");
+    await g.load();
+    await g.fetchPage(1);
+    await g.fetchPage(2);
+    // Many reads of the same page (one render) must not disturb the order.
+    for (let i = 0; i < 50; i++) g.rowAt(PAGE_SIZE + i);
+    g.rowAt(0);
+    g.rowAt(PAGE_SIZE);
+    expect(g.cachedPages.slice(-2)).toEqual([0, 1]);
+    for (let p = 3; p < MAX_PAGES + 1; p++) await g.fetchPage(p);
+    // Page 2 was the least recently used of the early ones.
+    expect(g.cachedPages).not.toContain(2);
+    expect(g.cachedPages).toContain(0);
+    expect(g.cachedPages).toContain(1);
+  });
+
   it("ignores out of range rows", async () => {
     const g = getGraph("/r");
     await g.load();

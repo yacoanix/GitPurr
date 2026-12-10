@@ -8,6 +8,10 @@ mod watcher;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // Reads only: skip re-hashing every object libgit2 loads (about a fifth of the time of a
+    // full history walk). Writes go through the git CLI, which keeps its own checks.
+    git2::opts::strict_hash_verification(false);
+
     let builder = tauri::Builder::default();
 
     // A second launch forwards its paths to the running instance and exits.

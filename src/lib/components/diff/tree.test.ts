@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { FileChange } from "$lib/api/diff";
-import { buildTree, flattenTree, splitPath } from "./tree";
+import { buildTree, capList, flattenTree, splitPath } from "./tree";
 
 const f = (path: string): FileChange => ({
   path,
@@ -43,5 +43,30 @@ describe("buildTree", () => {
       ["b.ts", 0],
     ]);
     expect(flattenTree(tree, new Set(["a"])).map((r) => r.node.name)).toEqual(["a", "b.ts"]);
+  });
+
+  it("handles thousands of siblings", () => {
+    const files = Array.from({ length: 20000 }, (_, i) => f(`dir/sub${i % 50}/file${i}.ts`));
+    const tree = buildTree(files);
+    expect(tree).toHaveLength(1);
+    const root = tree[0];
+    if (root.type !== "dir") throw new Error("expected dir");
+    expect(root.children).toHaveLength(50);
+  });
+});
+
+describe("capList", () => {
+  const items = Array.from({ length: 10 }, (_, i) => i);
+
+  it("keeps everything at or below the limit", () => {
+    expect(capList(items, 10, false)).toEqual({ visible: items, hidden: 0 });
+  });
+
+  it("truncates above the limit and reports the hidden count", () => {
+    expect(capList(items, 4, false)).toEqual({ visible: [0, 1, 2, 3], hidden: 6 });
+  });
+
+  it("shows everything on request", () => {
+    expect(capList(items, 4, true)).toEqual({ visible: items, hidden: 0 });
   });
 });

@@ -54,14 +54,18 @@ function compress(node: DirNode): DirNode {
 /** Builds a sorted tree (directories first) from the changed files. */
 export function buildTree(files: FileChange[]): TreeNode[] {
   const root: DirNode = { type: "dir", name: "", path: "", children: [] };
+  // Directory lookup by full path keeps the build linear even for very wide folders.
+  const dirs = new Map<string, DirNode>();
   for (const file of files) {
     const parts = file.path.split("/");
     let dir = root;
+    let prefix = "";
     for (let i = 0; i < parts.length - 1; i++) {
-      const path = parts.slice(0, i + 1).join("/");
-      let next = dir.children.find((c): c is DirNode => c.type === "dir" && c.path === path);
+      prefix = prefix === "" ? parts[i] : `${prefix}/${parts[i]}`;
+      let next = dirs.get(prefix);
       if (!next) {
-        next = { type: "dir", name: parts[i], path, children: [] };
+        next = { type: "dir", name: parts[i], path: prefix, children: [] };
+        dirs.set(prefix, next);
         dir.children.push(next);
       }
       dir = next;
@@ -70,6 +74,19 @@ export function buildTree(files: FileChange[]): TreeNode[] {
   }
   sortNodes(root.children);
   return root.children.map((c) => (c.type === "dir" ? compress(c) : c));
+}
+
+/** Rows rendered at once in a file list before the user asks to see them all. */
+export const FILE_LIST_LIMIT = 500;
+
+/** The first `limit` items unless `showAll`, and how many were left out. */
+export function capList<T>(
+  items: readonly T[],
+  limit: number,
+  showAll: boolean,
+): { visible: readonly T[]; hidden: number } {
+  if (showAll || items.length <= limit) return { visible: items, hidden: 0 };
+  return { visible: items.slice(0, limit), hidden: items.length - limit };
 }
 
 /** Depth-first visible rows, skipping children of collapsed directories. */

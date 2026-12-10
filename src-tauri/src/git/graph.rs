@@ -18,7 +18,10 @@
 //! ```
 
 use std::cmp::Ordering;
+use std::collections::hash_map::DefaultHasher;
 use std::collections::{HashMap, HashSet};
+use std::hash::{Hash, Hasher};
+use std::sync::atomic::{AtomicU64, Ordering as AtomicOrdering};
 use std::sync::{Arc, Mutex};
 
 use git2::{Oid, Repository, Sort};
@@ -370,6 +373,42 @@ pub struct Graph {
     refs: HashMap<Oid, Vec<RefLabel>>,
     stashes: HashSet<Oid>,
     head_sha: Option<String>,
+    /// [`fingerprint`] of the refs and filter this graph was built from.
+    fingerprint: u64,
+    /// Ticket of the most recent search; older searches notice and stop.
+    search_ticket: AtomicU64,
+}
+
+/// Hash of everything a graph depends on besides immutable commit objects: every ref and
+/// its target, HEAD, the stash list and the filter. Equal fingerprints give equal graphs,
+/// so a reload can be skipped.
+pub fn fingerprint(path: &str, filter: &GraphFilter) -> AppResult<u64> {
+    let mut repo = Repository::open(path)?;
+    let mut hasher = DefaultHasher::new();
+    filter.hash(&mut hasher);
+    for reference in repo.references()? {
+        let reference = reference?;
+        reference.name_bytes().hash(&mut hasher);
+        match reference.target() {
+            Some(oid) => oid.as_bytes().hash(&mut hasher),
+            None => reference.symbolic_target_bytes().hash(&mut hasher),
+        }
+    }
+    match repo.head() {
+        Ok(head) => {
+            head.name_bytes().hash(&mut hasher);
+            head.target()
+                .map(|o| o.as_bytes().to_vec())
+                .hash(&mut hasher);
+        }
+        Err(_) => 0u8.hash(&mut hasher),
+    }
+    repo.stash_foreach(|index, _, oid| {
+        index.hash(&mut hasher);
+        oid.as_bytes().hash(&mut hasher);
+        true
+    })?;
+    Ok(hasher.finish())
 }
 
 /// Graphs per repository path, kept in Tauri managed state.
@@ -377,6 +416,11 @@ pub struct Graph {
 pub struct GraphCache(Arc<Mutex<HashMap<String, Arc<Graph>>>>);
 
 impl GraphCache {
+    /// The cached graph of `path`, if any.
+    pub fn peek(&self, path: &str) -> Option<Arc<Graph>> {
+        self.0.lock().ok().and_then(|map| map.get(path).cloned())
+    }
+
     pub fn insert(&self, path: &str, graph: Arc<Graph>) {
         if let Ok(mut map) = self.0.lock() {
             map.insert(path.to_string(), graph);
@@ -406,7 +450,7 @@ fn label_order(a: &RefLabel, b: &RefLabel) -> Ordering {
 }
 
 /// Which branches seed the history walk.
-#[derive(Debug, Clone, Copy, Default, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, Deserialize, PartialEq, Eq, Hash)]
 #[serde(rename_all = "lowercase")]
 pub enum RefScope {
     /// Every branch and tag.
@@ -419,7 +463,7 @@ pub enum RefScope {
 }
 
 /// What the graph shows. The default shows everything.
-#[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq, Hash)]
 #[serde(rename_all = "camelCase", default)]
 pub struct GraphFilter {
     pub scope: RefScope,
@@ -614,6 +658,9 @@ pub fn build_graph(path: &str) -> AppResult<Graph> {
 
 /// Builds the graph for the repository at `path`, showing only what `filter` allows.
 pub fn build_graph_filtered(path: &str, filter: &GraphFilter) -> AppResult<Graph> {
+    // Taken before reading anything else: a ref moving during the build then makes the
+    // next reload see a different fingerprint and rebuild.
+    let fingerprint = fingerprint(path, filter)?;
     let mut repo = Repository::open(path)?;
     let Collected { tips, mut labels } = collect_refs(&repo, filter)?;
     let commit_filter = filter.filters_commits();
@@ -723,6 +770,8 @@ pub fn build_graph_filtered(path: &str, filter: &GraphFilter) -> AppResult<Graph
         refs: labels,
         stashes,
         head_sha,
+        fingerprint,
+        search_ticket: AtomicU64::new(0),
     })
 }
 
@@ -767,6 +816,21 @@ impl Graph {
     /// Commit ids in display order.
     pub fn ids(&self) -> &[Oid] {
         &self.ids
+    }
+
+    /// See [`fingerprint`].
+    pub fn fingerprint(&self) -> u64 {
+        self.fingerprint
+    }
+
+    /// Starts a search: returns its ticket and cancels every older search on this graph.
+    pub fn begin_search(&self) -> u64 {
+        self.search_ticket.fetch_add(1, AtomicOrdering::SeqCst) + 1
+    }
+
+    /// True once a newer search than `ticket` started.
+    pub fn search_cancelled(&self, ticket: u64) -> bool {
+        self.search_ticket.load(AtomicOrdering::SeqCst) != ticket
     }
 
     pub fn meta(&self) -> GraphMeta {
@@ -1001,6 +1065,35 @@ mod tests {
         let layout = compute_layout(&input(&[]));
         assert_eq!(layout.len(), 0);
         assert_eq!(layout.max_columns, 0);
+    }
+
+    #[test]
+    fn fingerprint_tracks_refs_head_stashes_and_filter() {
+        let mut fx = Fixture::new();
+        let c1 = fx.commit("a.txt", "1", "one");
+        let p = fx.path_str();
+        let all = GraphFilter::default();
+        let base = fingerprint(p, &all).unwrap();
+        assert_eq!(fingerprint(p, &all).unwrap(), base);
+        assert_eq!(build_graph(p).unwrap().fingerprint(), base);
+
+        // A new branch, a moved branch, a tag, a stash and another filter all differ.
+        fx.branch("side", c1);
+        let with_branch = fingerprint(p, &all).unwrap();
+        assert_ne!(with_branch, base);
+        let c2 = fx.commit("a.txt", "2", "two");
+        let moved = fingerprint(p, &all).unwrap();
+        assert_ne!(moved, with_branch);
+        fx.lightweight_tag("v1", c2);
+        let tagged = fingerprint(p, &all).unwrap();
+        assert_ne!(tagged, moved);
+        let current = GraphFilter {
+            scope: RefScope::Current,
+            ..GraphFilter::default()
+        };
+        assert_ne!(fingerprint(p, &current).unwrap(), tagged);
+        fx.stash("a.txt", "wip");
+        assert_ne!(fingerprint(fx.path_str(), &all).unwrap(), tagged);
     }
 
     #[test]
