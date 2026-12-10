@@ -1,3 +1,4 @@
+mod ai;
 mod commands;
 mod error;
 mod git;
@@ -39,6 +40,7 @@ pub fn run() {
         .manage(git::graph::GraphCache::default())
         .manage(watcher::Watchers::default())
         .manage(commands::clone::CloneJobs::default())
+        .manage(commands::ai::AiJobs::default())
         .manage(integrations::oauth::OAuthSessions::default())
         .setup(|app| {
             use tauri::Manager;
@@ -64,6 +66,9 @@ pub fn run() {
             commands::system::set_git_identity,
             commands::clone::clone_repository,
             commands::clone::cancel_clone,
+            commands::ai::ai_detect_providers,
+            commands::ai::ai_generate_commit_message,
+            commands::ai::ai_cancel,
             commands::clone::init_repository,
             commands::clone::list_init_templates,
             commands::clone::default_branch_name,

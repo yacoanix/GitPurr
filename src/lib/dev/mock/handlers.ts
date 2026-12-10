@@ -3,6 +3,7 @@ import type { CommitRow, GraphMeta } from "$lib/api/graph";
 import type { HistoryEntry, HistoryPage } from "$lib/api/history";
 import type { RefsInfo } from "$lib/api/repo";
 import type { GitCheck, GitVersion } from "$lib/api/system";
+import { mockCancel, mockGenerate, mockProviders, type AiScenario } from "./ai";
 import { changeOf, makeDiff, sourceFor } from "./diffs";
 import { HUGE_TOTAL, hugeIndex, hugeRow, hugeSha } from "./huge";
 import { mulberry32, pick } from "./prng";
@@ -16,6 +17,10 @@ export interface Scenario {
   git: "ok" | "missing" | "old";
   update: boolean;
   lock: boolean;
+  /** What the AI commit message mock reports. */
+  ai: AiScenario;
+  /** Milliseconds a mocked generation takes. */
+  aiDelay: number;
 }
 
 interface Source {
@@ -490,6 +495,10 @@ export function createHandlers(state: MockState): Record<string, Handler> {
     get_stash_untracked: () => [],
 
     // Working tree
+    ai_detect_providers: () => mockProviders(state.scenario.ai),
+    ai_generate_commit_message: (a) =>
+      mockGenerate(str(a.jobId), state.scenario.ai, state.scenario.aiDelay),
+    ai_cancel: (a) => mockCancel(str(a.jobId)),
     get_status: (a) => src(a).wip.status(),
     get_working_diff: (a) =>
       src(a).wip.diff(str(a.filePath), a.staged === true, num(a.contextLines, 3)),

@@ -1,6 +1,7 @@
 import { normalizeRowHeight } from "$lib/components/graph/constants";
 import { UI_FONT_DEFAULT, clampUiFontSize, isDiffFont } from "$lib/themes/appearance";
 import { defaultCustom, sanitizeCustom, type CustomTheme } from "$lib/themes/custom";
+import { defaultAiPrefs, parseAiPrefs, type AiPrefs } from "$lib/stores/ai";
 
 export type FileView = "list" | "tree";
 export type DiffMode = "unified" | "split" | "file";
@@ -66,6 +67,8 @@ export interface Prefs {
   sidebarWidth: number;
   sidebarCollapsed: boolean;
   detailCollapsed: boolean;
+  /** Optional AI commit messages. */
+  ai: AiPrefs;
 }
 
 /** Keeps the sidebar between 180 and 420 px. */
@@ -108,6 +111,7 @@ export function parsePrefs(raw: string | null | undefined, legacyTheme?: string 
     sidebarWidth: SIDEBAR_DEFAULT_WIDTH,
     sidebarCollapsed: false,
     detailCollapsed: false,
+    ai: defaultAiPrefs(),
   };
   try {
     const saved: unknown = JSON.parse(raw ?? "null");
@@ -151,6 +155,7 @@ export function parsePrefs(raw: string | null | undefined, legacyTheme?: string 
       }
       if (typeof s.sidebarCollapsed === "boolean") prefs.sidebarCollapsed = s.sidebarCollapsed;
       if (typeof s.detailCollapsed === "boolean") prefs.detailCollapsed = s.detailCollapsed;
+      prefs.ai = parseAiPrefs(s.ai);
     }
   } catch {
     // Corrupt storage: use defaults.

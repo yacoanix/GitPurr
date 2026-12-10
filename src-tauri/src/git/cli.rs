@@ -301,7 +301,7 @@ pub(crate) fn read_lines(mut reader: impl Read, mut f: impl FnMut(String) -> boo
 
 /// Kills the process and, on Windows, the helpers it spawned (`git-remote-https`, ...), so
 /// nothing keeps the files it was writing open.
-fn kill_tree(child: &mut std::process::Child) {
+pub(crate) fn kill_tree(child: &mut std::process::Child) {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
