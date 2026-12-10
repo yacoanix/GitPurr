@@ -23,6 +23,7 @@
   } from "./columns";
   import { MESSAGE_MIN } from "./columns";
   import { OVERSCAN } from "./constants";
+  import { revealTop, scrollHeight, toScrollTop, toVirtualTop, visibleRange } from "./scroll";
   import { compareWithSelected } from "$lib/stores/compare";
   import { rowMetrics } from "./rowheight.svelte";
   import { prefs } from "$lib/stores/prefs.svelte";
@@ -68,6 +69,8 @@
   let viewportHeight = $state(0);
   let rangeStart = $state(0);
   let rangeEnd = $state(0);
+  /** Virtual offset of the visible window; differs from `scrollTop` on huge lists. */
+  let virtualTop = $state(0);
   let now = $state(Date.now());
   let palette: Palette | null = null;
   let frame = 0;
@@ -77,16 +80,28 @@
     Array.from({ length: Math.max(0, rangeEnd - rangeStart) }, (_, i) => rangeStart + i),
   );
 
+  /** Virtual offset of the viewport's current scroll position. */
+  function currentTop(): number {
+    if (!viewport) return 0;
+    return toVirtualTop(viewport.scrollTop, rowsTotal, rowMetrics.height, viewport.clientHeight);
+  }
+
   function updateRange(): void {
     if (!viewport) return;
-    const top = viewport.scrollTop;
-    const start = Math.max(0, Math.floor(top / rowMetrics.height) - OVERSCAN);
-    const end = Math.min(
+    const top = currentTop();
+    const { start, end } = visibleRange(
+      top,
+      viewport.clientHeight,
       rowsTotal,
-      Math.ceil((top + viewport.clientHeight) / rowMetrics.height) + OVERSCAN,
+      rowMetrics.height,
+      OVERSCAN,
     );
+    if (top !== virtualTop) virtualTop = top;
     if (start !== rangeStart) rangeStart = start;
     if (end !== rangeEnd) rangeEnd = end;
+    // Rows (and pages) the user already scrolled past are no longer worth fetching.
+    const offset = hasWip ? 1 : 0;
+    graph.setVisible(Math.max(0, start - offset), Math.max(0, end - 1 - offset));
   }
 
   function onScroll(): void {
@@ -119,7 +134,7 @@
     drawGraph(ctx, {
       rowAt: (i) => graph.rowAt(i),
       total: graph.total,
-      scrollTop: viewport.scrollTop,
+      scrollTop: currentTop(),
       width: w,
       height: h,
       dpr,
@@ -190,14 +205,9 @@
     if (!req || req.nonce === handledReveal || !viewport) return;
     handledReveal = req.nonce;
     const h = viewport.clientHeight;
-    const top = toDisplayIndex(req.index, hasWip) * rowMetrics.height;
-    if (req.center) {
-      viewport.scrollTop = top - (h - rowMetrics.height) / 2;
-    } else if (top < viewport.scrollTop) {
-      viewport.scrollTop = top;
-    } else if (top + rowMetrics.height > viewport.scrollTop + h) {
-      viewport.scrollTop = top + rowMetrics.height - h;
-    }
+    const rh = rowMetrics.height;
+    const next = revealTop(currentTop(), toDisplayIndex(req.index, hasWip) * rh, rh, h, req.center);
+    viewport.scrollTop = toScrollTop(next, rowsTotal, rh, h);
   });
 
   onMount(() => {
@@ -325,7 +335,9 @@
         />
       </svg>
     </button>
-    {#if graph.meta}
+    {#if graph.partial}
+      <span class="count">{t("graph.loadingHistory")}</span>
+    {:else if graph.meta}
       <span class="count">{t("graph.commits", { count })}</span>
     {/if}
     <span class="grow"></span>
@@ -419,8 +431,37 @@
     onscroll={onScroll}
     onkeydown={onKeydown}
   >
-    <div class="content" style:height="{rowsTotal * rowMetrics.height}px">
+    <div class="content" style:height="{scrollHeight(rowsTotal, rowMetrics.height)}px">
       <div class="sticky">
+        <div
+          class="rows"
+          style:transform="translateY({rangeStart * rowMetrics.height - virtualTop}px)"
+        >
+          {#each indices as i (i)}
+            {@const c = toCommitIndex(i, hasWip)}
+            {#if c === null}
+              <WipRow
+                top={(i - rangeStart) * rowMetrics.height}
+                selected={graph.wipSelected}
+                count={wipStatus.count}
+                draft={draft.summary}
+                onselect={() => select(i)}
+              />
+            {:else}
+              <GraphRow
+                {path}
+                row={graph.rowAt(c)}
+                index={i}
+                top={(i - rangeStart) * rowMetrics.height}
+                selected={!graph.wipSelected && graph.selectedIndex === c}
+                match={search.matches.has(c)}
+                refWidth={fit.ref}
+                {now}
+                onselect={select}
+              />
+            {/if}
+          {/each}
+        </div>
         <canvas
           bind:this={canvas}
           style:left="{fit.ref}px"
@@ -435,28 +476,6 @@
           ></div>
         {/if}
       </div>
-      {#each indices as i (i)}
-        {@const c = toCommitIndex(i, hasWip)}
-        {#if c === null}
-          <WipRow
-            selected={graph.wipSelected}
-            count={wipStatus.count}
-            draft={draft.summary}
-            onselect={() => select(i)}
-          />
-        {:else}
-          <GraphRow
-            {path}
-            row={graph.rowAt(c)}
-            index={i}
-            selected={!graph.wipSelected && graph.selectedIndex === c}
-            match={search.matches.has(c)}
-            refWidth={fit.ref}
-            {now}
-            onselect={select}
-          />
-        {/if}
-      {/each}
     </div>
   </div>
 
@@ -585,7 +604,18 @@
   }
   .content {
     position: relative;
-    overflow: hidden;
+    /* `clip` (not `hidden`): a hidden overflow makes this a scroll container and the sticky
+       layer below would never stick to the viewport. */
+    overflow: clip;
+  }
+  .rows {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 0;
+    pointer-events: auto;
+    will-change: transform;
   }
   .sticky {
     position: sticky;

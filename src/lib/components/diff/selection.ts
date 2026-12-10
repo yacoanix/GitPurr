@@ -1,10 +1,14 @@
 import type { DiffLine, Hunk } from "$lib/api/diff";
 
-/** Selected changed lines of ONE hunk (indices into `hunk.lines`). */
+/**
+ * Changed lines of ONE hunk (indices into `hunk.lines`) being picked by a drag or click.
+ * Picking is the action: the selection is applied (staged or unstaged) as soon as the mouse
+ * button is released, so it only lives for the length of a gesture and the refresh after it.
+ */
 export interface LineSelection {
   hunk: number | null;
   lines: ReadonlySet<number>;
-  /** Last clicked line, start of a shift range. */
+  /** Line where the gesture started. */
   anchor: number | null;
 }
 
@@ -28,34 +32,35 @@ export function buildLineIndex(hunks: Hunk[]): Map<DiffLine, LineRef> {
 }
 
 /**
- * Applies a click on a line gutter. A plain click toggles the line; shift-click selects the
- * changed lines between the anchor and the clicked line. Selections never span hunks: a click
- * in another hunk starts over.
+ * The changed lines between `anchor` and `line` (inclusive, either order) of one hunk, skipping
+ * context. Empty when `anchor` is not a changed line of that hunk. Selections never span hunks:
+ * a patch applies to one hunk at a time.
  */
-export function clickLine(
-  sel: LineSelection,
+export function rangeSelection(
   hunks: Hunk[],
   hunk: number,
+  anchor: number,
   line: number,
-  shift: boolean,
 ): LineSelection {
-  const target = hunks[hunk]?.lines[line];
-  if (!target || !isSelectable(target)) return sel;
-  if (sel.hunk !== hunk) {
-    return { hunk, lines: new Set([line]), anchor: line };
+  const lines = hunks[hunk]?.lines;
+  if (!lines || !lines[anchor] || !isSelectable(lines[anchor])) return EMPTY_SELECTION;
+  const [from, to] = anchor <= line ? [anchor, line] : [line, anchor];
+  const picked = new Set<number>();
+  for (let i = from; i <= to && i < lines.length; i++) {
+    if (i >= 0 && isSelectable(lines[i])) picked.add(i);
   }
-  if (shift && sel.anchor !== null) {
-    const [from, to] = sel.anchor <= line ? [sel.anchor, line] : [line, sel.anchor];
-    const lines = new Set<number>();
-    hunks[hunk].lines.forEach((l, i) => {
-      if (i >= from && i <= to && isSelectable(l)) lines.add(i);
-    });
-    return { hunk, lines, anchor: sel.anchor };
-  }
-  const lines = new Set(sel.lines);
-  if (!lines.delete(line)) lines.add(line);
-  if (lines.size === 0) return EMPTY_SELECTION;
-  return { hunk, lines, anchor: line };
+  return picked.size === 0 ? EMPTY_SELECTION : { hunk, lines: picked, anchor };
+}
+
+/** The whole run of changed lines (no context in between) that contains `line`. */
+export function blockSelection(hunks: Hunk[], hunk: number, line: number): LineSelection {
+  const lines = hunks[hunk]?.lines;
+  if (!lines || !lines[line] || !isSelectable(lines[line])) return EMPTY_SELECTION;
+  let from = line;
+  while (from > 0 && isSelectable(lines[from - 1])) from--;
+  let to = line;
+  while (to + 1 < lines.length && isSelectable(lines[to + 1])) to++;
+  return rangeSelection(hunks, hunk, from, to);
 }
 
 /** Sorted selected line indices. */
@@ -65,15 +70,4 @@ export function selectedIndices(sel: LineSelection): number[] {
 
 export function isLineSelected(sel: LineSelection, hunk: number, line: number): boolean {
   return sel.hunk === hunk && sel.lines.has(line);
-}
-
-/** Drops the selection when the hunks changed under it (e.g. after a refresh). */
-export function reconcile(sel: LineSelection, hunks: Hunk[]): LineSelection {
-  if (sel.hunk === null) return sel;
-  const h = hunks[sel.hunk];
-  if (!h) return EMPTY_SELECTION;
-  for (const i of sel.lines) {
-    if (!h.lines[i] || !isSelectable(h.lines[i])) return EMPTY_SELECTION;
-  }
-  return sel;
 }

@@ -2,10 +2,10 @@ import { describe, expect, it } from "vitest";
 import type { DiffLine, Hunk } from "$lib/api/diff";
 import {
   EMPTY_SELECTION,
+  blockSelection,
   buildLineIndex,
-  clickLine,
   isLineSelected,
-  reconcile,
+  rangeSelection,
   selectedIndices,
 } from "./selection";
 
@@ -25,46 +25,60 @@ const hunk = (lines: DiffLine[]): Hunk => ({
   lines,
 });
 
-// hunk 0: ctx, -a, +b, +c, ctx, meta   hunk 1: -x, +y
+// hunk 0: ctx, -a, +b, +c, ctx, -d, meta   hunk 1: -x, +y
 const hunks = [
-  hunk([l("context"), l("del"), l("add"), l("add"), l("context"), l("meta")]),
+  hunk([l("context"), l("del"), l("add"), l("add"), l("context"), l("del"), l("meta")]),
   hunk([l("del"), l("add")]),
 ];
 
-describe("clickLine", () => {
-  it("toggles a changed line", () => {
-    let sel = clickLine(EMPTY_SELECTION, hunks, 0, 1, false);
-    expect(selectedIndices(sel)).toEqual([1]);
-    sel = clickLine(sel, hunks, 0, 3, false);
-    expect(selectedIndices(sel)).toEqual([1, 3]);
-    sel = clickLine(sel, hunks, 0, 1, false);
-    expect(selectedIndices(sel)).toEqual([3]);
-    sel = clickLine(sel, hunks, 0, 3, false);
-    expect(sel).toBe(EMPTY_SELECTION);
+describe("rangeSelection", () => {
+  it("selects a single changed line", () => {
+    const sel = rangeSelection(hunks, 0, 2, 2);
+    expect(selectedIndices(sel)).toEqual([2]);
+    expect(sel.hunk).toBe(0);
+    expect(sel.anchor).toBe(2);
   });
 
-  it("ignores context and meta lines", () => {
-    expect(clickLine(EMPTY_SELECTION, hunks, 0, 0, false)).toBe(EMPTY_SELECTION);
-    expect(clickLine(EMPTY_SELECTION, hunks, 0, 5, false)).toBe(EMPTY_SELECTION);
-    expect(clickLine(EMPTY_SELECTION, hunks, 9, 0, false)).toBe(EMPTY_SELECTION);
+  it("covers the range in either direction", () => {
+    expect(selectedIndices(rangeSelection(hunks, 0, 1, 3))).toEqual([1, 2, 3]);
+    expect(selectedIndices(rangeSelection(hunks, 0, 3, 1))).toEqual([1, 2, 3]);
   });
 
-  it("selects a range with shift, skipping context", () => {
-    let sel = clickLine(EMPTY_SELECTION, hunks, 0, 1, false);
-    sel = clickLine(sel, hunks, 0, 3, true);
-    expect(selectedIndices(sel)).toEqual([1, 2, 3]);
-    // Shift in the other direction from the same anchor.
-    sel = clickLine(sel, hunks, 0, 2, true);
-    expect(selectedIndices(sel)).toEqual([1, 2]);
+  it("skips context and meta lines inside the range", () => {
+    expect(selectedIndices(rangeSelection(hunks, 0, 1, 6))).toEqual([1, 2, 3, 5]);
   });
 
-  it("starts over when clicking in another hunk", () => {
-    let sel = clickLine(EMPTY_SELECTION, hunks, 0, 1, false);
-    sel = clickLine(sel, hunks, 1, 1, true);
-    expect(sel.hunk).toBe(1);
-    expect(selectedIndices(sel)).toEqual([1]);
+  it("is empty when the anchor is not a changed line or the hunk is unknown", () => {
+    expect(rangeSelection(hunks, 0, 0, 3)).toBe(EMPTY_SELECTION);
+    expect(rangeSelection(hunks, 0, 6, 6)).toBe(EMPTY_SELECTION);
+    expect(rangeSelection(hunks, 9, 0, 0)).toBe(EMPTY_SELECTION);
+    expect(rangeSelection(hunks, 0, 99, 99)).toBe(EMPTY_SELECTION);
+  });
+
+  it("is empty when the range holds no changed line", () => {
+    expect(rangeSelection([hunk([l("context")])], 0, 0, 0)).toBe(EMPTY_SELECTION);
+  });
+});
+
+describe("blockSelection", () => {
+  it("selects the run of changed lines around the line", () => {
+    expect(selectedIndices(blockSelection(hunks, 0, 2))).toEqual([1, 2, 3]);
+    expect(selectedIndices(blockSelection(hunks, 0, 5))).toEqual([5]);
+    expect(selectedIndices(blockSelection(hunks, 1, 0))).toEqual([0, 1]);
+  });
+
+  it("ignores context lines", () => {
+    expect(blockSelection(hunks, 0, 0)).toBe(EMPTY_SELECTION);
+    expect(blockSelection(hunks, 0, 4)).toBe(EMPTY_SELECTION);
+  });
+});
+
+describe("isLineSelected", () => {
+  it("only matches the selected hunk", () => {
+    const sel = rangeSelection(hunks, 1, 0, 1);
     expect(isLineSelected(sel, 1, 1)).toBe(true);
     expect(isLineSelected(sel, 0, 1)).toBe(false);
+    expect(isLineSelected(EMPTY_SELECTION, 0, 0)).toBe(false);
   });
 });
 
@@ -72,16 +86,6 @@ describe("buildLineIndex", () => {
   it("maps line objects to their coordinates", () => {
     const index = buildLineIndex(hunks);
     expect(index.get(hunks[1].lines[1])).toEqual({ hunk: 1, line: 1 });
-    expect(index.size).toBe(8);
-  });
-});
-
-describe("reconcile", () => {
-  it("keeps a valid selection and drops stale ones", () => {
-    const sel = clickLine(EMPTY_SELECTION, hunks, 1, 0, false);
-    expect(reconcile(sel, hunks)).toBe(sel);
-    expect(reconcile(sel, [hunks[0]])).toBe(EMPTY_SELECTION);
-    const shorter = [hunks[0], hunk([l("context")])];
-    expect(reconcile(sel, shorter)).toBe(EMPTY_SELECTION);
+    expect(index.size).toBe(9);
   });
 });

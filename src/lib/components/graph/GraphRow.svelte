@@ -13,6 +13,8 @@
     path: string;
     row: CommitRow | undefined;
     index: number;
+    /** Offset in px from the top of the rows layer. */
+    top: number;
     selected: boolean;
     match?: boolean;
     refWidth: number;
@@ -20,7 +22,7 @@
     onselect: (index: number, event?: MouseEvent) => void;
   }
 
-  let { path, row, index, selected, match = false, refWidth, now, onselect }: Props = $props();
+  let { path, row, index, top, selected, match = false, refWidth, now, onselect }: Props = $props();
 </script>
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
@@ -31,7 +33,7 @@
   class:selected
   class:match
   class:placeholder={!row}
-  style:top="{index * rowMetrics.height}px"
+  style:top="{top}px"
   style:height="{rowMetrics.height}px"
   onclick={(e) => !consumeDragClick() && onselect(index, e)}
   oncontextmenu={(e) => {
