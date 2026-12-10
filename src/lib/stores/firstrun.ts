@@ -27,3 +27,14 @@ export function needsIdentity(check: GitCheck): boolean {
 export function identityValid(name: string, email: string): boolean {
   return name.trim() !== "" && /^[^@\s]+@[^@\s]+$/.test(email.trim());
 }
+
+/** git works but is older than the supported minimum: a non-blocking warning is shown. */
+export function showOutdatedWarning(check: GitCheck | null, dismissed: boolean): boolean {
+  return !!check && check.available && !check.meetsMinimum && !dismissed;
+}
+
+/** Keeps the last meaningful installer line short enough for the screen. */
+export function progressText(line: string): string {
+  const t = line.trim();
+  return t.length > 120 ? `${t.slice(0, 117)}...` : t;
+}

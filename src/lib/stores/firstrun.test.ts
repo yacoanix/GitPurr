@@ -1,10 +1,20 @@
 import { describe, expect, it } from "vitest";
 import type { GitCheck } from "$lib/api/system";
-import { INSTALL_HINTS, detectOs, identityValid, needsIdentity } from "./firstrun";
+import {
+  INSTALL_HINTS,
+  detectOs,
+  identityValid,
+  needsIdentity,
+  progressText,
+  showOutdatedWarning,
+} from "./firstrun";
 
 const check = (over: Partial<GitCheck> = {}): GitCheck => ({
   available: true,
   version: "2.45.0",
+  path: "/usr/bin/git",
+  meetsMinimum: true,
+  minVersion: "2.23.0",
   identity: { name: "Ann", email: "a@b.c" },
   ...over,
 });
@@ -37,5 +47,22 @@ describe("first-run checks", () => {
     expect(identityValid("", "ann@example.com")).toBe(false);
     expect(identityValid("Ann", "nope")).toBe(false);
     expect(identityValid("Ann", "a b@c")).toBe(false);
+  });
+});
+
+describe("git setup helpers", () => {
+  it("warns about an outdated git only until dismissed", () => {
+    expect(showOutdatedWarning(check(), false)).toBe(false);
+    expect(showOutdatedWarning(check({ meetsMinimum: false }), false)).toBe(true);
+    expect(showOutdatedWarning(check({ meetsMinimum: false }), true)).toBe(false);
+    expect(showOutdatedWarning(check({ available: false, meetsMinimum: false }), false)).toBe(
+      false,
+    );
+    expect(showOutdatedWarning(null, false)).toBe(false);
+  });
+
+  it("shortens long installer lines", () => {
+    expect(progressText("  Downloading  ")).toBe("Downloading");
+    expect(progressText("x".repeat(300))).toHaveLength(120);
   });
 });

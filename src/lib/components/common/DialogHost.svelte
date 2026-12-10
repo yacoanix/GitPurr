@@ -18,6 +18,8 @@
   import NewRemoteRepoDialog from "$lib/components/remotes/NewRemoteRepoDialog.svelte";
   import IdentityDialog from "./IdentityDialog.svelte";
   import GitMissingScreen from "./GitMissingScreen.svelte";
+  import GitOutdatedBanner from "./GitOutdatedBanner.svelte";
+  import { showOutdatedWarning } from "$lib/stores/firstrun";
   import PullRequestDialog from "./PullRequestDialog.svelte";
   import CreatePullRequestDialog from "./CreatePullRequestDialog.svelte";
   import { closeCreatePr, closePrDetail, prUi } from "$lib/stores/prdialogs.svelte";
@@ -65,6 +67,8 @@
 
 {#if firstRun.blocking}
   <GitMissingScreen />
+{:else if showOutdatedWarning(firstRun.check, firstRun.outdatedDismissed)}
+  <GitOutdatedBanner />
 {/if}
 
 <ContextMenuHost />
