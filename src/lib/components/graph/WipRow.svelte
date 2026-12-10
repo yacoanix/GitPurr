@@ -4,6 +4,8 @@
   import { wipMessage } from "./wip";
 
   interface Props {
+    /** Offset in px from the top of the rows layer. */
+    top: number;
     selected: boolean;
     count: number;
     /** Commit summary typed so far. */
@@ -11,7 +13,7 @@
     onselect: () => void;
   }
 
-  let { selected, count, draft, onselect }: Props = $props();
+  let { top, selected, count, draft, onselect }: Props = $props();
 
   const message = $derived(wipMessage(draft, count, t));
 </script>
@@ -20,7 +22,7 @@
 <div
   class="row"
   class:selected
-  style:top="0px"
+  style:top="{top}px"
   style:height="{rowMetrics.height}px"
   onclick={onselect}
 >
