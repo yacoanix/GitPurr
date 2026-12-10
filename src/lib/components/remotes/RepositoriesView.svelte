@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Loading from "$lib/components/common/Loading.svelte";
   import { onMount } from "svelte";
   import { t, i18n } from "$lib/i18n";
   import { accounts } from "$lib/stores/accounts.svelte";
@@ -227,7 +228,7 @@
             </li>
           {/each}
           {#if browser.loading > 0}
-            <li class="note">{t("status.loading")}</li>
+            <li class="note"><Loading text={t("status.loading")} /></li>
           {:else if rows.length === 0 && errors.length === 0}
             <li class="note">{t("remotes.empty")}</li>
           {/if}

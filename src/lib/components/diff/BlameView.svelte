@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Loading from "$lib/components/common/Loading.svelte";
   import { i18n, t } from "$lib/i18n";
   import { formatAbsolute, formatDate } from "$lib/components/graph/format";
   import { getGraph } from "$lib/stores/graph.svelte";
@@ -90,7 +91,7 @@
   {#if history.blameError}
     <div class="state error">{t("blame.error", { message: history.blameError })}</div>
   {:else if history.blameLoading || !blame}
-    <div class="state" aria-busy="true">{t("blame.loading")}</div>
+    <div class="state"><Loading text={t("blame.loading")} /></div>
   {:else if blame.isBinary}
     <div class="state">{t("blame.binary")}</div>
   {:else if blame.tooLarge}

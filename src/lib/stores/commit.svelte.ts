@@ -6,6 +6,8 @@ import {
   type CommitIdentity,
 } from "$lib/api/status";
 import { canCommit, composeMessage } from "$lib/components/staging/commit";
+import { t } from "$lib/i18n";
+import { beginBusy } from "$lib/stores/busy.svelte";
 import { getGraph, loadGraphFor } from "$lib/stores/graph.svelte";
 import { getRepoStatus } from "$lib/stores/status.svelte";
 import { getOrCreate } from "$lib/stores/registry.svelte";
@@ -147,6 +149,7 @@ export class RepoCommit {
     if (!this.canCommit(status.staged.length)) return false;
     this.busy = true;
     this.error = null;
+    const endBusy = beginBusy(t("busy.commit"), { repo: this.path });
     try {
       const sha = await commit(this.path, composeMessage(this.summary, this.body), this.amend);
       this.clear();
@@ -159,6 +162,7 @@ export class RepoCommit {
       return false;
     } finally {
       this.busy = false;
+      endBusy();
     }
   }
 }

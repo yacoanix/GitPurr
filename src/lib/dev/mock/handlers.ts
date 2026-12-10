@@ -21,6 +21,8 @@ export interface Scenario {
   ai: AiScenario;
   /** Milliseconds a mocked generation takes. */
   aiDelay: number;
+  /** Extra latency (ms) of every write command, for capturing busy states. */
+  delay: number;
 }
 
 interface Source {

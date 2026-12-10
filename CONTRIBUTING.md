@@ -66,7 +66,7 @@ pnpm screenshots --theme=dark --out=screenshots/my-change
   end lists console errors and warnings per scene; a `[mock] unmocked command` warning means the
   UI called a command the mock does not know yet: add it to `src/lib/dev/mock/handlers.ts`.
 - The mock is only installed when the dev server runs with `VITE_GITPURR_MOCK=1` (the script sets
-  it; `?mock=...&git=missing|old&update=1&lock=1` pick the scenario). Production builds do not
+  it; `?mock=...&git=missing|old&update=1&lock=1&delay=<ms>` pick the scenario; `delay` slows writes so busy states can be captured). Production builds do not
   contain it.
 - Scenes drive the UI with real clicks and keys (`scripts/screenshots.mjs`); add a scene there
   when you add a screen, using `data-testid` attributes for selectors that have no stable role.

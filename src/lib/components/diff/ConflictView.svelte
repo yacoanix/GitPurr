@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Loading from "$lib/components/common/Loading.svelte";
   import { t } from "$lib/i18n";
   import { getRepoOps } from "$lib/stores/ops.svelte";
   import ConfirmDialog from "$lib/components/common/ConfirmDialog.svelte";
@@ -106,7 +107,7 @@
   </header>
 
   {#if ops.conflictLoading && !versions}
-    <p class="state">{t("status.loading")}</p>
+    <p class="state"><Loading text={t("status.loading")} /></p>
   {:else if ops.conflictError}
     <p class="state error">{ops.conflictError}</p>
   {:else if versions?.isBinary}
