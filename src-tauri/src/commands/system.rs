@@ -7,13 +7,19 @@ use serde::Serialize;
 
 use super::blocking;
 use crate::error::{AppError, AppResult};
-use crate::git::cli::{git_executable, run_git};
+use crate::git::cli::{git_executable, read_lines, run_git};
+use crate::git::locate;
 
 /// The git executable in use and its version.
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
 pub struct GitVersion {
     pub path: String,
     pub version: String,
+    /// The path the user configured, when one is set (it may not be the one in use).
+    pub custom_path: Option<String>,
+    pub meets_minimum: bool,
+    pub min_version: String,
 }
 
 /// A `user.name` / `user.email` pair; missing values are `None`.
@@ -56,23 +62,42 @@ fn identity(repo: &str, scope: &str) -> Identity {
 
 #[tauri::command]
 pub async fn git_version() -> AppResult<GitVersion> {
-    blocking(|| {
-        let path = git_executable()?.to_string_lossy().into_owned();
-        let output = run_git(".", &["--version"], None)?;
-        Ok(GitVersion {
-            path,
-            version: parse_version(&output),
-        })
+    blocking(git_version_info).await
+}
+
+fn git_version_info() -> AppResult<GitVersion> {
+    let path = git_executable()?.to_string_lossy().into_owned();
+    let output = run_git(".", &["--version"], None)?;
+    Ok(GitVersion {
+        path,
+        meets_minimum: locate::meets_minimum(&output),
+        version: parse_version(&output),
+        custom_path: locate::custom_path().map(|p| p.to_string_lossy().into_owned()),
+        min_version: locate::min_version_string(),
+    })
+}
+
+/// Sets (`Some`) or clears (`None`) the custom git executable and returns what is now in use.
+#[tauri::command]
+pub async fn set_git_path(path: Option<String>) -> AppResult<GitVersion> {
+    blocking(move || {
+        locate::set_custom(path.as_deref())?;
+        git_version_info()
     })
     .await
 }
 
 /// Result of the startup check of the git installation.
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
 pub struct GitCheck {
-    /// A git executable was found in `PATH`.
+    /// A git executable was found.
     pub available: bool,
     pub version: Option<String>,
+    pub path: Option<String>,
+    /// False when git is older than the supported minimum.
+    pub meets_minimum: bool,
+    pub min_version: String,
     /// Global identity; `None` values mean commits would fail.
     pub identity: Identity,
 }
@@ -82,6 +107,9 @@ impl GitCheck {
         GitCheck {
             available: false,
             version: None,
+            path: None,
+            meets_minimum: true,
+            min_version: locate::min_version_string(),
             identity: Identity::default(),
         }
     }
@@ -97,6 +125,11 @@ fn check_git() -> GitCheck {
     };
     GitCheck {
         available: true,
+        path: git_executable()
+            .ok()
+            .map(|p| p.to_string_lossy().into_owned()),
+        meets_minimum: locate::meets_minimum(&output),
+        min_version: locate::min_version_string(),
         version: Some(parse_version(&output)),
         identity: identity(".", "--global"),
     }
@@ -105,6 +138,151 @@ fn check_git() -> GitCheck {
 #[tauri::command]
 pub async fn git_check() -> AppResult<GitCheck> {
     blocking(|| Ok(check_git())).await
+}
+
+/// Looks for git again (registry `PATH`, known locations, custom path) without a restart.
+#[tauri::command]
+pub async fn git_recheck() -> AppResult<GitCheck> {
+    blocking(|| {
+        locate::refresh();
+        Ok(check_git())
+    })
+    .await
+}
+
+/// How the app can install git on this machine.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct InstallPlan {
+    /// `winget`, `pkexec` or `manual`.
+    pub method: &'static str,
+    /// The exact command to run by hand (Linux), when known.
+    pub command: Option<String>,
+}
+
+fn install_plan() -> InstallPlan {
+    if cfg!(windows) {
+        let method = if locate::on_path("winget") {
+            "winget"
+        } else {
+            "manual"
+        };
+        return InstallPlan {
+            method,
+            command: None,
+        };
+    }
+    match locate::linux_install_command(locate::on_path) {
+        Some(args) => {
+            let mut full = vec!["sudo".to_string()];
+            full.extend(args);
+            InstallPlan {
+                method: if locate::on_path("pkexec") {
+                    "pkexec"
+                } else {
+                    "manual"
+                },
+                command: Some(full.join(" ")),
+            }
+        }
+        None => InstallPlan {
+            method: "manual",
+            command: None,
+        },
+    }
+}
+
+#[tauri::command]
+pub async fn git_install_plan() -> AppResult<InstallPlan> {
+    blocking(|| Ok(install_plan())).await
+}
+
+const INSTALL_EVENT: &str = "git-install://progress";
+
+/// Program and arguments that install git on this machine, if it can be done automatically.
+fn install_invocation() -> Option<Vec<String>> {
+    let strs = |l: &[&str]| l.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    if cfg!(windows) {
+        if !locate::on_path("winget") {
+            return None;
+        }
+        return Some(strs(&[
+            "winget",
+            "install",
+            "--id",
+            "Git.Git",
+            "-e",
+            "--source",
+            "winget",
+            "--accept-package-agreements",
+            "--accept-source-agreements",
+            "--silent",
+        ]));
+    }
+    if !locate::on_path("pkexec") {
+        return None;
+    }
+    let mut args = vec!["pkexec".to_string()];
+    args.extend(locate::linux_install_command(locate::on_path)?);
+    Some(args)
+}
+
+/// Installs git with winget (Windows) or the system package manager through pkexec (Linux),
+/// streaming output lines as `git-install://progress` events, then re-resolves git.
+#[tauri::command]
+pub async fn git_install(app: tauri::AppHandle) -> AppResult<GitCheck> {
+    use tauri::Emitter;
+    blocking(move || {
+        let args = install_invocation().ok_or_else(|| {
+            AppError::Other("no automatic installer is available on this system".into())
+        })?;
+        let mut cmd = Command::new(&args[0]);
+        cmd.args(&args[1..])
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped());
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            cmd.creation_flags(0x0800_0000);
+        }
+        let mut child = cmd.spawn()?;
+        let stderr_lines = child.stderr.take().map(|err| {
+            std::thread::spawn(move || {
+                let mut lines = Vec::new();
+                read_lines(err, |l| {
+                    lines.push(l);
+                    true
+                });
+                lines
+            })
+        });
+        if let Some(out) = child.stdout.take() {
+            read_lines(out, |line| {
+                let line = line.trim();
+                // winget redraws spinners and bars; skip lines without any text.
+                if line.chars().any(|c| c.is_alphanumeric()) {
+                    let _ = app.emit(INSTALL_EVENT, line.to_string());
+                }
+                true
+            });
+        }
+        let status = child.wait()?;
+        let errors = stderr_lines.and_then(|h| h.join().ok()).unwrap_or_default();
+        // Success is judged by finding git: winget exits non-zero when it is already installed.
+        locate::refresh();
+        let check = check_git();
+        if check.available {
+            return Ok(check);
+        }
+        let detail = errors.join("\n");
+        Err(AppError::Other(if detail.trim().is_empty() {
+            format!("the installer exited with {status}")
+        } else {
+            detail
+        }))
+    })
+    .await
 }
 
 /// Sets `user.name` and `user.email` in the given git config scope.

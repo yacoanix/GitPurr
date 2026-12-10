@@ -9,6 +9,7 @@ pub mod graph;
 pub mod history;
 pub mod init;
 pub mod journal;
+pub mod locate;
 pub mod ops;
 pub mod patch;
 pub mod pullrequest;
