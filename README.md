@@ -5,6 +5,8 @@
   </picture>
 </p>
 
+<p align="center"><b>English</b> · <a href="README.es.md">Español</a></p>
+
 # GitPurr
 
 A free, open source desktop Git client focused on a **visual, mouse-driven commit graph**. Fast, lightweight and good-looking, for **Windows** and **Linux**.
@@ -30,15 +32,19 @@ On Windows the installer asks whether to install for **just you** (no administra
 
 ## Features
 
-- Commit graph with colored branch lanes, refs and tags, virtualized for large repositories
+- Commit graph with colored branch lanes, refs and tags, fast on very large repositories
 - Click, double-click and drag & drop for everyday Git: checkout, merge, rebase, cherry-pick, revert, reset
 - Visual interactive rebase, quick history edits and undo
-- Staging by file, hunk or line; commit and amend; conflict resolution
+- Staging by file, hunk or line (tick or drag lines in the diff gutter); commit and amend
+- Conflict resolution with a built-in merge tool
 - Fetch / pull / push, auto-fetch and stash with one click
-- Diffs with word-level highlighting, file history, blame and commit comparison
+- Diffs (unified, split, whole file, word-level), file history search, blame and commit comparison
 - Tags, submodules and worktrees
+- GitHub, GitLab and Bitbucket accounts: sign in, browse, clone and create repositories, list, create and check out pull requests
+- Optional AI commit messages with a tool you already use (Claude Code, Codex, Gemini CLI, Copilot CLI, Cursor CLI) or a local model (Ollama, LM Studio). No API keys; off by default
 - Uses your system `git`: your SSH keys, credential manager, hooks and signing just work
-- Dark theme by default, light theme and a theme editor; English and Spanish UI
+- Dark and light themes, a theme editor, comfortable or compact density
+- English and Spanish interface
 - Keyboard shortcuts and multi-repo tabs
 
 ## Tech
