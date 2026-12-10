@@ -831,7 +831,7 @@
   "integrations.error.scopes": "Al token le faltan permisos. Crea uno con los permisos recomendados.",
   "integrations.error.host": "No se pudo conectar con este host. Revisa la dirección y tu conexión.",
   "integrations.error.network": "La petición al proveedor falló. Inténtalo de nuevo en un momento.",
-  "integrations.error.keychain": "El llavero del sistema no está disponible. En Linux, instala y desbloquea un proveedor de Secret Service como GNOME Keyring o KWallet.",
+  "integrations.error.keychain": "El llavero del sistema no pudo guardar ni leer el token. Comprueba que esté disponible y desbloqueado (en Linux, instala un proveedor de Secret Service como GNOME Keyring o KWallet).",
   "integrations.authKind.oauth": "Sesión iniciada con {provider}",
   "integrations.authKind.token": "Token de acceso personal",
   "integrations.remove.oauthNote": "GitPurr no puede revocar su acceso por ti. Para hacerlo, elimina la aplicación en los ajustes de {provider}.",

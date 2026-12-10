@@ -831,7 +831,7 @@
   "integrations.error.scopes": "The token is missing permissions. Create one with the recommended permissions.",
   "integrations.error.host": "Could not reach this host. Check the address and your connection.",
   "integrations.error.network": "The request to the provider failed. Try again in a moment.",
-  "integrations.error.keychain": "The system keychain is not available. On Linux, install and unlock a Secret Service provider such as GNOME Keyring or KWallet.",
+  "integrations.error.keychain": "The system keychain could not save or read the token. Make sure it is available and unlocked (on Linux, install a Secret Service provider such as GNOME Keyring or KWallet).",
   "integrations.authKind.oauth": "Signed in with {provider}",
   "integrations.authKind.token": "Personal access token",
   "integrations.remove.oauthNote": "GitPurr cannot revoke its access for you. To do it, remove the app in your {provider} settings.",

@@ -25,43 +25,150 @@ pub trait SecretBackend {
 /// Windows Credential Manager / macOS Keychain / Linux Secret Service.
 pub struct KeyringBackend;
 
+/// Credential Manager keeps at most 2560 bytes per credential and keyring stores passwords as
+/// UTF-16, so a value must stay under 1280 chars. Chunks use a conservative size below that.
+const CHUNK_CHARS: usize = 1000;
+
 fn keyring_error(err: keyring::Error) -> AppError {
     AppError::SecretStorage(match err {
-        keyring::Error::NoStorageAccess(_) | keyring::Error::PlatformFailure(_) => {
-            "the system keychain is not available; on Linux install and unlock a Secret Service \
-             provider such as GNOME Keyring or KWallet"
-                .to_string()
+        keyring::Error::NoStorageAccess(_) => {
+            let hint = if cfg!(target_os = "linux") {
+                "; install and unlock a Secret Service provider such as GNOME Keyring or KWallet"
+            } else {
+                ""
+            };
+            format!("the system keychain is not available{hint}")
         }
-        _ => "the system keychain refused the operation".to_string(),
+        keyring::Error::TooLong(attr, limit) => {
+            format!("the keychain cannot store this value: {attr} exceeds {limit}")
+        }
+        keyring::Error::PlatformFailure(e) => format!("the system keychain failed: {e}"),
+        other => format!("the system keychain refused the operation: {other}"),
     })
 }
 
-fn entry(id: &str) -> AppResult<keyring::Entry> {
-    keyring::Entry::new(KEYRING_SERVICE, id).map_err(keyring_error)
+fn entry(name: &str) -> AppResult<keyring::Entry> {
+    keyring::Entry::new(KEYRING_SERVICE, name).map_err(keyring_error)
 }
 
-impl SecretBackend for KeyringBackend {
-    fn get(&self, id: &str) -> AppResult<Option<Secret>> {
-        match entry(id)?.get_password() {
-            Ok(raw) => serde_json::from_str(&raw)
-                .map(Some)
-                .map_err(|_| AppError::SecretStorage("the stored secret is unreadable".into())),
+/// Raw string storage under a name; the chunking sits on top of it.
+trait RawStore {
+    fn get_raw(&self, name: &str) -> AppResult<Option<String>>;
+    fn set_raw(&self, name: &str, value: &str) -> AppResult<()>;
+    /// Returns whether something was deleted.
+    fn delete_raw(&self, name: &str) -> AppResult<bool>;
+}
+
+impl RawStore for KeyringBackend {
+    fn get_raw(&self, name: &str) -> AppResult<Option<String>> {
+        match entry(name)?.get_password() {
+            Ok(raw) => Ok(Some(raw)),
             Err(keyring::Error::NoEntry) => Ok(None),
             Err(e) => Err(keyring_error(e)),
         }
     }
+    fn set_raw(&self, name: &str, value: &str) -> AppResult<()> {
+        entry(name)?.set_password(value).map_err(keyring_error)
+    }
+    fn delete_raw(&self, name: &str) -> AppResult<bool> {
+        match entry(name)?.delete_credential() {
+            Ok(()) => Ok(true),
+            Err(keyring::Error::NoEntry) => Ok(false),
+            Err(e) => Err(keyring_error(e)),
+        }
+    }
+}
+
+/// Header stored under `id` when the secret is split in `id#1..=id#N`.
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ChunkHeader {
+    chunks: usize,
+}
+
+fn chunk_name(id: &str, n: usize) -> String {
+    format!("{id}#{n}")
+}
+
+fn unreadable() -> AppError {
+    AppError::SecretStorage("the stored secret is unreadable".into())
+}
+
+/// Reads a secret stored plainly (legacy / short) or as chunks.
+fn chunked_get<R: RawStore>(raw: &R, id: &str) -> AppResult<Option<Secret>> {
+    let Some(head) = raw.get_raw(id)? else {
+        return Ok(None);
+    };
+    let json = match serde_json::from_str::<ChunkHeader>(&head) {
+        Ok(h) => {
+            let mut all = String::new();
+            for n in 1..=h.chunks {
+                all.push_str(&raw.get_raw(&chunk_name(id, n))?.ok_or_else(unreadable)?);
+            }
+            all
+        }
+        Err(_) => head,
+    };
+    serde_json::from_str(&json)
+        .map(Some)
+        .map_err(|_| unreadable())
+}
+
+fn chunked_set<R: RawStore>(
+    raw: &R,
+    id: &str,
+    secret: &Secret,
+    chunk_chars: usize,
+) -> AppResult<()> {
+    let encode_err = || AppError::SecretStorage("cannot encode the secret".into());
+    let json = serde_json::to_string(secret).map_err(|_| encode_err())?;
+    let chars: Vec<char> = json.chars().collect();
+    let used = if chars.len() <= chunk_chars {
+        raw.set_raw(id, &json)?;
+        0
+    } else {
+        let pieces: Vec<String> = chars
+            .chunks(chunk_chars)
+            .map(|c| c.iter().collect())
+            .collect();
+        for (i, piece) in pieces.iter().enumerate() {
+            raw.set_raw(&chunk_name(id, i + 1), piece)?;
+        }
+        let head = serde_json::to_string(&ChunkHeader {
+            chunks: pieces.len(),
+        })
+        .map_err(|_| encode_err())?;
+        raw.set_raw(id, &head)?;
+        pieces.len()
+    };
+    // Drop leftovers of a previous, longer secret.
+    let mut n = used + 1;
+    while raw.delete_raw(&chunk_name(id, n))? {
+        n += 1;
+    }
+    Ok(())
+}
+
+fn chunked_delete<R: RawStore>(raw: &R, id: &str) -> AppResult<()> {
+    raw.delete_raw(id)?;
+    let mut n = 1;
+    while raw.delete_raw(&chunk_name(id, n))? {
+        n += 1;
+    }
+    Ok(())
+}
+
+impl SecretBackend for KeyringBackend {
+    fn get(&self, id: &str) -> AppResult<Option<Secret>> {
+        chunked_get(self, id)
+    }
 
     fn set(&self, id: &str, secret: &Secret) -> AppResult<()> {
-        let raw = serde_json::to_string(secret)
-            .map_err(|_| AppError::SecretStorage("cannot encode the secret".into()))?;
-        entry(id)?.set_password(&raw).map_err(keyring_error)
+        chunked_set(self, id, secret, CHUNK_CHARS)
     }
 
     fn delete(&self, id: &str) -> AppResult<()> {
-        match entry(id)?.delete_credential() {
-            Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
-            Err(e) => Err(keyring_error(e)),
-        }
+        chunked_delete(self, id)
     }
 }
 
@@ -301,6 +408,82 @@ pub mod tests {
             self.map.borrow_mut().remove(id);
             Ok(())
         }
+    }
+
+    #[derive(Default)]
+    struct RawMemory(RefCell<HashMap<String, String>>);
+
+    impl RawStore for RawMemory {
+        fn get_raw(&self, name: &str) -> AppResult<Option<String>> {
+            Ok(self.0.borrow().get(name).cloned())
+        }
+        fn set_raw(&self, name: &str, value: &str) -> AppResult<()> {
+            self.0.borrow_mut().insert(name.into(), value.into());
+            Ok(())
+        }
+        fn delete_raw(&self, name: &str) -> AppResult<bool> {
+            Ok(self.0.borrow_mut().remove(name).is_some())
+        }
+    }
+
+    fn long_secret(len: usize) -> Secret {
+        secret(&"é".repeat(len))
+    }
+
+    #[test]
+    fn long_secrets_round_trip_in_chunks() {
+        let raw = RawMemory::default();
+        let s = long_secret(95);
+        chunked_set(&raw, "id", &s, 10).unwrap();
+        assert!(raw.0.borrow().contains_key("id#1"));
+        assert!(
+            raw.0
+                .borrow()
+                .iter()
+                .all(|(k, v)| k == "id" || v.chars().count() <= 10)
+        );
+        assert_eq!(chunked_get(&raw, "id").unwrap(), Some(s));
+    }
+
+    #[test]
+    fn short_secret_is_stored_plainly_and_shrinking_drops_stale_chunks() {
+        let raw = RawMemory::default();
+        chunked_set(&raw, "id", &long_secret(95), 10).unwrap();
+        let before = raw.0.borrow().len();
+        chunked_set(&raw, "id", &long_secret(40), 10).unwrap();
+        assert!(raw.0.borrow().len() < before);
+        chunked_set(&raw, "id", &secret("t"), 1000).unwrap();
+        assert_eq!(raw.0.borrow().len(), 1, "only the plain entry remains");
+        assert_eq!(chunked_get(&raw, "id").unwrap(), Some(secret("t")));
+    }
+
+    #[test]
+    fn delete_removes_every_chunk() {
+        let raw = RawMemory::default();
+        chunked_set(&raw, "id", &long_secret(95), 10).unwrap();
+        chunked_delete(&raw, "id").unwrap();
+        assert!(raw.0.borrow().is_empty());
+        assert_eq!(chunked_get(&raw, "id").unwrap(), None);
+        chunked_delete(&raw, "id").unwrap();
+    }
+
+    #[test]
+    fn legacy_plain_json_still_reads() {
+        let raw = RawMemory::default();
+        raw.set_raw("id", r#"{"type":"token","token":"abc","authUser":null}"#)
+            .unwrap();
+        assert_eq!(chunked_get(&raw, "id").unwrap(), Some(secret("abc")));
+    }
+
+    #[test]
+    fn missing_chunk_is_reported_as_unreadable() {
+        let raw = RawMemory::default();
+        chunked_set(&raw, "id", &long_secret(95), 10).unwrap();
+        raw.delete_raw("id#2").unwrap();
+        assert!(matches!(
+            chunked_get(&raw, "id"),
+            Err(AppError::SecretStorage(_))
+        ));
     }
 
     fn user(name: &str) -> UserInfo {
