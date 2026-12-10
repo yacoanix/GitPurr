@@ -320,11 +320,12 @@
         </p>
       {:else if signInOffered && !useToken}
         <button
-          class="btn primary wide"
+          class="btn primary wide signin"
           disabled={!oauthOk || starting}
           title={oauthOk ? undefined : t("integrations.oauth.unavailable")}
           onclick={() => void signIn()}
         >
+          <ProviderIcon {provider} size={16} />
           {starting
             ? t("integrations.oauth.starting", { provider: providerName })
             : error
@@ -549,6 +550,15 @@
   .btn:disabled {
     opacity: 0.45;
     cursor: default;
+  }
+  .signin {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+  }
+  .signin :global(.icon) {
+    color: inherit;
   }
   .btn.wide {
     display: block;
