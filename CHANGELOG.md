@@ -3,6 +3,17 @@
 All notable changes to this project are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/) and the project uses [SemVer](https://semver.org/).
 
+## [0.16.0-beta.1] - 2026-12-10
+
+### Features
+
+- **core**: Re-resolvable git path, auto-install and minimum version check (#47)
+- **ui**: Add github sponsors and ko-fi links (#49)
+
+### Bug Fixes
+
+- **release**: Installer permissions and elevated updates on Windows (#48)
+
 ## [0.15.0-beta.1] - 2026-12-10
 
 ### Features
