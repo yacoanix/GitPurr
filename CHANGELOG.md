@@ -3,6 +3,25 @@
 All notable changes to this project are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/) and the project uses [SemVer](https://semver.org/).
 
+## [0.17.0-beta.1] - 2026-12-10
+
+### Features
+
+- **ui**: Make the sponsor links more prominent (#56)
+- **diff**: Search the history of any file from the toolbar (#59)
+- **staging**: Stage lines by clicking or dragging in the diff gutter (#60)
+- **staging**: Generate commit messages with a local or installed ai tool (#64)
+
+### Bug Fixes
+
+- **graph**: Center lanes in the column and keep the ring off the edge (#52)
+- **ui**: Enlarge the settings dialog (#53)
+- **ui**: Open settings on the default section from the toolbar (#54)
+- **diff**: Open the file diff of a commit on a single click (#55)
+- **staging**: Serialize git writes per repo to avoid index.lock errors (#58)
+- **graph**: Keep the canvas pinned and scrollable on very large repositories (#62)
+- **ui**: Polish diff header, history layout, graph header and banners (#65)
+
 ## [0.16.0-beta.1] - 2026-12-10
 
 ### Features
