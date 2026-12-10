@@ -578,6 +578,18 @@ pub fn get_conflict_versions(path: &str, file: &str) -> AppResult<ConflictVersio
     })
 }
 
+/// Writes the hand-resolved content of a conflicted file into the working tree (not staged).
+/// Only files that currently have a conflict can be written.
+pub fn save_conflict_resolution(path: &str, file: &str, content: &str) -> AppResult<()> {
+    let repo = Repository::open(path)?;
+    if !conflicted_paths(&repo)?.contains(file) {
+        return Err(AppError::Other(format!("'{file}' has no conflict")));
+    }
+    drop(repo);
+    std::fs::write(Path::new(path).join(file), content)?;
+    Ok(())
+}
+
 // -------------------------------------------------------------- validation
 
 /// `name` is what the user typed; `arg` is what is handed to `git check-ref-format`.
@@ -930,6 +942,29 @@ mod tests {
         std::fs::write(fx.dir.path().join("a.txt"), "dirty\n").unwrap();
         let err = merge(fx.path_str(), "dev", FastForward::Ff).unwrap_err();
         assert!(matches!(err, AppError::DirtyWorktree(_)), "{err:?}");
+    }
+
+    #[test]
+    fn save_conflict_resolution_writes_only_conflicted_files() {
+        let fx = conflicting();
+        commit(&fx, "other.txt", "x\n", "other");
+        merge(fx.path_str(), "feature", FastForward::Ff).unwrap();
+
+        save_conflict_resolution(fx.path_str(), "a.txt", "main\nfeature\n").unwrap();
+        assert_eq!(file(&fx, "a.txt"), "main\nfeature\n");
+        // Saving does not stage: the conflict stays until it is marked resolved.
+        let state = get_operation_state(fx.path_str()).unwrap();
+        assert_eq!(state.conflicted_files, vec!["a.txt"]);
+        mark_resolved(fx.path_str(), &["a.txt".to_string()]).unwrap();
+        assert!(
+            get_operation_state(fx.path_str())
+                .unwrap()
+                .conflicted_files
+                .is_empty()
+        );
+
+        assert!(save_conflict_resolution(fx.path_str(), "other.txt", "hacked\n").is_err());
+        assert_eq!(file(&fx, "other.txt"), "x\n");
     }
 
     #[test]

@@ -9,7 +9,7 @@ import {
 } from "$lib/api/history";
 import { errorMessage } from "$lib/api/repo";
 import type { DiffSource } from "$lib/components/diff/source";
-import { prefs } from "$lib/stores/prefs.svelte";
+import { diffContextArgs, prefs } from "$lib/stores/prefs.svelte";
 
 export const HISTORY_PAGE_SIZE = 50;
 
@@ -141,7 +141,8 @@ export class RepoHistory implements DiffSource {
     if (!entry) return;
     this.selectedSha = sha;
     const ws = prefs.diffIgnoreWhitespace;
-    const key = `${sha}\0${entry.path}\0${ws}`;
+    const ctx = diffContextArgs();
+    const key = `${sha}\0${entry.path}\0${ws}\0${ctx.length}`;
     const generation = ++this.diffGeneration;
     this.error = null;
     const cached = this.diffs.get(key);
@@ -153,7 +154,7 @@ export class RepoHistory implements DiffSource {
     this.diff = null;
     this.loading = true;
     try {
-      const diff = await getFileDiff(this.path, sha, entry.path, ws);
+      const diff = await getFileDiff(this.path, sha, entry.path, ws, ...ctx);
       this.diffs.set(key, diff);
       if (generation !== this.diffGeneration) return;
       this.diff = diff;

@@ -650,6 +650,14 @@ export class RepoOps {
     });
   }
 
+  /** Writes the resolved content of `file` into the working tree (not staged). */
+  saveConflict(file: string, content: string, announce = true): Promise<RunOutcome> {
+    return this.run(() => api.saveConflictResolution(this.path, file, content), {
+      label: this.label("ops.label.resolve"),
+      success: announce ? t("conflict.saved") : undefined,
+    });
+  }
+
   /** Opens the conflict view for `file`. */
   async openConflict(file: string): Promise<void> {
     this.conflictFile = file;

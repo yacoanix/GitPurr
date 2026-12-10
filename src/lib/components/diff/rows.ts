@@ -47,6 +47,26 @@ export function pairLines(lines: DiffLine[]): SplitRow[] {
   return rows;
 }
 
+/** Which version of the file the file view shows; `both` keeps removed lines inline. */
+export type FileSide = "after" | "before" | "both";
+
+/**
+ * Lines of the file view: the hunks of a full-context diff flattened without separators.
+ * `after` hides removed lines, `before` hides added ones.
+ */
+export function fileRows(hunks: Hunk[], side: FileSide): DiffLine[] {
+  const rows: DiffLine[] = [];
+  for (const hunk of hunks) {
+    for (const line of hunk.lines) {
+      if (line.kind === "meta") continue;
+      if (side === "after" && line.kind === "del") continue;
+      if (side === "before" && line.kind === "add") continue;
+      rows.push(line);
+    }
+  }
+  return rows;
+}
+
 export function splitRows(hunks: Hunk[]): SplitRow[] {
   const rows: SplitRow[] = [];
   for (const hunk of hunks) {
