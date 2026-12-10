@@ -49,6 +49,14 @@ describe("combo parsing and matching", () => {
   });
 });
 
+describe("file history shortcut", () => {
+  it("opens the file history picker with Ctrl+Shift+K", () => {
+    const event = key("K", { ctrlKey: true, shiftKey: true });
+    expect(resolveShortcut(event, false, "other")?.shortcut.id).toBe("fileHistory");
+    expect(shortcutHint("fileHistory", "other")).toBe("Ctrl+Shift+K");
+  });
+});
+
 describe("registry", () => {
   it("has unique ids and no combo shared by two dispatched shortcuts", () => {
     const ids = SHORTCUTS.map((s) => s.id);

@@ -10,6 +10,7 @@ export type ShortcutId =
   | "remoteRepos"
   | "goHead"
   | "goTo"
+  | "fileHistory"
   | "newTab"
   | "closeTab"
   | "nextTab"
@@ -114,6 +115,12 @@ export const SHORTCUTS: readonly Shortcut[] = [
     combos: ["Mod+G"],
     label: "shortcut.goTo",
     allowInInput: true,
+  },
+  {
+    id: "fileHistory",
+    group: "navigation",
+    combos: ["Mod+Shift+K"],
+    label: "shortcut.fileHistory",
   },
   { id: "fetch", group: "repository", combos: ["Mod+Shift+F"], label: "shortcut.fetch" },
   { id: "pull", group: "repository", combos: ["Mod+Shift+L"], label: "shortcut.pull" },
