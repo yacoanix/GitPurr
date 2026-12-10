@@ -3,6 +3,17 @@
 All notable changes to this project are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/) and the project uses [SemVer](https://semver.org/).
 
+## [0.15.0-beta.1] - 2026-12-10
+
+### Features
+
+- **diff**: Merge tool for conflicts and whole-file diff view (#45)
+
+### Bug Fixes
+
+- **ui**: Distinct sidebar sections and clean graph selection ring (#43)
+- **remotes**: Store long oauth secrets in the windows keychain (#44)
+
 ## [0.14.0-beta.1] - 2026-12-10
 
 ### Features
