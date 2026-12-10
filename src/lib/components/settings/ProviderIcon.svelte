@@ -31,11 +31,11 @@
     flex-shrink: 0;
     color: var(--text);
   }
-  /* Brand colors that read well on the dark surfaces; GitHub's mark follows the text color. */
+  /* Brand colors come from the theme; GitHub's mark follows the text color. */
   .gitlab {
-    color: #fc6d26;
+    color: var(--brand-gitlab);
   }
   .bitbucket {
-    color: #2684ff;
+    color: var(--brand-bitbucket);
   }
 </style>
