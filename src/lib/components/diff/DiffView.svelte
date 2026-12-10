@@ -14,11 +14,11 @@
   import { createWordRanges, markRanges } from "./worddiff";
   import {
     EMPTY_SELECTION,
+    blockSelection,
     buildLineIndex,
-    clickLine,
     isLineSelected,
     isSelectable,
-    reconcile,
+    rangeSelection,
     selectedIndices,
     type LineSelection,
   } from "./selection";
@@ -70,13 +70,24 @@
       !!diff &&
       !diff.isBinary &&
       !diff.truncated &&
-      (diff.status === "added" || diff.status === "modified" || diff.status === "deleted"),
+      (diff.status === "added" ||
+        diff.status === "modified" ||
+        diff.status === "deleted" ||
+        // A staged rename with edits: lines are unstaged at the new path.
+        diff.status === "renamed"),
   );
   const lineIndex = $derived(editable && diff ? buildLineIndex(diff.hunks) : new Map());
   const hunkByHeader = $derived(new Map((diff?.hunks ?? []).map((h, i) => [h.header, i] as const)));
 
+  /** Lines under the pointer while picking; applied on mouse up. */
   let lineSel = $state.raw<LineSelection>(EMPTY_SELECTION);
-  let pendingDiscard = $state.raw<{ hunk: number; lines?: number[] } | null>(null);
+  /** A pick in progress (mouse down on a changed line, not released yet). */
+  let drag = $state.raw<{ hunk: number; anchor: number } | null>(null);
+  /** The diff a patch was sent from: picking stays locked until a fresh one replaces it. */
+  let submittedFrom = $state.raw<object | null>(null);
+  /** `hunk: null` discards the whole file. */
+  let pendingDiscard = $state.raw<{ hunk: number | null } | null>(null);
+  const locked = $derived(wstatus.busy || (diff !== null && submittedFrom === diff));
 
   const uRows = $derived(diff && mode === "unified" ? unifiedRows(diff.hunks) : []);
   const sRows = $derived(diff && mode === "split" ? splitRows(diff.hunks) : []);
@@ -141,15 +152,19 @@
   $effect(() => {
     void fileKey;
     lineSel = EMPTY_SELECTION;
+    drag = null;
+    submittedFrom = null;
     if (viewport) {
       viewport.scrollTop = 0;
       scrollTop = 0;
     }
   });
 
+  // A new diff (after a refresh) invalidates every line index: drop any pick in progress.
   $effect(() => {
-    const hunks = diff?.hunks ?? [];
-    lineSel = reconcile(lineSel, hunks);
+    void diff;
+    lineSel = EMPTY_SELECTION;
+    drag = null;
   });
 
   function setMode(next: DiffMode): void {
@@ -212,19 +227,48 @@
     if (embedded || pendingDiscard || event.defaultPrevented) return;
     if (event.key === "Escape") {
       event.preventDefault();
-      close();
+      if (drag) {
+        drag = null;
+        lineSel = EMPTY_SELECTION;
+      } else close();
     } else if (event.altKey && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
       event.preventDefault();
       step(event.key === "ArrowUp" ? -1 : 1);
     }
   }
 
-  function onGutter(line: DiffLine, event: MouseEvent): void {
-    if (!editable || !diff || !isSelectable(line)) return;
+  /** Mouse down on a changed line starts a pick; shift picks the whole block of changes. */
+  function startPick(line: DiffLine, event: MouseEvent): void {
+    if (event.button !== 0 || !editable || !diff || locked || !isSelectable(line)) return;
     const ref = lineIndex.get(line);
     if (!ref) return;
     event.preventDefault();
-    lineSel = clickLine(lineSel, diff.hunks, ref.hunk, ref.line, event.shiftKey);
+    if (event.shiftKey) {
+      lineSel = blockSelection(diff.hunks, ref.hunk, ref.line);
+      void commitPick();
+      return;
+    }
+    drag = { hunk: ref.hunk, anchor: ref.line };
+    lineSel = rangeSelection(diff.hunks, ref.hunk, ref.line, ref.line);
+  }
+
+  /** The pointer moved over another line while picking. */
+  function extendPick(line: DiffLine | null): void {
+    if (!drag || !diff || !line) return;
+    const ref = lineIndex.get(line);
+    if (!ref || ref.hunk !== drag.hunk) return;
+    lineSel = rangeSelection(diff.hunks, drag.hunk, drag.anchor, ref.line);
+  }
+
+  /** Mouse up: the picked lines are staged (or unstaged) in one patch. */
+  async function commitPick(): Promise<void> {
+    const sel = lineSel;
+    drag = null;
+    if (sel.hunk === null || sel.lines.size === 0) {
+      lineSel = EMPTY_SELECTION;
+      return;
+    }
+    await patch(sel.hunk, staged ? "unstage" : "stage", selectedIndices(sel));
   }
 
   function lineSelected(line: DiffLine): boolean {
@@ -232,34 +276,53 @@
     return !!ref && isLineSelected(lineSel, ref.hunk, ref.line);
   }
 
+  /** Whether a line shows a checked marker: staged lines are checked until being unpicked. */
+  function marked(line: DiffLine): boolean {
+    return staged ? !lineSelected(line) : lineSelected(line);
+  }
+
+  function canPick(line: DiffLine | null): boolean {
+    return editable && !locked && !!line && isSelectable(line);
+  }
+
   async function patch(hunk: number, action: PatchAction, lines?: number[]): Promise<void> {
-    if (!diff || !wstatus.selection) return;
-    const ok = await wstatus.applyPatch({
-      filePath: diff.path,
+    if (!diff || !wstatus.selection || locked) return;
+    const from = diff;
+    submittedFrom = from;
+    await wstatus.applyPatch({
+      filePath: from.path,
       staged: wstatus.selection.staged,
       hunkIndex: hunk,
-      hunkHeader: diff.hunks[hunk]?.header,
+      hunkHeader: from.hunks[hunk]?.header,
       lineIndices: lines,
       action,
     });
-    if (ok) lineSel = EMPTY_SELECTION;
+    lineSel = EMPTY_SELECTION;
+    // The refresh after the patch normally replaces the diff; never stay locked if it did not.
+    setTimeout(() => {
+      if (submittedFrom === from) submittedFrom = null;
+    }, 2000);
   }
 
-  function discard(hunk: number, lines?: number[]): void {
-    if (!prefs.confirmDestructive) {
-      void patch(hunk, "discard", lines);
-      return;
-    }
-    pendingDiscard = { hunk, lines };
+  function discardHunk(hunk: number): void {
+    if (!prefs.confirmDestructive) void patch(hunk, "discard");
+    else pendingDiscard = { hunk };
+  }
+
+  function discardFile(): void {
+    if (!change) return;
+    if (!prefs.confirmDestructive) void wstatus.discard([change]);
+    else pendingDiscard = { hunk: null };
   }
 
   function confirmDiscard(): void {
     const p = pendingDiscard;
     pendingDiscard = null;
-    if (p) void patch(p.hunk, "discard", p.lines);
+    if (!p) return;
+    if (p.hunk === null) {
+      if (change) void wstatus.discard([change]);
+    } else void patch(p.hunk, "discard");
   }
-
-  const selectedLines = $derived(selectedIndices(lineSel));
 
   const fileDiffPath = $derived(
     splitPath(diff?.path ?? (working ? wstatus.selection?.path : store.selectedFile) ?? ""),
@@ -270,7 +333,14 @@
   const numberFormat = $derived(new Intl.NumberFormat(i18n.locale));
 </script>
 
-<svelte:window onkeydown={onKeydown} />
+<svelte:window
+  onkeydown={onKeydown}
+  onmouseup={() => drag && void commitPick()}
+  onblur={() => {
+    drag = null;
+    lineSel = EMPTY_SELECTION;
+  }}
+/>
 
 <!-- highlight.js escapes the text it returns, so the HTML is safe. -->
 <!-- eslint-disable svelte/no-at-html-tags -->
@@ -279,24 +349,53 @@
 <!-- eslint-enable svelte/no-at-html-tags -->
 
 {#snippet gutter(no: number | null, line: DiffLine)}
-  <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-  <span class="g" class:pick={editable && isSelectable(line)} onclick={(e) => onGutter(line, e)}>
+  <!-- svelte-ignore a11y_no_static_element_interactions -->
+  <span class="g" class:pick={canPick(line)} onmousedown={(e) => startPick(line, e)}>
     {no ?? ""}
   </span>
+{/snippet}
+
+<!-- The per-line checkbox: filled when the line is staged (or about to be); click to toggle it. -->
+{#snippet mark(line: DiffLine | null)}
+  {#if line && isSelectable(line)}
+    {@const on = marked(line)}
+    <!-- svelte-ignore a11y_interactive_supports_focus -->
+    <span
+      class="mk"
+      class:pick={canPick(line)}
+      class:on
+      role="checkbox"
+      aria-checked={on}
+      aria-label={staged ? t("diff.unstageLine") : t("diff.stageLine")}
+      title={staged ? t("diff.unstageLine") : t("diff.stageLine")}
+      onmousedown={(e) => startPick(line, e)}
+    ></span>
+  {:else}
+    <span class="mk"></span>
+  {/if}
 {/snippet}
 
 {#snippet hunkRow(header: string)}
   {@const hi = hunkByHeader.get(header) ?? -1}
   <div class="row hunk">
-    <span class="htext">{header}</span>
     {#if editable && hi >= 0}
+      <button
+        class="mk hk pick"
+        class:on={staged}
+        disabled={locked}
+        role="checkbox"
+        aria-checked={staged}
+        aria-label={staged ? t("diff.unstageHunk") : t("diff.stageHunk")}
+        title={staged ? t("diff.unstageHunk") : t("diff.stageHunk")}
+        onclick={() => void patch(hi, staged ? "unstage" : "stage")}
+      ></button>
+    {/if}
+    <span class="htext">{header}</span>
+    {#if editable && hi >= 0 && !staged}
       <span class="hbtns">
-        {#if staged}
-          <button onclick={() => void patch(hi, "unstage")}>{t("diff.unstageHunk")}</button>
-        {:else}
-          <button onclick={() => void patch(hi, "stage")}>{t("diff.stageHunk")}</button>
-          <button class="danger" onclick={() => discard(hi)}>{t("diff.discardHunk")}</button>
-        {/if}
+        <button class="danger" disabled={locked} onclick={() => discardHunk(hi)}>
+          {t("diff.discardHunk")}
+        </button>
       </span>
     {/if}
   </div>
@@ -304,10 +403,12 @@
 
 {#snippet cell(line: DiffLine | null, side: "old" | "new")}
   {#if line}
+    {#if editable}{@render mark(line)}{/if}
     {@render gutter(side === "old" ? line.oldNo : line.newNo, line)}
     <!-- prettier-ignore -->
     <span class="c {line.kind}" class:fill={line.kind !== "context"} class:sel={lineSelected(line)}>{@render code(line)}</span>
   {:else}
+    {#if editable}<span class="mk"></span>{/if}
     <span class="g"></span>
     <span class="c empty"></span>
   {/if}
@@ -380,6 +481,11 @@
       </span>
     {/if}
     <span class="spacer"></span>
+    {#if working && !staged && change && !embedded}
+      <button class="ws danger" disabled={locked} onclick={discardFile}>
+        {t("staging.discard")}
+      </button>
+    {/if}
     {#if mode === "file"}
       <div class="modes" role="group" aria-label={t("diff.fileSide")}>
         {#each ["after", "before", "both"] as const as side (side)}
@@ -492,11 +598,12 @@
   {:else}
     <div
       class="viewport"
+      class:dragging={drag !== null}
       bind:this={viewport}
       bind:clientHeight={viewHeight}
       onscroll={() => viewport && (scrollTop = viewport.scrollTop)}
     >
-      <div class="inner" class:split={mode === "split"}>
+      <div class="inner" class:split={mode === "split"} class:edit={editable}>
         {#if virtual}<div style:height="{start * ROW_HEIGHT}px"></div>{/if}
         {#if mode === "file"}
           {#each fSlice as line, i (start + i)}
@@ -516,7 +623,14 @@
             {#if row.kind === "hunk"}
               {@render hunkRow(row.header)}
             {:else}
-              <div class="row u {row.line.kind}" class:sel={lineSelected(row.line)}>
+              <!-- svelte-ignore a11y_no_static_element_interactions -->
+              <div
+                class="row u {row.line.kind}"
+                class:sel={lineSelected(row.line)}
+                class:stageable={canPick(row.line)}
+                onmouseenter={() => extendPick(row.line)}
+              >
+                {#if editable}{@render mark(row.line)}{/if}
                 {@render gutter(row.line.oldNo, row.line)}
                 {@render gutter(row.line.newNo, row.line)}
                 <!-- prettier-ignore -->
@@ -534,8 +648,22 @@
               <div class="row meta"><span class="c">{row.line.content}</span></div>
             {:else}
               <div class="row s">
-                <span class="half left">{@render cell(row.left, "old")}</span>
-                <span class="half right">{@render cell(row.right, "new")}</span>
+                <!-- svelte-ignore a11y_no_static_element_interactions -->
+                <span
+                  class="half left"
+                  class:stageable={canPick(row.left)}
+                  onmouseenter={() => extendPick(row.left)}
+                >
+                  {@render cell(row.left, "old")}
+                </span>
+                <!-- svelte-ignore a11y_no_static_element_interactions -->
+                <span
+                  class="half right"
+                  class:stageable={canPick(row.right)}
+                  onmouseenter={() => extendPick(row.right)}
+                >
+                  {@render cell(row.right, "new")}
+                </span>
               </div>
             {/if}
           {/each}
@@ -555,33 +683,14 @@
   {:else if working && mode === "file"}
     <div class="notice">{t("diff.fileNoStage")}</div>
   {/if}
-
-  {#if editable && lineSel.hunk !== null && selectedLines.length > 0}
-    <div class="floating" role="toolbar" aria-label={t("diff.lineActions")}>
-      <span class="fcount">{t("diff.linesSelected", { count: selectedLines.length })}</span>
-      {#if staged}
-        <button onclick={() => void patch(lineSel.hunk ?? 0, "unstage", selectedLines)}>
-          {t("diff.unstageLines")}
-        </button>
-      {:else}
-        <button onclick={() => void patch(lineSel.hunk ?? 0, "stage", selectedLines)}>
-          {t("diff.stageLines")}
-        </button>
-        <button class="danger" onclick={() => discard(lineSel.hunk ?? 0, selectedLines)}>
-          {t("diff.discardLines")}
-        </button>
-      {/if}
-      <button class="ghost" onclick={() => (lineSel = EMPTY_SELECTION)}>
-        {t("diff.clearLines")}
-      </button>
-    </div>
-  {/if}
 </section>
 
 <ConfirmDialog
   open={pendingDiscard !== null}
   title={t("discard.title")}
-  message={pendingDiscard?.lines ? t("diff.discardLines.message") : t("diff.discardHunk.message")}
+  message={pendingDiscard?.hunk === null
+    ? t("discard.message.one", { name: diff?.path ?? "" })
+    : t("diff.discardHunk.message")}
   confirmLabel={t("staging.discard")}
   danger
   onconfirm={confirmDiscard}
@@ -772,6 +881,9 @@
   .row.u {
     grid-template-columns: 52px 52px 18px 1fr;
   }
+  .inner.edit .row.u {
+    grid-template-columns: 24px 52px 52px 18px 1fr;
+  }
   .row.u.add {
     background: var(--diff-add-bg);
   }
@@ -842,6 +954,9 @@
     grid-template-columns: 48px minmax(0, 1fr);
     min-width: 0;
   }
+  .inner.edit .half {
+    grid-template-columns: 24px 48px minmax(0, 1fr);
+  }
   .half.right {
     border-left: 1px solid var(--border);
   }
@@ -849,11 +964,80 @@
     cursor: pointer;
   }
   .g.pick:hover {
-    background: var(--hover);
     color: var(--accent);
   }
+  /* Per-line checkbox gutter. */
+  .mk {
+    position: relative;
+    display: block;
+    width: 24px;
+    height: 20px;
+    padding: 0;
+    border: none;
+    background: transparent;
+    user-select: none;
+  }
+  .mk[role="checkbox"]::before {
+    content: "";
+    position: absolute;
+    left: 6px;
+    top: 4px;
+    box-sizing: border-box;
+    width: 12px;
+    height: 12px;
+    border: 1.5px solid var(--border-strong);
+    border-radius: 3px;
+    background: transparent;
+  }
+  .mk.on::before {
+    border-color: var(--accent);
+    background: var(--accent);
+  }
+  .mk.on::after {
+    content: "";
+    position: absolute;
+    left: 9.5px;
+    top: 6px;
+    width: 3px;
+    height: 6px;
+    border: solid var(--bg);
+    border-width: 0 1.5px 1.5px 0;
+    transform: rotate(45deg);
+  }
+  .mk.pick {
+    cursor: pointer;
+  }
+  .mk.pick:hover::before,
+  .row.stageable:hover .mk::before,
+  .half.stageable:hover .mk::before {
+    border-color: var(--accent);
+  }
+  .mk:disabled {
+    cursor: default;
+  }
+  .row.hunk .mk.hk {
+    flex-shrink: 0;
+    margin-left: -12px;
+  }
+  .row.stageable:hover,
+  .half.stageable:hover .c {
+    background-image: linear-gradient(
+      color-mix(in srgb, var(--accent) 12%, transparent),
+      color-mix(in srgb, var(--accent) 12%, transparent)
+    );
+  }
+  .row.stageable,
+  .half.stageable {
+    cursor: pointer;
+  }
+  .viewport.dragging {
+    cursor: pointer;
+    user-select: none;
+  }
   .row.sel,
-  .c.sel {
+  .row.sel:hover,
+  .c.sel,
+  .half.stageable:hover .c.sel {
     box-shadow: inset 3px 0 0 var(--accent);
     background-image: linear-gradient(
       color-mix(in srgb, var(--accent) 22%, transparent),
@@ -864,8 +1048,7 @@
     display: inline-flex;
     gap: 6px;
   }
-  .hbtns button,
-  .floating button {
+  .hbtns button {
     padding: 0 8px;
     border: 1px solid var(--border-strong);
     border-radius: 4px;
@@ -877,40 +1060,17 @@
     line-height: 16px;
     cursor: pointer;
   }
-  .hbtns button:hover,
-  .floating button:hover {
+  .hbtns button:hover:not(:disabled) {
     background: var(--hover);
   }
   .hbtns button.danger,
-  .floating button.danger {
+  .ws.danger {
     color: var(--diff-del-fg);
   }
-  .floating {
-    position: absolute;
-    left: 50%;
-    bottom: 18px;
-    transform: translateX(-50%);
-    z-index: 6;
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 6px 10px;
-    border: 1px solid var(--border-strong);
-    border-radius: 8px;
-    background: var(--surface-2);
-    box-shadow: var(--shadow);
-    font-size: calc(12px * var(--ui-scale, 1));
-  }
-  .floating button {
-    padding: 3px 10px;
-    line-height: 1.2;
-    font-size: calc(12px * var(--ui-scale, 1));
-  }
-  .floating button.ghost {
-    color: var(--text-muted);
-  }
-  .fcount {
-    color: var(--text-muted);
+  .ws:disabled,
+  .hbtns button:disabled {
+    opacity: 0.4;
+    cursor: default;
   }
   .g {
     padding-right: 8px;
