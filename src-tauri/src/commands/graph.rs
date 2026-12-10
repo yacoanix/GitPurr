@@ -20,14 +20,23 @@ pub async fn load_graph(
     path: String,
     filter: Option<GraphFilter>,
 ) -> AppResult<GraphMeta> {
-    let key = path.clone();
     let filter = filter.unwrap_or_default();
-    let graph =
-        tauri::async_runtime::spawn_blocking(move || graph::build_graph_filtered(&path, &filter))
-            .await
-            .map_err(join_error)??;
+    let cached = cache.peek(&path);
+    let (key, graph) = tauri::async_runtime::spawn_blocking(move || {
+        // Refs, HEAD, stashes and filter unchanged: the cached graph is still exact
+        // (commit objects are immutable), so skip the full history walk.
+        if let Some(graph) = cached
+            && graph::fingerprint(&path, &filter).ok() == Some(graph.fingerprint())
+        {
+            return Ok::<_, AppError>((path, graph));
+        }
+        let graph = Arc::new(graph::build_graph_filtered(&path, &filter)?);
+        Ok((path, graph))
+    })
+    .await
+    .map_err(join_error)??;
     let meta = graph.meta();
-    cache.insert(&key, Arc::new(graph));
+    cache.insert(&key, graph);
     Ok(meta)
 }
 
