@@ -1,12 +1,17 @@
 //! Commands for the accounts of Git hosting providers.
 
+use tauri::State;
+
 use super::blocking;
 use crate::error::{AppError, AppResult};
+use crate::integrations::oauth::{self, DeviceCodeInfo, OAuthSessions};
+use crate::integrations::oauth_config;
 use crate::integrations::store::{self, write_guard};
 use crate::integrations::{
     self, Account, Namespace, NewRepo, ProviderKind, RepoPage, RepoScope, RepoSort, RepoSummary,
     Secret, normalize_host, token_page_url,
 };
+use crate::recent::now_secs;
 
 #[tauri::command]
 pub fn list_accounts() -> AppResult<Vec<Account>> {
@@ -124,4 +129,74 @@ pub async fn create_account_repo(account_id: String, new: NewRepo) -> AppResult<
 pub fn account_token_url(provider: ProviderKind, host: Option<String>) -> AppResult<String> {
     let host = normalize_host(provider, host.as_deref().unwrap_or(""))?;
     Ok(token_page_url(provider, &host))
+}
+
+// ------------------------------------------------------------------ OAuth sign-in
+
+/// Whether "Sign in with <provider>" works for `host` (a client id is configured and the host
+/// supports the device flow).
+#[tauri::command]
+pub fn oauth_available(provider: ProviderKind, host: Option<String>) -> bool {
+    normalize_host(provider, host.as_deref().unwrap_or(""))
+        .ok()
+        .and_then(|h| oauth_config::config_for(provider, &h))
+        .is_some()
+}
+
+/// Starts a device flow: returns the code the user types on the provider page.
+#[tauri::command]
+pub async fn oauth_start(
+    sessions: State<'_, OAuthSessions>,
+    provider: ProviderKind,
+    host: Option<String>,
+) -> AppResult<DeviceCodeInfo> {
+    let sessions = sessions.inner().clone();
+    blocking(move || {
+        let host = normalize_host(provider, host.as_deref().unwrap_or(""))?;
+        let cfg = oauth_config::config_for(provider, &host).ok_or_else(|| {
+            AppError::OAuthUnavailable("signing in is not available for this host".into())
+        })?;
+        let code = oauth::request_device_code(&oauth::ReqwestPost, &cfg)?;
+        Ok(sessions.start(provider, &host, cfg, code).1)
+    })
+    .await
+}
+
+/// Waits (polling the provider) until the user authorizes `session_id`, then saves the account.
+/// Fails with `cancelled`, `oauthExpired` or `oauthDenied` otherwise.
+#[tauri::command]
+pub async fn oauth_complete(
+    sessions: State<'_, OAuthSessions>,
+    session_id: String,
+) -> AppResult<Account> {
+    let sessions = sessions.inner().clone();
+    let id = session_id.clone();
+    let worker = sessions.clone();
+    let result = blocking(move || {
+        let session = worker
+            .get(&id)
+            .ok_or_else(|| AppError::Cancelled("sign-in cancelled".into()))?;
+        let cancel = session.cancel.clone();
+        let tokens = oauth::poll_for_token(
+            &oauth::ReqwestPost,
+            &session.config,
+            &session.code,
+            &session.cancel,
+            &mut |d| oauth::cancellable_sleep(&cancel, d),
+            &now_secs,
+        )?;
+        let secret = tokens.into_secret();
+        let user = integrations::fetch_user(session.provider, &session.host, &secret)?;
+        let _guard = write_guard();
+        store::global()?.add(session.provider, &session.host, &user, &secret)
+    })
+    .await;
+    sessions.finish(&session_id);
+    result
+}
+
+/// Stops a sign-in; false when it is not running.
+#[tauri::command]
+pub fn oauth_cancel(sessions: State<'_, OAuthSessions>, session_id: String) -> bool {
+    sessions.cancel(&session_id)
 }

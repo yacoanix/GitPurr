@@ -67,11 +67,36 @@ const ERROR_KEYS: Record<string, MessageKey> = {
   hostUnreachable: "integrations.error.host",
   network: "integrations.error.network",
   secretStorage: "integrations.error.keychain",
+  oauthExpired: "integrations.oauth.error.expired",
+  oauthDenied: "integrations.oauth.error.denied",
+  oauthUnavailable: "integrations.oauth.error.unavailable",
 };
 
 /** i18n key for a failed integrations call, or `null` when the raw message should be shown. */
 export function integrationErrorKey(kind: string | null): MessageKey | null {
   return kind ? (ERROR_KEYS[kind] ?? null) : null;
+}
+
+/** Page where the user can revoke GitPurr's access after removing an OAuth account. */
+export const REVOKE_URLS: Partial<Record<ProviderId, string>> = {
+  github: "https://github.com/settings/applications",
+};
+
+/** Whether a host input means github.com, the only host that supports signing in. */
+export function isGithubDotCom(provider: ProviderId, host: string): boolean {
+  return provider === "github" && ["", "github.com"].includes(host.trim().toLowerCase());
+}
+
+/** `m:ss` of a number of seconds, never negative. */
+export function formatCountdown(seconds: number): string {
+  const total = Math.max(0, Math.floor(seconds));
+  const s = total % 60;
+  return `${Math.floor(total / 60)}:${s.toString().padStart(2, "0")}`;
+}
+
+/** Seconds left until `deadlineMs`, as of `nowMs`. */
+export function secondsLeft(deadlineMs: number, nowMs: number): number {
+  return Math.max(0, Math.ceil((deadlineMs - nowMs) / 1000));
 }
 
 export type CloneProtocol = "https" | "ssh";

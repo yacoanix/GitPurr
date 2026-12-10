@@ -122,6 +122,7 @@ fn build<B: SecretBackend>(
 ) -> Option<GitAuth> {
     let account = select_account(accounts, url)?;
     let secret = backend.get(&account.id).ok().flatten()?;
+    let secret = store::refreshed(backend, account, secret).ok()?;
     let user = account.provider.implementation().git_username(account);
     Some(GitAuth::new(exe, &account.host, &user, secret.token()))
 }
@@ -158,7 +159,7 @@ pub fn for_repo(path: &str, args: &[&str]) -> Option<GitAuth> {
 #[cfg(test)]
 mod tests {
     use super::super::store::tests::MemoryBackend;
-    use super::super::{ProviderKind, Secret};
+    use super::super::{AuthKind, ProviderKind, Secret};
     use super::*;
 
     fn acct(provider: ProviderKind, host: &str, user: &str, default: bool, git: bool) -> Account {
@@ -172,6 +173,7 @@ mod tests {
             created_at: 0,
             use_for_git: git,
             is_default: default,
+            auth_kind: AuthKind::Token,
         }
     }
 
