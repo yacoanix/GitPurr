@@ -41,6 +41,7 @@
   "graph.title": "Grafo de commits",
   "graph.refresh": "Actualizar",
   "graph.commits": "{count} commits",
+  "graph.loadingHistory": "Cargando el historial completo…",
   "graph.empty": "Este repositorio aún no tiene commits.",
   "graph.error": "No se pudo cargar el grafo de commits: {message}",
   "graph.retry": "Reintentar",

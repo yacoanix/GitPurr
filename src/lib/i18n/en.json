@@ -41,6 +41,7 @@
   "graph.title": "Commit graph",
   "graph.refresh": "Refresh",
   "graph.commits": "{count} commits",
+  "graph.loadingHistory": "Loading the full history…",
   "graph.empty": "This repository has no commits yet.",
   "graph.error": "Could not load the commit graph: {message}",
   "graph.retry": "Retry",

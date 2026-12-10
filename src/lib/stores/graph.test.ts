@@ -204,6 +204,39 @@ describe("graph store", () => {
     expect(refreshRefs).toHaveBeenCalledWith("/r");
   });
 
+  it("limits concurrent page requests and drops pages scrolled past", async () => {
+    const g = getGraph("/r");
+    await g.load();
+    vi.mocked(api.getGraphRows).mockClear();
+    // Simulate dragging the scrollbar: one frame per page.
+    for (let p = 1; p <= 10; p++) {
+      g.setVisible(p * PAGE_SIZE, p * PAGE_SIZE + 50);
+      g.rowAt(p * PAGE_SIZE);
+    }
+    expect(api.getGraphRows).toHaveBeenCalledTimes(3);
+    expect(g.queuedPages).toEqual([10]); // only the page on screen waits
+    await vi.waitFor(() => expect(g.cachedPages).toContain(10));
+  });
+
+  it("requests the page of the last visible row after a jump to the bottom", async () => {
+    const g = getGraph("/r");
+    await g.load();
+    const last = TOTAL - 1;
+    g.setVisible(last - 50, last);
+    expect(g.rowAt(last)).toBeUndefined();
+    await vi.waitFor(() => expect(g.rowAt(last)?.sha).toBe(`sha${last}`));
+  });
+
+  it("keeps memory bounded when scrolling through the whole list", async () => {
+    const g = getGraph("/r");
+    await g.load();
+    for (let p = 0; p < 30; p++) {
+      g.setVisible(p * PAGE_SIZE, p * PAGE_SIZE + 50);
+      await g.fetchPage(p);
+    }
+    expect(g.cachedPages.length).toBeLessThanOrEqual(MAX_PAGES);
+  });
+
   it("prunes closed repositories", () => {
     const a = getGraph("/a");
     getGraph("/b");
