@@ -103,7 +103,7 @@ const aiPrefs = ({ provider = null, ollamaModel = "", confirmed = false }) => ({
   enabled: true,
   provider,
   ollamaModel,
-  repos: { [REPO]: { enabled: true, provider: null, confirmed: confirmed ? [provider] : [] } },
+  repos: { [REPO]: { disabled: false, provider: null, confirmed: confirmed ? [provider] : [] } },
 });
 const settle = async (page, ms = 250) => {
   await page.evaluate(
@@ -424,6 +424,16 @@ const scenes = [
         .click();
       await page.locator('[role="alertdialog"]').waitFor();
       await settle(page);
+    },
+  },
+  {
+    name: "remotes-browser",
+    tabs: [REPO],
+    run: async (page, { lang }) => {
+      await waitGraph(page);
+      await page.locator(`button[aria-label="${tr(lang, "toolbar.remote")}"]`).click();
+      await page.locator("nav.side .entry").first().waitFor();
+      await settle(page, 400);
     },
   },
   {
