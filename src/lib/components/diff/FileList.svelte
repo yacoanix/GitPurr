@@ -5,7 +5,7 @@
   import { prefs, savePrefs } from "$lib/stores/prefs.svelte";
   import StatusBadge from "./StatusBadge.svelte";
   import { rangeLabel } from "./submodule";
-  import { buildTree, flattenTree, splitPath } from "./tree";
+  import { FILE_LIST_LIMIT, buildTree, capList, flattenTree, splitPath } from "./tree";
 
   interface Props {
     files: FileChange[];
@@ -33,7 +33,15 @@
   }: Props = $props();
 
   let collapsed = $state.raw<ReadonlySet<string>>(new Set());
-  const rows = $derived(flattenTree(buildTree(files), collapsed));
+  const allRows = $derived(flattenTree(buildTree(files), collapsed));
+
+  // "Show all" applies to the current list only; a new list starts capped again.
+  let expandedFor = $state.raw<FileChange[] | null>(null);
+  const showAll = $derived(expandedFor === files);
+  const listCap = $derived(capList(files, FILE_LIST_LIMIT, showAll));
+  const treeCap = $derived(capList(allRows, FILE_LIST_LIMIT, showAll));
+  const hidden = $derived(prefs.fileView === "list" ? listCap.hidden : treeCap.hidden);
+  const rows = $derived(treeCap.visible);
 
   function toggleDir(path: string): void {
     // eslint-disable-next-line svelte/prefer-svelte-reactivity
@@ -100,7 +108,7 @@
 
   {#if prefs.fileView === "list"}
     <ul>
-      {#each files as file (file.path)}
+      {#each listCap.visible as file (file.path)}
         {@const { dir, name } = splitPath(file.path)}
         <li>
           <button
@@ -173,6 +181,11 @@
         </li>
       {/each}
     </ul>
+  {/if}
+  {#if hidden > 0}
+    <button class="more" onclick={() => (expandedFor = files)}>
+      {t("detail.files.showAll", { count: hidden })}
+    </button>
   {/if}
 </div>
 
@@ -296,6 +309,21 @@
   }
   .minus {
     color: var(--diff-del-fg);
+  }
+  .more {
+    width: 100%;
+    margin-top: 4px;
+    padding: 5px 8px;
+    border: 1px dashed var(--border-strong);
+    border-radius: 5px;
+    background: transparent;
+    color: var(--accent);
+    font: inherit;
+    font-size: calc(12px * var(--ui-scale, 1));
+    cursor: pointer;
+  }
+  .more:hover {
+    background: var(--hover);
   }
   .chev {
     flex-shrink: 0;

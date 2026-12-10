@@ -51,7 +51,8 @@ export function splitRows(hunks: Hunk[]): SplitRow[] {
   const rows: SplitRow[] = [];
   for (const hunk of hunks) {
     rows.push({ kind: "hunk", header: hunk.header });
-    rows.push(...pairLines(hunk.lines));
+    // Loop instead of spreading: a hunk can hold tens of thousands of rows.
+    for (const row of pairLines(hunk.lines)) rows.push(row);
   }
   return rows;
 }

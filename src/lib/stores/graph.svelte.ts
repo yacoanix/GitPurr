@@ -48,6 +48,8 @@ export class RepoGraph {
   private inflight = new Map<number, Promise<void>>();
   private generation = 0;
   private revealNonce = 0;
+  /** Page most recently moved to the end of `pages` (cheap LRU check). */
+  private lastUsed = -1;
 
   constructor(path: string) {
     this.path = path;
@@ -77,10 +79,12 @@ export class RepoGraph {
   }
 
   private touch(page: number, rows: CommitRow[]): void {
-    // Map keeps insertion order: the last key is the most recently used.
-    if (this.pages.size > 1 && [...this.pages.keys()].pop() === page) return;
+    // Map keeps insertion order: the last key is the most recently used. Rendering asks
+    // for ~50 rows per frame, almost all on the same page, so skip the reinsert.
+    if (this.lastUsed === page) return;
     this.pages.delete(page);
     this.pages.set(page, rows);
+    this.lastUsed = page;
   }
 
   /** Fetches a page once, deduplicating concurrent requests. */
@@ -93,6 +97,7 @@ export class RepoGraph {
       .then((rows) => {
         if (generation !== this.generation) return;
         this.pages.set(page, rows);
+        this.lastUsed = page;
         while (this.pages.size > MAX_PAGES) {
           const oldest = this.pages.keys().next().value;
           if (oldest === undefined) break;
@@ -121,7 +126,11 @@ export class RepoGraph {
       const first = meta.total > 0 ? await getGraphRows(this.path, 0, PAGE_SIZE) : [];
       if (generation !== this.generation) return;
       this.pages.clear();
-      if (first.length > 0) this.pages.set(0, first);
+      this.lastUsed = -1;
+      if (first.length > 0) {
+        this.pages.set(0, first);
+        this.lastUsed = 0;
+      }
       this.meta = meta;
       this.version++;
       await this.restoreSelection(generation);
