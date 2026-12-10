@@ -65,19 +65,23 @@
   <p>{t("settings.about.tagline")}</p>
   <p class="meta">{t("settings.about.license")}</p>
   <button class="link" onclick={() => void openLink(REPO_URL)}>{REPO_URL}</button>
-  <div class="sponsor">
+  <section class="sponsor" aria-labelledby="sponsor-title">
+    <h4 id="sponsor-title">
+      <span class="heart" aria-hidden="true">&#9829;</span>
+      {t("settings.about.supportTitle")}
+    </h4>
     <p class="meta">{t("settings.about.sponsorHint")}</p>
     <div class="sponsor-links">
-      <button class="check" onclick={() => void openLink(SPONSOR_URL)}>
-        <span class="heart" aria-hidden="true">&#9829;</span>
+      <button class="sponsor-btn sponsors" onclick={() => void openLink(SPONSOR_URL)}>
+        <span aria-hidden="true">&#9829;</span>
         {t("settings.about.sponsor")}
       </button>
-      <button class="check" onclick={() => void openLink(KOFI_URL)}>
+      <button class="sponsor-btn kofi" onclick={() => void openLink(KOFI_URL)}>
         <span aria-hidden="true">&#9749;</span>
         {t("settings.about.kofi")}
       </button>
     </div>
-  </div>
+  </section>
   <p class="meta credits">{t("settings.about.credits")}</p>
 </div>
 
@@ -131,18 +135,54 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 6px;
-    max-width: 380px;
-    margin-top: 10px;
+    gap: 10px;
+    width: min(480px, 100%);
+    margin-top: 16px;
+    padding: 18px 20px;
+    border: 1px solid var(--border-strong);
+    border-radius: 10px;
+    background: var(--surface-1);
+  }
+  h4 {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0;
+    font-size: calc(17px * var(--ui-scale, 1));
   }
   .sponsor-links {
     display: flex;
     flex-wrap: wrap;
     justify-content: center;
+    gap: 12px;
+    margin-top: 4px;
+  }
+  .sponsor-btn {
+    display: inline-flex;
+    align-items: center;
     gap: 8px;
+    height: calc(42px * var(--ui-scale, 1));
+    padding: 0 20px;
+    border: none;
+    border-radius: 8px;
+    color: var(--brand-contrast);
+    font: inherit;
+    font-size: calc(15px * var(--ui-scale, 1));
+    font-weight: 600;
+    cursor: pointer;
+    transition: filter 0.12s ease-out;
+  }
+  .sponsor-btn:hover {
+    filter: brightness(1.12);
+  }
+  .sponsor-btn.sponsors {
+    background: var(--brand-sponsors);
+  }
+  .sponsor-btn.kofi {
+    background: var(--brand-kofi);
   }
   .heart {
-    color: var(--status-deleted);
+    color: var(--brand-sponsors);
   }
   .credits {
     max-width: 380px;

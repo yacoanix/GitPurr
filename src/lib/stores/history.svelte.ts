@@ -3,17 +3,21 @@ import { getFileDiff } from "$lib/api/diff";
 import {
   getBlame,
   getFileHistory,
+  listRepoFiles,
   type BlameResult,
   type HistoryCursor,
   type HistoryEntry,
 } from "$lib/api/history";
 import { errorMessage } from "$lib/api/repo";
 import type { DiffSource } from "$lib/components/diff/source";
+import { neighborIndex } from "$lib/components/diff/tree";
 import { diffContextArgs, prefs } from "$lib/stores/prefs.svelte";
+import { getOrCreate } from "$lib/stores/registry.svelte";
 
 export const HISTORY_PAGE_SIZE = 50;
 
-export type HistoryMode = "history" | "blame";
+/** `pick` is the file picker that leads to the history of the chosen file. */
+export type HistoryMode = "pick" | "history" | "blame";
 
 /** Counts the added and deleted lines of a diff. */
 export function diffCounts(diff: FileDiff): { additions: number; deletions: number } {
@@ -54,6 +58,14 @@ export class RepoHistory implements DiffSource {
   blameLoading = $state(false);
   blameError = $state<string | null>(null);
 
+  /** Files tracked at HEAD, offered by the picker. */
+  files = $state.raw<string[]>([]);
+  filesLoading = $state(false);
+  filesError = $state<string | null>(null);
+  /** The picker was opened over a file history: cancelling goes back to it. */
+  private returnToHistory = false;
+  private filesGeneration = 0;
+
   private cursor: HistoryCursor | null = null;
   private generation = 0;
   private diffGeneration = 0;
@@ -86,6 +98,32 @@ export class RepoHistory implements DiffSource {
 
   get key(): string {
     return `${this.selectedSha ?? ""}\0${this.selectedEntry?.path ?? ""}`;
+  }
+
+  /** Opens the file picker and (re)loads the tracked files. */
+  async openPicker(): Promise<void> {
+    this.returnToHistory = this.mode === "history" && this.filePath !== "";
+    this.mode = "pick";
+    const generation = ++this.filesGeneration;
+    this.filesLoading = true;
+    this.filesError = null;
+    try {
+      const files = await listRepoFiles(this.path);
+      if (generation === this.filesGeneration) this.files = files;
+    } catch (e) {
+      if (generation === this.filesGeneration) this.filesError = errorMessage(e);
+    } finally {
+      if (generation === this.filesGeneration) this.filesLoading = false;
+    }
+  }
+
+  /** Leaves the picker: back to the open file history, or to the graph. */
+  cancelPicker(): void {
+    if (this.mode !== "pick") return;
+    this.filesGeneration++;
+    this.filesLoading = false;
+    if (this.returnToHistory) this.mode = "history";
+    else this.close();
   }
 
   /** Opens the history of `filePath` as of commit `sha` (HEAD when `null`). */
@@ -133,6 +171,18 @@ export class RepoHistory implements DiffSource {
     } finally {
       if (generation === this.generation) this.listLoading = false;
     }
+  }
+
+  /** Selects the previous (-1) or next (1) commit of the list, loading more at its end. */
+  async stepEntry(direction: -1 | 1): Promise<void> {
+    const current = this.entries.findIndex((e) => e.sha === this.selectedSha);
+    let next = neighborIndex(current, direction, this.entries.length);
+    if (next < 0 && direction === 1 && this.hasMore && current >= 0) {
+      const before = this.entries.length;
+      await this.loadMore();
+      if (this.entries.length > before) next = before;
+    }
+    if (next >= 0) await this.selectEntry(this.entries[next].sha);
   }
 
   /** Selects an entry and loads the diff of the file in that commit. */
@@ -192,6 +242,9 @@ export class RepoHistory implements DiffSource {
   close(): void {
     this.generation++;
     this.diffGeneration++;
+    this.filesGeneration++;
+    this.filesLoading = false;
+    this.returnToHistory = false;
     this.mode = null;
     this.entries = [];
     this.diff = null;
@@ -204,12 +257,7 @@ export class RepoHistory implements DiffSource {
 const histories = new Map<string, RepoHistory>();
 
 export function getHistory(path: string): RepoHistory {
-  let history = histories.get(path);
-  if (!history) {
-    history = new RepoHistory(path);
-    histories.set(path, history);
-  }
-  return history;
+  return getOrCreate(histories, path, () => new RepoHistory(path));
 }
 
 /** Drops state of repositories that are no longer open. */

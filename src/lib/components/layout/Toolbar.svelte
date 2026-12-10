@@ -7,6 +7,7 @@
   import { createBranchFromHead, runToolbarAction } from "$lib/stores/menuactions";
   import { openMenu } from "$lib/stores/menu.svelte";
   import { lastFetched } from "$lib/stores/network.svelte";
+  import { getHistory } from "$lib/stores/history.svelte";
   import { getRepoOps } from "$lib/stores/ops.svelte";
   import { prefs } from "$lib/stores/prefs.svelte";
   import { progressFor } from "$lib/stores/progress.svelte";
@@ -29,6 +30,7 @@
   const tab = $derived(activeTab());
   const welcome = $derived(isWelcomeView());
   const ops = $derived(tab ? getRepoOps(tab.id) : null);
+  const history = $derived(tab ? getHistory(tab.id) : null);
   const busy = $derived(ops?.busy ?? false);
   const locked = $derived(!tab || (ops?.locked ?? true));
   /** Network and stash actions only need the repository to be idle, not free of conflicts. */
@@ -307,6 +309,25 @@
   {#if !welcome}
     <button
       class="icon"
+      title={withHint(t("toolbar.history.title"), "fileHistory")}
+      aria-label={t("toolbar.history")}
+      aria-pressed={history?.mode === "pick" || history?.mode === "history"}
+      onclick={() => void history?.openPicker()}
+    >
+      <svg viewBox="0 0 16 16" aria-hidden="true">
+        <circle cx="8" cy="8" r="5.5" fill="none" stroke="currentColor" stroke-width="1.4" />
+        <path
+          d="M8 4.8V8l2.2 1.4"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.4"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        />
+      </svg>
+    </button>
+    <button
+      class="icon"
       title={withHint(t("toolbar.sidebar"), "toggleSidebar")}
       aria-label={t("toolbar.sidebar")}
       aria-pressed={!prefs.sidebarCollapsed}
@@ -377,7 +398,7 @@
     label={t("toolbar.settings")}
     title={withHint(t("toolbar.settings.title"), "settings")}
     icon={gearIcon}
-    onclick={openSettings}
+    onclick={() => openSettings()}
   />
   <ProgressBar {progress} />
 </header>

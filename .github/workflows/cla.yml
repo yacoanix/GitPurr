@@ -1,38 +1,110 @@
 name: CLA
 
+# Checks that the author of every pull request signed the CLA (CLA.md). Contributors sign by
+# commenting the sentence below on their pull request; signatures live in signatures/cla.json on
+# the separate `cla-signatures` branch. Runs from the base branch and never checks out PR code.
+
 on:
   issue_comment:
     types: [created]
   pull_request_target:
-    types: [opened, closed, synchronize]
+    types: [opened, reopened, synchronize]
 
-# The action only reads PR metadata and comments; it never checks out PR code.
 permissions:
-  actions: write
   contents: write
+  issues: write
   pull-requests: write
   statuses: write
+
+# Serialize runs so two signatures never race on the signatures file.
+concurrency:
+  group: cla-signatures
 
 jobs:
   cla:
     runs-on: ubuntu-latest
-    if: >-
-      github.event_name == 'pull_request_target' ||
-      (github.event.issue.pull_request &&
-        (github.event.comment.body == 'recheck' ||
-         github.event.comment.body == 'I have read the CLA Document and I hereby sign the CLA'))
+    if: github.event_name == 'pull_request_target' || github.event.issue.pull_request
     steps:
-      - uses: contributor-assistant/github-action@v2.6.1
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - uses: actions/github-script@v9
         with:
-          path-to-document: https://github.com/yacoanix/GitPurr/blob/develop/CLA.md
-          path-to-signatures: signatures/cla.json
-          branch: cla-signatures
-          allowlist: yacoanix,dependabot[bot],renovate[bot],github-actions[bot]
-          lock-pullrequest-aftermerge: false
-          custom-notsigned-prcomment: >-
-            Thanks for your contribution! Before we can merge it, please read the
-            [Contributor License Agreement](https://github.com/yacoanix/GitPurr/blob/develop/CLA.md)
-            and sign it by commenting below with the exact sentence that follows.
-            You only need to do this once.
+          script: |
+            const PHRASE = "I have read the CLA Document and I hereby sign the CLA";
+            const ALLOWLIST = ["yacoanix", "dependabot[bot]", "renovate[bot]", "github-actions[bot]"];
+            const BRANCH = "cla-signatures";
+            const FILE = "signatures/cla.json";
+            const DOC = "https://github.com/yacoanix/GitPurr/blob/develop/CLA.md";
+            const MARKER = "<!-- gitpurr-cla -->";
+            const { owner, repo } = context.repo;
+
+            let pr = context.payload.pull_request;
+            const comment = context.payload.comment;
+            if (context.eventName === "issue_comment") {
+              const body = comment.body.trim();
+              if (body !== PHRASE && body !== "recheck") return;
+              pr = (await github.rest.pulls.get({ owner, repo, pull_number: context.payload.issue.number })).data;
+            }
+            if (pr.state !== "open") return;
+            const author = pr.user.login;
+
+            let signatures = [];
+            let fileSha;
+            try {
+              const { data } = await github.rest.repos.getContent({ owner, repo, path: FILE, ref: BRANCH });
+              fileSha = data.sha;
+              signatures = JSON.parse(Buffer.from(data.content, "base64").toString("utf8")).signatures ?? [];
+            } catch (e) {
+              if (e.status !== 404) throw e;
+            }
+            const hasSigned = (login) =>
+              signatures.some((s) => s.login.toLowerCase() === login.toLowerCase());
+
+            if (comment && comment.body.trim() === PHRASE && comment.user.login === author && !hasSigned(author)) {
+              signatures.push({
+                login: author,
+                id: comment.user.id,
+                signedAt: comment.created_at,
+                pullRequest: pr.number,
+                comment: comment.html_url,
+              });
+              await github.rest.repos.createOrUpdateFileContents({
+                owner,
+                repo,
+                branch: BRANCH,
+                path: FILE,
+                sha: fileSha,
+                message: `chore(ci): record cla signature of ${author}`,
+                content: Buffer.from(JSON.stringify({ signatures }, null, 2) + "\n").toString("base64"),
+              });
+            }
+
+            const ok = ALLOWLIST.includes(author) || hasSigned(author);
+            await github.rest.repos.createCommitStatus({
+              owner,
+              repo,
+              sha: pr.head.sha,
+              context: "CLA",
+              state: ok ? "success" : "failure",
+              description: ok ? "CLA signed" : `${author} has not signed the CLA yet`,
+              target_url: DOC,
+            });
+            if (ok) return;
+
+            const comments = await github.paginate(github.rest.issues.listComments, {
+              owner,
+              repo,
+              issue_number: pr.number,
+            });
+            if (comments.some((c) => c.body?.includes(MARKER))) return;
+            await github.rest.issues.createComment({
+              owner,
+              repo,
+              issue_number: pr.number,
+              body: [
+                MARKER,
+                `Thanks for your contribution, @${author}! Before it can be merged, please read the [Contributor License Agreement](${DOC}) and sign it by replying to this pull request with exactly:`,
+                "",
+                `> ${PHRASE}`,
+                "",
+                "You only need to do this once; it covers all your future contributions. Comment `recheck` to re-run the check.",
+              ].join("\n"),
+            });

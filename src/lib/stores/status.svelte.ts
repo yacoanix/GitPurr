@@ -22,6 +22,7 @@ import { askConfirm } from "$lib/stores/dialogs.svelte";
 import { getGraph, loadGraphFor } from "$lib/stores/graph.svelte";
 import { diffContextArgs, prefs } from "$lib/stores/prefs.svelte";
 import { repos } from "$lib/stores/repos.svelte";
+import { getOrCreate } from "$lib/stores/registry.svelte";
 
 /** Wait after the last watcher event before re-reading the status. */
 export const REFRESH_DEBOUNCE_MS = 150;
@@ -292,12 +293,7 @@ export class RepoStatus {
 const statuses = new Map<string, RepoStatus>();
 
 export function getRepoStatus(path: string): RepoStatus {
-  let status = statuses.get(path);
-  if (!status) {
-    status = new RepoStatus(path);
-    statuses.set(path, status);
-  }
-  return status;
+  return getOrCreate(statuses, path, () => new RepoStatus(path));
 }
 
 /** Loads the status the first time a tab is shown. */

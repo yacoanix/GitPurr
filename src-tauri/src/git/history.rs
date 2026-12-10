@@ -4,7 +4,10 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
-use git2::{BlameOptions, Commit, DiffFindOptions, DiffOptions, Oid, Repository, Sort, Tree};
+use git2::{
+    BlameOptions, Commit, DiffFindOptions, DiffOptions, ObjectType, Oid, Patch, Repository, Sort,
+    Tree, TreeWalkMode, TreeWalkResult,
+};
 use serde::Serialize;
 
 use crate::error::{AppError, AppResult};
@@ -32,6 +35,10 @@ pub struct HistoryEntry {
     /// Previous path when the commit renamed the file.
     pub old_path: Option<String>,
     pub status: FileStatus,
+    /// Lines added to the file by this commit (0 for binary files).
+    pub additions: u32,
+    /// Lines removed from the file by this commit (0 for binary files).
+    pub deletions: u32,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -73,6 +80,28 @@ fn renamed_from(repo: &Repository, commit: &Commit<'_>, path: &str) -> AppResult
         }
     }
     Ok(None)
+}
+
+/// Lines added and removed between two versions of a file (either side may be absent).
+fn line_counts(repo: &Repository, old: Option<Oid>, new: Option<Oid>) -> (u32, u32) {
+    let blob = |id: Option<Oid>| id.and_then(|id| repo.find_blob(id).ok());
+    let (old, new) = (blob(old), blob(new));
+    let bytes = |b: &Option<git2::Blob<'_>>| b.as_ref().map(|b| b.content().to_vec());
+    let (old, new) = (
+        bytes(&old).unwrap_or_default(),
+        bytes(&new).unwrap_or_default(),
+    );
+    let mut opts = DiffOptions::new();
+    opts.context_lines(0);
+    let Ok(patch) = Patch::from_buffers(&old, None, &new, None, Some(&mut opts)) else {
+        return (0, 0);
+    };
+    if patch.delta().flags().is_binary() {
+        return (0, 0);
+    }
+    patch
+        .line_stats()
+        .map_or((0, 0), |(_, add, del)| (add as u32, del as u32))
 }
 
 /// Walk orders kept between page requests: (repository path, start commit, order).
@@ -176,6 +205,18 @@ pub fn file_history(
             (FileStatus::Modified, None)
         };
 
+        // The version the change is measured against: the first parent's file, or the file
+        // under its old name for a rename.
+        let before = match (&status, &old_path) {
+            (FileStatus::Renamed, Some(old)) => commit
+                .parent(0)
+                .ok()
+                .and_then(|p| p.tree().ok())
+                .and_then(|t| blob_id(&t, old)),
+            _ => parent_blobs.iter().copied().flatten().next(),
+        };
+        let (additions, deletions) = line_counts(&repo, before, here);
+
         let id = commit.id().to_string();
         entries.push(HistoryEntry {
             short_sha: id.chars().take(7).collect(),
@@ -186,6 +227,8 @@ pub fn file_history(
             path: tracked.clone(),
             old_path: old_path.clone(),
             status,
+            additions,
+            deletions,
         });
         if let Some(old) = old_path {
             tracked = old;
@@ -198,6 +241,26 @@ pub fn file_history(
         scanned: (scanned + seen) as u32,
         next_path: tracked,
     })
+}
+
+/// Paths of the files tracked at HEAD (empty for an unborn branch), in tree order.
+///
+/// Only paths are returned so the list stays cheap for repositories with tens of thousands
+/// of files; the frontend filters and ranks them.
+pub fn list_files(path: &str) -> AppResult<Vec<String>> {
+    let repo = Repository::open(path)?;
+    let Ok(head) = repo.head() else {
+        return Ok(Vec::new());
+    };
+    let tree = head.peel_to_tree()?;
+    let mut files = Vec::new();
+    tree.walk(TreeWalkMode::PreOrder, |root, entry| {
+        if entry.kind() == Some(ObjectType::Blob) {
+            files.push(format!("{root}{}", lossy(entry.name_bytes())));
+        }
+        TreeWalkResult::Ok
+    })?;
+    Ok(files)
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -434,6 +497,34 @@ mod tests {
         assert_eq!(page.entries[1].status, FileStatus::Added);
         assert!(!page.has_more);
         assert_eq!(page.entries[0].summary, "edit a");
+    }
+
+    #[test]
+    fn history_counts_changed_lines() {
+        let fx = Fixture::new();
+        fx.commit("a.txt", "1\n2\n3\n", "add a");
+        fx.commit("a.txt", "1\n2\n3\n4\n5\n", "append two");
+        fx.commit("a.txt", "1\n5\n", "drop three");
+        let page = file_history(fx.path_str(), "a.txt", None, 0, None, 50).unwrap();
+        let counts: Vec<(u32, u32)> = page
+            .entries
+            .iter()
+            .map(|e| (e.additions, e.deletions))
+            .collect();
+        assert_eq!(counts, vec![(0, 3), (2, 0), (3, 0)]);
+    }
+
+    #[test]
+    fn lists_files_tracked_at_head() {
+        let fx = Fixture::new();
+        assert!(list_files(fx.path_str()).unwrap().is_empty());
+        std::fs::create_dir_all(fx.dir.path().join("src/deep")).unwrap();
+        fx.commit("README.md", "r\n", "readme");
+        fx.commit("src/main.rs", "fn main() {}\n", "main");
+        fx.commit("src/deep/mod.rs", "\n", "deep");
+        std::fs::write(fx.dir.path().join("untracked.txt"), "u\n").unwrap();
+        let files = list_files(fx.path_str()).unwrap();
+        assert_eq!(files, vec!["README.md", "src/deep/mod.rs", "src/main.rs"]);
     }
 
     #[test]

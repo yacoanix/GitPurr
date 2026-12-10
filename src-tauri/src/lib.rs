@@ -86,6 +86,7 @@ pub fn run() {
             commands::diff::get_compare_file_diff,
             commands::history::get_file_history,
             commands::history::get_blame,
+            commands::history::list_repo_files,
             commands::diff::search_commits,
             commands::status::get_status,
             commands::status::get_working_diff,
