@@ -100,12 +100,23 @@ describe("prefs", () => {
       showSha: true,
       diffFont: "default",
       openLastTabs: true,
+      cloneFolder: "",
+      cloneProtocol: "https",
       confirmDestructive: true,
       autoCheckUpdates: true,
       sidebarWidth: 240,
       sidebarCollapsed: false,
       detailCollapsed: false,
     });
+  });
+
+  it("validates the clone settings", () => {
+    const p = parsePrefs('{"cloneFolder":"  /home/me/code ","cloneProtocol":"ssh"}');
+    expect(p.cloneFolder).toBe("/home/me/code");
+    expect(p.cloneProtocol).toBe("ssh");
+    const bad = parsePrefs('{"cloneFolder":4,"cloneProtocol":"ftp"}');
+    expect(bad.cloneFolder).toBe("");
+    expect(bad.cloneProtocol).toBe("https");
   });
 
   it("migrates the legacy theme key", () => {

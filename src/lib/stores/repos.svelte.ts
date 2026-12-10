@@ -27,6 +27,8 @@ interface ReposState {
   activeId: string | null;
   /** When true the welcome view is shown even though tabs exist. */
   welcomeOpen: boolean;
+  /** When true the remote repositories browser is shown instead of the active tab. */
+  browserOpen: boolean;
   error: string | null;
 }
 
@@ -36,6 +38,7 @@ export const repos: ReposState = $state({
   tabs: [],
   activeId: null,
   welcomeOpen: false,
+  browserOpen: false,
   error: null,
 });
 
@@ -45,11 +48,27 @@ export function activeTab(): RepoTab | null {
 
 export function showWelcome(): void {
   repos.welcomeOpen = true;
+  repos.browserOpen = false;
 }
 
-/** True while the welcome screen is what the main area shows. */
+/** Shows the remote repositories browser as a full-window view. */
+export function showBrowser(): void {
+  repos.browserOpen = true;
+  repos.welcomeOpen = false;
+}
+
+export function hideBrowser(): void {
+  repos.browserOpen = false;
+}
+
+/** True while a full-window view (welcome or repository browser) replaces the repository. */
 export function isWelcomeView(): boolean {
-  return repos.tabs.length === 0 || repos.welcomeOpen || activeTab() === null;
+  return repos.tabs.length === 0 || repos.welcomeOpen || repos.browserOpen || activeTab() === null;
+}
+
+/** True while no repository tab is what the main area shows. */
+export function isAwayFromTabs(): boolean {
+  return repos.welcomeOpen || repos.browserOpen;
 }
 
 /** Leaves the welcome screen (if tabs exist). */
@@ -89,6 +108,7 @@ export function activate(id: string): void {
   if (repos.tabs.some((tab) => tab.id === id)) {
     repos.activeId = id;
     repos.welcomeOpen = false;
+    repos.browserOpen = false;
     persist();
   }
 }
@@ -210,6 +230,7 @@ export function resetRepos(): void {
   repos.tabs = [];
   repos.activeId = null;
   repos.welcomeOpen = false;
+  repos.browserOpen = false;
   repos.error = null;
 }
 

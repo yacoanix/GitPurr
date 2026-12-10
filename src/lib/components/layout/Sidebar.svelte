@@ -18,6 +18,7 @@
     showDropMenu,
   } from "$lib/stores/menuactions";
   import { getRepoOps } from "$lib/stores/ops.svelte";
+  import { openPublish } from "$lib/stores/repodialogs.svelte";
   import SidebarSection from "./SidebarSection.svelte";
   import PullRequestsSection from "./PullRequestsSection.svelte";
   import { openMenuAt } from "$lib/stores/menu.svelte";
@@ -288,7 +289,10 @@
             </button>
           {/each}
         {:else}
-          {@render empty()}
+          <p class="empty">{t("sidebar.noRemotes")}</p>
+          <button class="publish" onclick={() => openPublish(tab.id, tab.info.name)}>
+            {t("sidebar.publish")}
+          </button>
         {/each}
       </SidebarSection>
 
@@ -493,6 +497,20 @@
     padding: 4px 14px 4px 28px;
     font-size: calc(12px * var(--ui-scale, 1));
     color: var(--text-faint);
+  }
+  .publish {
+    margin: 4px 14px 6px 28px;
+    padding: 4px 12px;
+    border: 1px solid var(--accent);
+    border-radius: 6px;
+    background: transparent;
+    color: var(--accent);
+    font: inherit;
+    font-size: calc(12px * var(--ui-scale, 1));
+    cursor: pointer;
+  }
+  .publish:hover {
+    background: var(--hover);
   }
   .norepo {
     padding: 8px 14px;

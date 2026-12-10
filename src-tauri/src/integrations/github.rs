@@ -8,7 +8,9 @@ use serde_json::json;
 use super::hosting::HostingInfo;
 use super::pullrequest::{self, NewPullRequest, PrFilter, PrUser, PullRequest};
 use super::{
-    Account, ApiRequest, Provider, ProviderKind, RepoSummary, Secret, UserInfo, require, str_field,
+    Account, ApiRequest, Listing, Namespace, NamespaceKind, NewRepo, Provider, ProviderKind,
+    RepoScope, RepoSort, RepoSummary, Secret, UserInfo, bool_field, require, str_field,
+    string_list,
 };
 use crate::error::{AppError, AppResult};
 
@@ -54,49 +56,121 @@ impl Provider for GitHub {
     fn repos_request(
         &self,
         _user: &UserInfo,
-        _query: &str,
+        listing: &Listing,
         page: u32,
         per_page: u32,
     ) -> ApiRequest {
+        let by_name = listing.sort == RepoSort::Name;
+        let (sort, direction) = if by_name {
+            ("full_name", "asc")
+        } else {
+            ("updated", "desc")
+        };
+        let mut query = vec![
+            ("per_page".to_string(), per_page.to_string()),
+            ("page".to_string(), page.to_string()),
+        ];
+        let path = match listing.scope {
+            RepoScope::All => {
+                query.push((
+                    "affiliation".into(),
+                    "owner,collaborator,organization_member".into(),
+                ));
+                "/user/repos".to_string()
+            }
+            RepoScope::Mine => {
+                query.push(("affiliation".into(), "owner".into()));
+                "/user/repos".to_string()
+            }
+            RepoScope::Namespace { slug } => {
+                format!("/orgs/{}/repos", pullrequest::encode_segment(slug))
+            }
+            // Starred listings only sort by star date or update: the UI sorts names itself.
+            RepoScope::Starred => {
+                query.push(("sort".into(), "updated".into()));
+                query.push(("direction".into(), "desc".into()));
+                return ApiRequest {
+                    path: "/user/starred".into(),
+                    query,
+                };
+            }
+        };
+        query.push(("sort".into(), sort.into()));
+        query.push(("direction".into(), direction.into()));
+        ApiRequest { path, query }
+    }
+
+    fn parse_repo(&self, r: &Value) -> AppResult<RepoSummary> {
+        let full_name = require(r, "full_name")?;
+        Ok(RepoSummary {
+            name: require(r, "name")?,
+            owner: r
+                .get("owner")
+                .and_then(|o| str_field(o, "login"))
+                .unwrap_or_else(|| full_name.split('/').next().unwrap_or("").to_string()),
+            full_name,
+            description: str_field(r, "description"),
+            private: bool_field(r, "private"),
+            clone_https: require(r, "clone_url")?,
+            clone_ssh: str_field(r, "ssh_url"),
+            default_branch: str_field(r, "default_branch"),
+            updated_at: str_field(r, "pushed_at").or_else(|| str_field(r, "updated_at")),
+            web_url: require(r, "html_url")?,
+            fork: bool_field(r, "fork"),
+            archived: bool_field(r, "archived"),
+            language: str_field(r, "language"),
+            stars: r.get("stargazers_count").and_then(Value::as_u64),
+            topics: string_list(r, "topics"),
+        })
+    }
+
+    fn namespaces_request(&self, page: u32, per_page: u32) -> ApiRequest {
         ApiRequest {
-            path: "/user/repos".into(),
+            path: "/user/orgs".into(),
             query: vec![
                 ("per_page".into(), per_page.to_string()),
                 ("page".into(), page.to_string()),
-                ("sort".into(), "updated".into()),
-                (
-                    "affiliation".into(),
-                    "owner,collaborator,organization_member".into(),
-                ),
             ],
         }
     }
 
-    fn parse_repos(&self, json: &Value) -> AppResult<Vec<RepoSummary>> {
+    fn parse_namespaces(&self, json: &Value) -> AppResult<Vec<Namespace>> {
         let items = json
             .as_array()
-            .ok_or_else(|| AppError::Network("unexpected answer: repositories".into()))?;
+            .ok_or_else(|| AppError::Network("unexpected answer: organizations".into()))?;
         items
             .iter()
-            .map(|r| {
-                let full_name = require(r, "full_name")?;
-                Ok(RepoSummary {
-                    name: require(r, "name")?,
-                    owner: r
-                        .get("owner")
-                        .and_then(|o| str_field(o, "login"))
-                        .unwrap_or_else(|| full_name.split('/').next().unwrap_or("").to_string()),
-                    full_name,
-                    description: str_field(r, "description"),
-                    private: r.get("private").and_then(Value::as_bool).unwrap_or(false),
-                    clone_https: require(r, "clone_url")?,
-                    clone_ssh: str_field(r, "ssh_url"),
-                    default_branch: str_field(r, "default_branch"),
-                    updated_at: str_field(r, "pushed_at").or_else(|| str_field(r, "updated_at")),
-                    web_url: require(r, "html_url")?,
+            .map(|o| {
+                let login = require(o, "login")?;
+                Ok(Namespace {
+                    id: login.clone(),
+                    name: login.clone(),
+                    slug: login,
+                    avatar_url: str_field(o, "avatar_url"),
+                    kind: NamespaceKind::Organization,
                 })
             })
             .collect()
+    }
+
+    fn create_request(&self, _user: &UserInfo, new: &NewRepo) -> AppResult<(String, Value)> {
+        let path = match &new.namespace {
+            Some(ns) => format!("/orgs/{}/repos", pullrequest::encode_segment(&ns.slug)),
+            None => "/user/repos".to_string(),
+        };
+        Ok((
+            path,
+            json!({
+                "name": new.name.trim(),
+                "description": new.description.as_deref().unwrap_or("").trim(),
+                "private": new.private,
+                "auto_init": new.init_readme,
+            }),
+        ))
+    }
+
+    fn create_scope(&self) -> &'static str {
+        "the 'repo' scope (or 'Administration: write' for a fine-grained token); organizations also need 'read:org'"
     }
 
     /// Classic tokens report their scopes; fine-grained ones do not (and are accepted).
@@ -286,6 +360,93 @@ mod tests {
         );
         assert_eq!(r.updated_at.as_deref(), Some("2024-01-02T03:04:05Z"));
         assert!(GitHub.parse_repos(&json!({"message":"x"})).is_err());
+    }
+
+    fn user() -> UserInfo {
+        UserInfo {
+            username: "u".into(),
+            display_name: "u".into(),
+            avatar_url: None,
+        }
+    }
+
+    fn request(scope: RepoScope, sort: RepoSort) -> ApiRequest {
+        let listing = Listing {
+            scope: &scope,
+            query: "",
+            sort,
+        };
+        GitHub.repos_request(&user(), &listing, 3, 30)
+    }
+
+    #[test]
+    fn scopes_map_to_endpoints() {
+        let all = request(RepoScope::All, RepoSort::Updated);
+        assert_eq!(all.path, "/user/repos");
+        assert!(all.query.contains(&("page".into(), "3".into())));
+        assert!(all.query.contains(&("sort".into(), "updated".into())));
+        let mine = request(RepoScope::Mine, RepoSort::Name);
+        assert!(mine.query.contains(&("affiliation".into(), "owner".into())));
+        assert!(mine.query.contains(&("sort".into(), "full_name".into())));
+        assert!(mine.query.contains(&("direction".into(), "asc".into())));
+        let org = request(
+            RepoScope::Namespace {
+                slug: "acme".into(),
+            },
+            RepoSort::Updated,
+        );
+        assert_eq!(org.path, "/orgs/acme/repos");
+        let starred = request(RepoScope::Starred, RepoSort::Name);
+        assert_eq!(starred.path, "/user/starred");
+        assert!(starred.query.contains(&("sort".into(), "updated".into())));
+    }
+
+    #[test]
+    fn parses_flags_and_extras() {
+        let r = GitHub
+            .parse_repo(&json!({
+                "name":"x","full_name":"o/x","clone_url":"https://github.com/o/x.git",
+                "html_url":"https://github.com/o/x","fork":true,"archived":true,
+                "language":"Rust","stargazers_count":42,"topics":["cli","git"],"private":false
+            }))
+            .unwrap();
+        assert!(r.fork && r.archived && !r.private);
+        assert_eq!(r.language.as_deref(), Some("Rust"));
+        assert_eq!(r.stars, Some(42));
+        assert_eq!(r.topics, vec!["cli", "git"]);
+    }
+
+    #[test]
+    fn parses_organizations() {
+        let orgs = GitHub
+            .parse_namespaces(&json!([{"login":"acme","avatar_url":"https://a/o.png"}]))
+            .unwrap();
+        assert_eq!(orgs[0].slug, "acme");
+        assert_eq!(orgs[0].kind, NamespaceKind::Organization);
+        assert!(GitHub.parse_namespaces(&json!({})).is_err());
+    }
+
+    #[test]
+    fn create_goes_to_the_user_or_the_org() {
+        let mut new = NewRepo {
+            name: " proj ".into(),
+            description: Some("d".into()),
+            private: true,
+            init_readme: true,
+            namespace: None,
+            project_key: None,
+        };
+        let (path, body) = GitHub.create_request(&user(), &new).unwrap();
+        assert_eq!(path, "/user/repos");
+        assert_eq!(body["name"], "proj");
+        assert_eq!(body["private"], true);
+        assert_eq!(body["auto_init"], true);
+        new.namespace = Some(crate::integrations::NamespaceRef {
+            id: "acme".into(),
+            slug: "acme".into(),
+        });
+        let (path, _) = GitHub.create_request(&user(), &new).unwrap();
+        assert_eq!(path, "/orgs/acme/repos");
     }
 
     #[test]

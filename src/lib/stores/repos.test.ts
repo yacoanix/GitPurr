@@ -27,12 +27,14 @@ import {
   closeOthers,
   closeTab,
   closeToRight,
+  hideBrowser,
   isWelcomeView,
   moveTab,
   openLaunchPaths,
   openPaths,
   openRepo,
   refreshRefs,
+  showBrowser,
   repos,
   resetRepos,
   restoreTabs,
@@ -120,6 +122,23 @@ describe("repos store", () => {
     expect(repos.welcomeOpen).toBe(true);
     activate("/a");
     expect(repos.welcomeOpen).toBe(false);
+  });
+
+  it("the repository browser replaces the tab until a tab is activated", async () => {
+    await openRepo("/a");
+    expect(isWelcomeView()).toBe(false);
+    showBrowser();
+    expect(repos.browserOpen).toBe(true);
+    expect(isWelcomeView()).toBe(true);
+    showWelcome();
+    expect(repos.browserOpen).toBe(false);
+    showBrowser();
+    expect(repos.welcomeOpen).toBe(false);
+    activate("/a");
+    expect(repos.browserOpen).toBe(false);
+    showBrowser();
+    hideBrowser();
+    expect(isWelcomeView()).toBe(false);
   });
 
   it("persists tabs and restores them, skipping failures", async () => {

@@ -1,5 +1,6 @@
 <script lang="ts">
   import WelcomeScreen from "$lib/components/welcome/WelcomeScreen.svelte";
+  import RepositoriesView from "$lib/components/remotes/RepositoriesView.svelte";
   import GraphView from "$lib/components/graph/GraphView.svelte";
   import DiffView from "$lib/components/diff/DiffView.svelte";
   import ConflictView from "$lib/components/diff/ConflictView.svelte";
@@ -50,7 +51,9 @@
 </script>
 
 <main class="main">
-  {#if repos.tabs.length === 0 || repos.welcomeOpen || !tab}
+  {#if repos.browserOpen}
+    <RepositoriesView />
+  {:else if repos.tabs.length === 0 || repos.welcomeOpen || !tab}
     <WelcomeScreen />
   {:else}
     {#key tab.id}

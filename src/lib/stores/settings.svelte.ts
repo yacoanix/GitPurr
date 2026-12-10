@@ -4,6 +4,7 @@ import {
   prefs,
   savePrefs,
   type AutoFetchMinutes,
+  type CloneProtocolPref,
   type DateFormat,
   type DiffMode,
   type PullPref,
@@ -78,6 +79,16 @@ export function setThemeChoice(choice: ThemeChoice): void {
 
 export function setOpenLastTabs(value: boolean): void {
   prefs.openLastTabs = value;
+  savePrefs();
+}
+
+export function setCloneFolder(folder: string): void {
+  prefs.cloneFolder = folder.trim();
+  savePrefs();
+}
+
+export function setCloneProtocol(protocol: CloneProtocolPref): void {
+  prefs.cloneProtocol = protocol;
   savePrefs();
 }
 

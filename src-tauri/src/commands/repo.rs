@@ -9,7 +9,7 @@ use crate::git::refs::{self, RefsInfo};
 use crate::git::repo::{self, RepoInfo};
 use crate::recent::{self, RecentRepo};
 
-fn recent_file(app: &AppHandle) -> AppResult<PathBuf> {
+pub(super) fn recent_file(app: &AppHandle) -> AppResult<PathBuf> {
     let dir = app
         .path()
         .app_config_dir()

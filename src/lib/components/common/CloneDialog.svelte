@@ -2,11 +2,12 @@
   import { onDestroy, onMount } from "svelte";
   import { open } from "@tauri-apps/plugin-dialog";
   import { t, type MessageKey } from "$lib/i18n";
-  import { cancelClone, cloneRepository, onCloneProgress, type CloneOptions } from "$lib/api/clone";
+  import { cancelClone, type CloneOptions } from "$lib/api/clone";
   import { errorMessage } from "$lib/api/repo";
   import { closeClone } from "$lib/stores/repodialogs.svelte";
   import { openRepo } from "$lib/stores/repos.svelte";
-  import { overallPercent } from "$lib/stores/progress.svelte";
+  import { prefs } from "$lib/stores/prefs.svelte";
+  import { newCloneId, runClone } from "./clonejob";
   import {
     CLONE_PARENT_KEY,
     cloneErrorMessage,
@@ -40,7 +41,7 @@
   let listing = $state(false);
   let listError = $state<string | null>(null);
   let picked = $state<RepoSummary | null>(null);
-  let protocol = $state<CloneProtocol>("https");
+  let protocol = $state<CloneProtocol>(prefs.cloneProtocol);
   let searchTimer: ReturnType<typeof setTimeout> | undefined;
   let listRequest = 0;
 
@@ -57,7 +58,6 @@
   let error = $state<string | null>(null);
   let urlInput = $state<HTMLInputElement>();
   let jobId = "";
-  let unlisten: (() => void) | undefined;
 
   const problems = $derived(cloneProblems({ url, parent, name, depth }));
   const ready = $derived(problems.length === 0 && !running);
@@ -149,18 +149,8 @@
     url = picked ? repoCloneUrl(picked, protocol) : "";
   }
 
-  onMount(() => {
-    urlInput?.focus();
-    void onCloneProgress((e) => {
-      if (e.id !== jobId) return;
-      phase = e.phase;
-      percent = Math.max(percent ?? 0, overallPercent(e.phase, e.percent));
-    }).then((fn) => (unlisten = fn));
-  });
-  onDestroy(() => {
-    unlisten?.();
-    clearTimeout(searchTimer);
-  });
+  onMount(() => urlInput?.focus());
+  onDestroy(() => clearTimeout(searchTimer));
 
   function onUrl(): void {
     if (!nameTouched) name = deriveFolderName(url);
@@ -182,13 +172,16 @@
       depth: depthValue === "invalid" ? null : depthValue,
       recurseSubmodules: recurse,
     };
-    jobId = `clone-${Date.now()}`;
+    jobId = newCloneId();
     running = true;
     percent = null;
     phase = null;
     error = null;
     try {
-      const path = await cloneRepository(jobId, options);
+      const path = await runClone(jobId, options, (p, pct) => {
+        phase = p;
+        percent = pct;
+      });
       saveParent(CLONE_PARENT_KEY, options.parent, globalThis.localStorage);
       closeClone();
       await openRepo(path);

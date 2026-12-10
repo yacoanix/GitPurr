@@ -5,6 +5,7 @@
     closeOthers,
     closeTab,
     closeToRight,
+    hideBrowser,
     moveTab,
     repos,
     showWelcome,
@@ -80,7 +81,7 @@
 
 <div class="tabbar" role="tablist" bind:this={bar}>
   {#each repos.tabs as tab (tab.id)}
-    {@const active = tab.id === repos.activeId && !repos.welcomeOpen}
+    {@const active = tab.id === repos.activeId && !repos.welcomeOpen && !repos.browserOpen}
     <div
       class="tab"
       class:active
@@ -110,6 +111,19 @@
       </button>
     </div>
   {/each}
+  {#if repos.browserOpen}
+    <div class="tab active" role="presentation">
+      <button class="label" role="tab" aria-selected="true">{t("remotes.title")}</button>
+      <button
+        class="close"
+        onclick={hideBrowser}
+        title={t("tabs.close")}
+        aria-label={t("tabs.close")}
+      >
+        ×
+      </button>
+    </div>
+  {/if}
   <button
     class="add"
     class:active={repos.welcomeOpen}

@@ -3,7 +3,7 @@
   import { IDLE_UNDO } from "$lib/api/ops";
   import logo from "$lib/assets/logo.svg";
   import type { MenuItem } from "$lib/components/common/menu";
-  import { activeTab, isWelcomeView } from "$lib/stores/repos.svelte";
+  import { activeTab, isWelcomeView, repos, showBrowser } from "$lib/stores/repos.svelte";
   import { createBranchFromHead, runToolbarAction } from "$lib/stores/menuactions";
   import { openMenu } from "$lib/stores/menu.svelte";
   import { lastFetched } from "$lib/stores/network.svelte";
@@ -267,6 +267,23 @@
         stroke="currentColor"
         stroke-width="1.5"
         stroke-linecap="round"
+        stroke-linejoin="round"
+      />
+    </svg>
+  </button>
+  <button
+    class="icon"
+    title={withHint(t("toolbar.remote.title"), "remoteRepos")}
+    aria-label={t("toolbar.remote")}
+    aria-pressed={repos.browserOpen}
+    onclick={showBrowser}
+  >
+    <svg viewBox="0 0 16 16" aria-hidden="true">
+      <path
+        d="M4.5 12.5a3 3 0 0 1-.4-5.97A4 4 0 0 1 11.8 5.6 3.2 3.2 0 0 1 11.5 12.5z"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="1.4"
         stroke-linejoin="round"
       />
     </svg>

@@ -12,9 +12,11 @@ export type LocalePref = "en" | "es";
 /** `system` follows `prefers-color-scheme`; `custom` uses the editable theme. */
 export type ThemeChoice = "dark" | "light" | "system" | "custom";
 export type DateFormat = "relative" | "absolute";
+export type CloneProtocolPref = "https" | "ssh";
 
 export const THEME_CHOICES: readonly ThemeChoice[] = ["dark", "light", "system", "custom"];
 export const DATE_FORMATS: readonly DateFormat[] = ["relative", "absolute"];
+export const CLONE_PROTOCOLS: readonly CloneProtocolPref[] = ["https", "ssh"];
 export const DIFF_MODES: readonly DiffMode[] = ["unified", "split"];
 /** Key used before the theme moved into the preferences. */
 export const LEGACY_THEME_KEY = "gitpurr.theme";
@@ -54,6 +56,10 @@ export interface Prefs {
   /** Id of the monospace font of the diff view. */
   diffFont: string;
   openLastTabs: boolean;
+  /** Folder one-click clones go to; empty means `~/Projects`. */
+  cloneFolder: string;
+  /** Clone URL form used by one-click clones and publishing. */
+  cloneProtocol: CloneProtocolPref;
   confirmDestructive: boolean;
   /** Look for a new version shortly after startup. */
   autoCheckUpdates: boolean;
@@ -95,6 +101,8 @@ export function parsePrefs(raw: string | null | undefined, legacyTheme?: string 
     showSha: true,
     diffFont: "default",
     openLastTabs: true,
+    cloneFolder: "",
+    cloneProtocol: "https",
     confirmDestructive: true,
     autoCheckUpdates: true,
     sidebarWidth: SIDEBAR_DEFAULT_WIDTH,
@@ -130,6 +138,10 @@ export function parsePrefs(raw: string | null | undefined, legacyTheme?: string 
       if (typeof s.showSha === "boolean") prefs.showSha = s.showSha;
       if (isDiffFont(s.diffFont)) prefs.diffFont = s.diffFont;
       if (typeof s.openLastTabs === "boolean") prefs.openLastTabs = s.openLastTabs;
+      if (typeof s.cloneFolder === "string") prefs.cloneFolder = s.cloneFolder.trim();
+      if (CLONE_PROTOCOLS.includes(s.cloneProtocol as CloneProtocolPref)) {
+        prefs.cloneProtocol = s.cloneProtocol as CloneProtocolPref;
+      }
       if (typeof s.confirmDestructive === "boolean") {
         prefs.confirmDestructive = s.confirmDestructive;
       }

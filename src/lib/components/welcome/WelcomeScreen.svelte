@@ -3,7 +3,7 @@
   import logo from "$lib/assets/logo.svg";
   import { t } from "$lib/i18n";
   import { getRecentRepos, removeRecentRepo, type RecentRepo } from "$lib/api/repo";
-  import { openRepo } from "$lib/stores/repos.svelte";
+  import { openRepo, showBrowser } from "$lib/stores/repos.svelte";
   import { pickAndOpenRepo } from "$lib/stores/appactions";
   import { withHint } from "$lib/stores/shortcuts";
   import { openClone, openNewRepo } from "$lib/stores/repodialogs.svelte";
@@ -47,6 +47,13 @@
       </button>
       <button class="ghost" onclick={openNewRepo} title={withHint(t("welcome.new"), "newRepo")}>
         {t("welcome.new")}
+      </button>
+      <button
+        class="ghost"
+        onclick={showBrowser}
+        title={withHint(t("welcome.remote"), "remoteRepos")}
+      >
+        {t("welcome.remote")}
       </button>
     </div>
     <span class="drag">{t("welcome.dragHint")}</span>
@@ -132,6 +139,8 @@
   }
   .secondary {
     display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
     gap: 8px;
     margin-top: 10px;
   }
