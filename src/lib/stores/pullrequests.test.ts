@@ -187,13 +187,23 @@ describe("RepoPullRequests", () => {
     expect(api.listPullRequests).not.toHaveBeenCalled();
   });
 
-  it("asks for an account without calling the provider", async () => {
+  it("lists public pull requests without an account", async () => {
     vi.mocked(api.repoHostingInfo).mockResolvedValue(hosting({ accountId: null }));
+    vi.mocked(api.listPullRequests).mockResolvedValue([pr(1)]);
     const store = getPullRequests("/repo");
     await store.refresh();
-    expect(store.status).toBe("noAccount");
-    expect(store.hosting?.host).toBe("github.com");
-    expect(api.listPullRequests).not.toHaveBeenCalled();
+    expect(store.status).toBe("ready");
+    expect(store.prs).toHaveLength(1);
+    expect(api.listPullRequests).toHaveBeenCalled();
+  });
+
+  it("reports a rate limit as an error with a message key", async () => {
+    vi.mocked(api.repoHostingInfo).mockResolvedValue(hosting({ accountId: null }));
+    vi.mocked(api.listPullRequests).mockRejectedValue({ kind: "rateLimited", message: "slow" });
+    const store = getPullRequests("/repo");
+    await store.refresh();
+    expect(store.status).toBe("error");
+    expect(prErrorKey(store.errorKind)).toBe("pr.error.rateLimited");
   });
 
   it("reports failures and recovers on the next refresh", async () => {

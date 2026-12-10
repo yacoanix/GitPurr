@@ -60,6 +60,11 @@
     {:else if store.status === "error"}
       <p class="note failure">{errorText}</p>
       <button class="cta" onclick={() => void store.refresh()}>{t("graph.retry")}</button>
+      {#if !hosting.accountId}
+        <button class="cta" onclick={() => openSettings("integrations")}>
+          {t("pr.connect")}
+        </button>
+      {/if}
     {:else}
       {#each store.prs as pr (pr.number)}
         <button

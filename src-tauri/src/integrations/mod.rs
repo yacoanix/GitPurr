@@ -19,6 +19,8 @@ pub mod pullrequest;
 pub mod store;
 
 #[cfg(test)]
+mod anon_tests;
+#[cfg(test)]
 mod pr_tests;
 
 use std::time::Duration;
@@ -455,7 +457,20 @@ fn get(
 ) -> AppResult<ApiResponse> {
     let url = format!("{}{}", provider.api_base(host), path);
     let req = client()?.get(&url).query(query);
-    execute(provider, host, secret, req, ctx)
+    execute(provider, host, Some(secret), req, ctx)
+}
+
+/// GET without credentials, for public repositories of the cloud hosts.
+fn get_anonymous(
+    provider: &dyn Provider,
+    host: &str,
+    path: &str,
+    query: &[(String, String)],
+    ctx: ErrorContext,
+) -> AppResult<ApiResponse> {
+    let url = format!("{}{}", provider.api_base(host), path);
+    let req = client()?.get(&url).query(query);
+    execute(provider, host, None, req, ctx)
 }
 
 /// POST of a JSON body.
@@ -469,7 +484,7 @@ fn send_json(
 ) -> AppResult<ApiResponse> {
     let url = format!("{}{}", provider.api_base(host), path);
     let req = client()?.post(&url).json(body);
-    execute(provider, host, secret, req, ctx)
+    execute(provider, host, Some(secret), req, ctx)
 }
 
 /// What an API call is about; decides how failures are explained.
@@ -486,12 +501,14 @@ pub(crate) enum ErrorContext {
 fn execute(
     provider: &dyn Provider,
     host: &str,
-    secret: &Secret,
+    secret: Option<&Secret>,
     mut req: reqwest::blocking::RequestBuilder,
     ctx: ErrorContext,
 ) -> AppResult<ApiResponse> {
-    for (k, v) in provider.auth_headers(secret) {
-        req = req.header(k, v);
+    if let Some(secret) = secret {
+        for (k, v) in provider.auth_headers(secret) {
+            req = req.header(k, v);
+        }
     }
     let resp = req
         .header("Accept", "application/json")
@@ -509,7 +526,40 @@ fn execute(
         .json::<Value>()
         .ok()
         .and_then(|j| provider.error_message(&j));
-    Err(map_status(provider, host, status.as_u16(), ctx, detail))
+    Err(classify_failure(
+        provider,
+        host,
+        status.as_u16(),
+        &headers,
+        ctx,
+        detail,
+    ))
+}
+
+/// Whether a failed answer means the request quota is used up: HTTP 429, or the 403 GitHub sends
+/// with `x-ratelimit-remaining: 0`.
+pub(crate) fn rate_limit_hit(code: u16, headers: &reqwest::header::HeaderMap) -> bool {
+    code == 429
+        || (code == 403
+            && headers
+                .get("x-ratelimit-remaining")
+                .and_then(|v| v.to_str().ok())
+                .is_some_and(|v| v.trim() == "0"))
+}
+
+/// Error of a failed answer: a spent quota wins over the status-based mapping.
+pub(crate) fn classify_failure(
+    provider: &dyn Provider,
+    host: &str,
+    code: u16,
+    headers: &reqwest::header::HeaderMap,
+    ctx: ErrorContext,
+    detail: Option<String>,
+) -> AppError {
+    if rate_limit_hit(code, headers) {
+        return AppError::RateLimited(format!("{host} rate limit reached, try again later"));
+    }
+    map_status(provider, host, code, ctx, detail)
 }
 
 /// Friendly error of a failed API call.
