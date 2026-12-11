@@ -64,6 +64,10 @@ Repositories can be opened from the command line: `gitpurr <path>` (or `gitpurr 
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for the branch model and commit conventions.
 
+## Security
+
+To report a vulnerability, follow [SECURITY.md](SECURITY.md). Please do not open public issues for security problems.
+
 ## License
 
 [GPL-3.0](LICENSE)
