@@ -1,11 +1,14 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import logo from "$lib/assets/logo.svg";
-  import { t } from "$lib/i18n";
+  import { i18n, t } from "$lib/i18n";
   import { appInfo, type AppInfo } from "$lib/api/app";
   import { errorMessage } from "$lib/api/repo";
   import { gitVersion, openExternal, type GitVersion } from "$lib/api/system";
+  import { diagnosticsReport, openLogFolder } from "$lib/api/diagnostics";
   import { warn } from "$lib/stores/ops.svelte";
+  import { prefs } from "$lib/stores/prefs.svelte";
+  import { repos } from "$lib/stores/repos.svelte";
   import { checkUpdates, updater } from "$lib/stores/updater.svelte";
 
   const REPO_URL = "https://github.com/yacoanix/GitPurr";
@@ -27,6 +30,26 @@
       info = null;
     }
   });
+
+  let diagStatus = $state<string | null>(null);
+
+  async function copyDiagnostics(): Promise<void> {
+    try {
+      const report = await diagnosticsReport(i18n.locale, prefs.theme, repos.tabs.length);
+      await navigator.clipboard.writeText(report);
+      diagStatus = t("settings.about.diagCopied");
+    } catch (e) {
+      diagStatus = t("settings.about.diagFailed", { message: errorMessage(e) });
+    }
+  }
+
+  async function showLogFolder(): Promise<void> {
+    try {
+      await openLogFolder();
+    } catch (e) {
+      warn(errorMessage(e));
+    }
+  }
 
   async function openLink(url: string): Promise<void> {
     try {
@@ -113,6 +136,19 @@
         {t("settings.about.kofi")}
       </button>
     </div>
+  </section>
+  <section class="diagnostics" aria-labelledby="diag-title">
+    <h4 id="diag-title">{t("settings.about.diagTitle")}</h4>
+    <p class="meta">{t("settings.about.diagHint")}</p>
+    <div class="diag-actions">
+      <button class="check" data-testid="copy-diagnostics" onclick={() => void copyDiagnostics()}>
+        {t("settings.about.diagCopy")}
+      </button>
+      <button class="check" data-testid="open-log-folder" onclick={() => void showLogFolder()}>
+        {t("settings.about.diagOpenLogs")}
+      </button>
+    </div>
+    {#if diagStatus}<p class="meta" role="status">{diagStatus}</p>{/if}
   </section>
   <p class="meta credits">{t("settings.about.credits")}</p>
 </div>
@@ -215,6 +251,26 @@
   }
   .sponsor-btn.kofi {
     background: var(--brand-kofi);
+  }
+  .diagnostics {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    width: min(480px, 100%);
+    margin-top: 12px;
+    padding: 14px 20px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+  }
+  .diagnostics h4 {
+    font-size: calc(14px * var(--ui-scale, 1));
+  }
+  .diag-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 8px;
   }
   .heart {
     width: 18px;

@@ -680,6 +680,25 @@ const scenes = [
     },
   })),
   {
+    // About section after pressing "Copy diagnostics" (clipboard stubbed: headless denies it).
+    name: "settings-about-diagnostics",
+    tabs: [REPO],
+    run: async (page) => {
+      await waitGraph(page);
+      await page.evaluate(() => {
+        Object.defineProperty(navigator, "clipboard", {
+          value: { writeText: () => Promise.resolve() },
+          configurable: true,
+        });
+      });
+      await openSettings(page, "about");
+      await page.locator('[data-testid="copy-diagnostics"]').click();
+      await page.locator('.diagnostics [role="status"]').waitFor();
+      await page.locator('[data-testid="copy-diagnostics"]').scrollIntoViewIfNeeded();
+      await settle(page, 300);
+    },
+  },
+  {
     name: "settings-ai-configured",
     en: true,
     tabs: [REPO],
