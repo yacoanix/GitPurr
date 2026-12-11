@@ -438,6 +438,43 @@ const scenes = [
       await settle(page, 200);
     },
   },
+  // Network operations that stay pending until cancelled (`net=hang`): the status bar shows the
+  // busy indicator with its Cancel button, and cancelling leaves a "<op> cancelled" toast.
+  ...[
+    ["fetch", 0],
+    ["pull", 1],
+    ["push", 2],
+  ].flatMap(([op, button]) => [
+    {
+      name: `net-${op}-busy`,
+      en: true,
+      enLight: true,
+      tabs: [REPO],
+      query: "&net=hang",
+      run: async (page) => {
+        await waitGraph(page);
+        await page.locator("header.toolbar .split .main").nth(button).click();
+        await page
+          .locator('[data-testid="busy-indicator"] .busy-cancel')
+          .waitFor({ timeout: 5000 });
+        await settle(page, 250);
+      },
+    },
+    {
+      name: `net-${op}-cancelled`,
+      en: true,
+      enLight: true,
+      tabs: [REPO],
+      query: "&net=hang",
+      run: async (page) => {
+        await waitGraph(page);
+        await page.locator("header.toolbar .split .main").nth(button).click();
+        await page.locator('[data-testid="busy-indicator"] .busy-cancel').click();
+        await page.locator(".toast").waitFor({ timeout: 5000 });
+        await settle(page, 250);
+      },
+    },
+  ]),
   {
     name: "index-locked-confirm",
     tabs: [REPO],
@@ -789,8 +826,8 @@ try {
     for (const theme of THEMES) {
       const langs = scene.en ? ["es", "en"] : ["es"];
       for (const lang of langs) {
-        if (lang === "en" && theme === "light") {
-          // English captures are only needed in one theme.
+        if (lang === "en" && theme === "light" && !scene.enLight) {
+          // English captures are only needed in one theme (unless the scene asks for both).
           continue;
         }
         await runScene(scene, theme, lang);
