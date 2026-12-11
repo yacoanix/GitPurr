@@ -33,6 +33,7 @@
   import { handleKeydown } from "$lib/stores/appactions";
   import { activeTab, isWelcomeView } from "$lib/stores/repos.svelte";
   import { getHistory } from "$lib/stores/history.svelte";
+  import { installErrorForwarding } from "$lib/diagnostics";
 
   const welcome = $derived(isWelcomeView());
   const tab = $derived(activeTab());
@@ -41,6 +42,7 @@
   const historyOpen = $derived(tab ? getHistory(tab.id).mode === "history" : false);
 
   onMount(() => {
+    const stopErrorForwarding = installErrorForwarding();
     initTheme();
     setLocale(prefs.locale ?? i18n.locale);
     void runStartupChecks();
@@ -60,6 +62,7 @@
       });
     return () => {
       disposed = true;
+      stopErrorForwarding();
       unlistenPaths?.();
       stopEvents();
       cancelUpdateCheck();

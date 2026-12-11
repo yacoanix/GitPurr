@@ -5,6 +5,7 @@ pub mod app;
 pub mod browser;
 pub mod clone;
 pub mod commit;
+pub mod diagnostics;
 pub mod diff;
 pub mod graph;
 pub mod history;

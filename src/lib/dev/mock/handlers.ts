@@ -369,6 +369,9 @@ export function createHandlers(state: MockState): Record<string, Handler> {
   return {
     // App and system
     app_info: () => ({ name: "GitPurr", version: "0.16.0-beta.1" }),
+    diagnostics_report: () => "GitPurr diagnostics\n(mock)",
+    open_log_folder: () => null,
+    log_frontend_error: () => null,
     get_launch_paths: () => [],
     get_recent_repos: () => {
       const now = Math.floor(Date.now() / 1000);
