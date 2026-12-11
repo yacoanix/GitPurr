@@ -662,6 +662,24 @@ const scenes = [
       await settle(page, 300);
     },
   },
+  ...["comfortable", "compact"].map((density) => ({
+    // The native popup of a <select> is not captured in headless mode: the select is turned
+    // into a list box so every option (with its effective row height) is visible.
+    name: `settings-rowheight-${density}`,
+    en: true,
+    enLight: true,
+    tabs: [REPO],
+    prefs: { density },
+    run: async (page) => {
+      await waitGraph(page);
+      await openSettings(page, "appearance");
+      await page.locator('select:has(option[value="28"])').evaluate((el) => {
+        el.size = el.options.length;
+        el.focus();
+      });
+      await settle(page, 250);
+    },
+  })),
 ];
 
 let currentTag = "";
@@ -789,8 +807,8 @@ try {
     for (const theme of THEMES) {
       const langs = scene.en ? ["es", "en"] : ["es"];
       for (const lang of langs) {
-        if (lang === "en" && theme === "light") {
-          // English captures are only needed in one theme.
+        if (lang === "en" && theme === "light" && !scene.enLight) {
+          // English captures are only needed in one theme (unless the scene asks for both).
           continue;
         }
         await runScene(scene, theme, lang);
