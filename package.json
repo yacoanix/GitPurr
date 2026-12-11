@@ -1,6 +1,6 @@
 {
   "name": "gitpurr",
-  "version": "0.18.0-beta.2",
+  "version": "0.18.0-beta.3",
   "description": "A visual, mouse-driven Git client",
   "type": "module",
   "packageManager": "pnpm@12.26.0",
