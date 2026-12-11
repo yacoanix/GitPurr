@@ -26,6 +26,13 @@ pub async fn stash_save(
     .await
 }
 
+/// Saves everything in a backup stash, then resets the working tree to HEAD. Returns the
+/// message of the backup stash.
+#[tauri::command]
+pub async fn discard_all_changes(path: String, include_untracked: bool) -> AppResult<String> {
+    blocking(move || stash::discard_all(&path, include_untracked)).await
+}
+
 #[tauri::command]
 pub async fn stash_apply(path: String, index: usize) -> AppResult<OpResult> {
     blocking(move || stash::stash_apply(&path, index)).await

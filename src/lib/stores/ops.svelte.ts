@@ -102,7 +102,7 @@ export interface RunOptions {
   /** Translated name of the operation, used in the error title. */
   label: string;
   /** Toast shown when the operation succeeds. */
-  success?: string;
+  success?: string | ((result: unknown) => string);
   /** Button shown in the success toast. */
   successAction?: NoticeAction;
   /** Error kinds the caller handles itself (no error panel). */
@@ -225,7 +225,11 @@ export class RepoOps {
       const result = await op();
       const conflicts = isOpResult(result) && result.status === "conflicts";
       if (conflicts) notify(t("ops.conflicts"));
-      else if (options.success) notify(options.success, options.successAction ?? null);
+      else if (options.success) {
+        const text =
+          typeof options.success === "function" ? options.success(result) : options.success;
+        notify(text, options.successAction ?? null);
+      }
       return { ok: true, conflicts, error: null };
     } catch (e) {
       const error = toOpError(e);
@@ -557,6 +561,15 @@ export class RepoOps {
         activity: "stash",
       },
     );
+  }
+
+  /** Backs everything up in a stash, then resets the working tree to HEAD. */
+  discardAll(includeUntracked: boolean): Promise<RunOutcome> {
+    return this.run(() => stashApi.discardAllChanges(this.path, includeUntracked), {
+      label: this.label("ops.label.discardAll"),
+      success: (name) => t("ops.done.discardAll", { name: String(name) }),
+      activity: "stash",
+    });
   }
 
   stashApply(index: number): Promise<RunOutcome> {

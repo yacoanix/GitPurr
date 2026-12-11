@@ -8,7 +8,7 @@ use crate::git::diff::{
     DiffSettings, FileChange, FileDiff, build_file_diff, changes_of, find_commit, find_delta,
     trees_diff,
 };
-use crate::git::ops::{NO_EDITOR, OpResult, friendly};
+use crate::git::ops::{NO_EDITOR, OpResult, OperationKind, friendly, operation_kind};
 use crate::git::status::conflicted_paths;
 
 /// git stash uses pathspecs like `:/` internally, which break under literal pathspecs.
@@ -73,6 +73,57 @@ pub fn stash_save(
         return Err(AppError::NothingToStash("no local changes to save".into()));
     }
     Ok(())
+}
+
+/// Prefix of the backup stash created by [`discard_all`].
+const DISCARD_BACKUP_PREFIX: &str = "GitPurr backup before discard";
+
+/// `YYYY-MM-DDTHH:MM:SSZ` (UTC) for a Unix timestamp.
+fn iso_utc(secs: u64) -> String {
+    let days = (secs / 86_400) as i64;
+    let rem = secs % 86_400;
+    // Civil-from-days (Howard Hinnant's algorithm).
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + i64::from(month <= 2);
+    format!(
+        "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}Z",
+        rem / 3_600,
+        rem % 3_600 / 60,
+        rem % 60
+    )
+}
+
+/// Resets the working tree to HEAD after saving everything in a backup stash. Ignored files
+/// are never touched. Returns the message of the backup stash.
+///
+/// The final state equals `git reset --hard HEAD` (plus `git clean -fd` when
+/// `include_untracked`). If the backup fails nothing is discarded.
+pub fn discard_all(path: &str, include_untracked: bool) -> AppResult<String> {
+    if operation_kind(path)? != OperationKind::None {
+        return Err(AppError::Other(
+            "a merge, rebase, cherry-pick or revert is in progress: abort it instead of discarding"
+                .into(),
+        ));
+    }
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    let message = format!("{DISCARD_BACKUP_PREFIX} {}", iso_utc(secs));
+    // Fails with `NothingToStash` when there is nothing to discard; nothing is touched then.
+    stash_save(path, Some(&message), include_untracked, false, false)?;
+    // The stash already restored tracked files; this guarantees the documented end state.
+    git(path, &["reset", "--hard", "HEAD"])?;
+    if include_untracked {
+        git(path, &["clean", "-fd"])?;
+    }
+    Ok(message)
 }
 
 /// Runs `git stash apply|pop`; leftover conflicted files are reported as `Conflicts`.
@@ -180,6 +231,98 @@ mod tests {
             .into_iter()
             .map(|s| s.message)
             .collect()
+    }
+
+    fn g(fx: &Fixture, args: &[&str]) {
+        run_git(fx.path_str(), args, None).unwrap();
+    }
+
+    /// Staged edit, unstaged edit, untracked and ignored file on top of tracked files.
+    fn messy() -> Fixture {
+        let fx = Fixture::new();
+        fx.commit(".gitignore", "*.log\n", "ignore");
+        fx.commit("a.txt", "1\n", "a");
+        fx.commit("b.txt", "1\n", "b");
+        write(&fx, "a.txt", "staged\n");
+        g(&fx, &["add", "a.txt"]);
+        write(&fx, "b.txt", "unstaged\n");
+        write(&fx, "new.txt", "untracked\n");
+        std::fs::create_dir(fx.dir.path().join("dir")).unwrap();
+        write(&fx, "dir/inner.txt", "x\n");
+        write(&fx, "debug.log", "ignored\n");
+        fx
+    }
+
+    fn exists(fx: &Fixture, file: &str) -> bool {
+        fx.dir.path().join(file).exists()
+    }
+
+    #[test]
+    fn iso_utc_formats_known_dates() {
+        assert_eq!(iso_utc(0), "1970-01-01T00:00:00Z");
+        assert_eq!(iso_utc(1_709_210_096), "2024-02-29T12:34:56Z");
+    }
+
+    #[test]
+    fn discard_all_keeps_untracked_and_ignored_by_default() {
+        let fx = messy();
+        let msg = discard_all(fx.path_str(), false).unwrap();
+        assert_eq!(read(&fx, "a.txt"), "1\n");
+        assert_eq!(read(&fx, "b.txt"), "1\n");
+        assert!(exists(&fx, "new.txt"));
+        assert!(exists(&fx, "dir/inner.txt"));
+        assert!(exists(&fx, "debug.log"));
+        let list = stashes(&fx);
+        assert_eq!(list.len(), 1);
+        assert!(list[0].contains(&msg), "{list:?}");
+        // The backup holds both tracked changes.
+        stash_pop(fx.path_str(), 0).unwrap();
+        assert_eq!(read(&fx, "a.txt"), "staged\n");
+        assert_eq!(read(&fx, "b.txt"), "unstaged\n");
+    }
+
+    #[test]
+    fn discard_all_with_untracked_removes_them_but_keeps_ignored() {
+        let fx = messy();
+        discard_all(fx.path_str(), true).unwrap();
+        assert_eq!(read(&fx, "a.txt"), "1\n");
+        assert!(!exists(&fx, "new.txt"));
+        assert!(!exists(&fx, "dir"));
+        assert_eq!(read(&fx, "debug.log"), "ignored\n");
+        assert_eq!(stashes(&fx).len(), 1);
+        // The untracked files are in the backup too.
+        stash_pop(fx.path_str(), 0).unwrap();
+        assert_eq!(read(&fx, "new.txt"), "untracked\n");
+        assert_eq!(read(&fx, "dir/inner.txt"), "x\n");
+    }
+
+    #[test]
+    fn discard_all_refuses_while_a_merge_is_in_progress() {
+        let fx = Fixture::new();
+        fx.commit("a.txt", "base\n", "base");
+        g(&fx, &["switch", "-c", "feature"]);
+        fx.commit("a.txt", "feature\n", "feature");
+        g(&fx, &["switch", "main"]);
+        fx.commit("a.txt", "main\n", "main");
+        let _ = run_git(fx.path_str(), &["merge", "feature"], None);
+        assert_eq!(operation_kind(fx.path_str()).unwrap(), OperationKind::Merge);
+        let err = discard_all(fx.path_str(), true).unwrap_err();
+        assert!(err.to_string().contains("abort"), "{err}");
+        assert!(stashes(&fx).is_empty());
+        assert!(read(&fx, "a.txt").contains("<<<<<<<"));
+    }
+
+    #[test]
+    fn discard_all_without_changes_fails_and_creates_nothing() {
+        let fx = repo_with_commit();
+        let err = discard_all(fx.path_str(), true).unwrap_err();
+        assert_eq!(err.kind(), "nothingToStash");
+        assert!(stashes(&fx).is_empty());
+        // Untracked files alone are not discarded without the option.
+        write(&fx, "new.txt", "x\n");
+        let err = discard_all(fx.path_str(), false).unwrap_err();
+        assert_eq!(err.kind(), "nothingToStash");
+        assert!(exists(&fx, "new.txt"));
     }
 
     #[test]
