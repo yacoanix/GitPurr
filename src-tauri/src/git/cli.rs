@@ -312,6 +312,15 @@ pub(crate) fn kill_tree(child: &mut std::process::Child) {
             .stderr(Stdio::null())
             .status();
     }
+    #[cfg(unix)]
+    {
+        // The child leads its own process group (see `run_git_cancellable`): signal all of it.
+        let _ = Command::new("kill")
+            .args(["-KILL", "--", &format!("-{}", child.id())])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+    }
     let _ = child.kill();
     let _ = child.wait();
 }
@@ -348,6 +357,12 @@ pub fn run_git_cancellable(
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        // Own process group, so cancelling also reaches `git-remote-https` and helpers.
+        cmd.process_group(0);
+    }
     let mut child = cmd.spawn()?;
     let stdout = child.stdout.take();
     let stderr = child.stderr.take();
@@ -435,6 +450,7 @@ pub fn run_git_paths(repo: &str, args: &[&str], paths: &[String]) -> AppResult<S
 mod tests {
     use super::*;
     use crate::git::test_utils::Fixture;
+    use std::sync::Arc;
 
     #[test]
     fn finds_git_and_reports_version() {
@@ -517,6 +533,30 @@ mod tests {
         )
         .unwrap_err();
         assert!(matches!(err, AppError::Timeout(_)), "{err:?}");
+        assert!(started.elapsed() < Duration::from_secs(10));
+    }
+
+    #[test]
+    fn cancelling_kills_a_running_command() {
+        let fx = Fixture::new();
+        let flag = Arc::new(AtomicBool::new(false));
+        let setter = flag.clone();
+        let handle = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(300));
+            setter.store(true, Ordering::SeqCst);
+        });
+        let started = Instant::now();
+        let err = run_git_cancellable(
+            fx.path_str(),
+            &["-c", "alias.nap=!sleep 20", "nap"],
+            &[],
+            None,
+            Some(&flag),
+            &mut |_| false,
+        )
+        .unwrap_err();
+        handle.join().unwrap();
+        assert!(matches!(err, AppError::Cancelled(_)), "{err:?}");
         assert!(started.elapsed() < Duration::from_secs(10));
     }
 
