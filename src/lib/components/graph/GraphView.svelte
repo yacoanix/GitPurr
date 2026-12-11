@@ -23,6 +23,7 @@
   } from "./columns";
   import { MESSAGE_MIN } from "./columns";
   import { OVERSCAN } from "./constants";
+  import { changedSize } from "./measure";
   import { revealTop, scrollHeight, toScrollTop, toVirtualTop, visibleRange } from "./scroll";
   import { compareWithSelected } from "$lib/stores/compare";
   import { rowMetrics } from "./rowheight.svelte";
@@ -67,6 +68,7 @@
   let viewport = $state<HTMLDivElement>();
   let canvas = $state<HTMLCanvasElement>();
   let viewportHeight = $state(0);
+  let section = $state<HTMLElement>();
   let rangeStart = $state(0);
   let rangeEnd = $state(0);
   /** Virtual offset of the visible window; differs from `scrollTop` on huge lists. */
@@ -119,14 +121,29 @@
     });
   }
 
+  /** Single source of truth for the viewport size; assigns state only when it changed. */
+  function measure(): void {
+    if (!viewport) return;
+    const next = changedSize(
+      { width: viewportWidth, height: viewportHeight },
+      { width: viewport.clientWidth, height: viewport.clientHeight },
+    );
+    if (!next) return;
+    viewportWidth = next.width;
+    viewportHeight = next.height;
+  }
+
   function draw(): void {
     if (!canvas || !viewport) return;
+    measure();
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
     palette ??= readPalette(viewport);
     const dpr = window.devicePixelRatio || 1;
     const w = gWidth;
     const h = viewport.clientHeight;
+    // Set imperatively too, so the visible size never depends on reactive state being fresh.
+    canvas.style.height = `${h}px`;
     if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
       canvas.width = Math.round(w * dpr);
       canvas.height = Math.round(h * dpr);
@@ -212,11 +229,11 @@
 
   onMount(() => {
     const observer = new ResizeObserver(() => {
-      if (!viewport) return;
-      viewportHeight = viewport.clientHeight;
-      viewportWidth = viewport.clientWidth;
+      measure();
+      scheduleDraw();
     });
     if (viewport) observer.observe(viewport);
+    if (section) observer.observe(section);
     const timer = setInterval(() => (now = Date.now()), 60_000);
     return () => {
       observer.disconnect();
@@ -224,6 +241,22 @@
       if (frame) cancelAnimationFrame(frame);
     };
   });
+
+  // The viewport is display:none until the graph has rows; measure once it is laid out.
+  $effect(() => {
+    if (!viewport || !graph.meta || rowsTotal === 0) return;
+    const id = requestAnimationFrame(() => {
+      measure();
+      updateRange();
+      scheduleDraw();
+    });
+    return () => cancelAnimationFrame(id);
+  });
+
+  function onWindowResize(): void {
+    measure();
+    scheduleDraw();
+  }
 
   // Return keyboard focus to the list when the diff view closes.
   let diffWasOpen = false;
@@ -312,9 +345,9 @@
   const count = $derived(new Intl.NumberFormat(i18n.locale).format(total));
 </script>
 
-<svelte:window onkeydown={onWindowKeydown} />
+<svelte:window onkeydown={onWindowKeydown} onresize={onWindowResize} />
 
-<section class="graph" style:--grid-columns={gridColumns}>
+<section class="graph" bind:this={section} style:--grid-columns={gridColumns}>
   <div class="bar">
     <button
       class="refresh"
