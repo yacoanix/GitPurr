@@ -486,6 +486,44 @@ const scenes = [
       }
     },
   })),
+
+  // Network operations that stay pending until cancelled (`net=hang`): the status bar shows the
+  // busy indicator with its Cancel button, and cancelling leaves a "<op> cancelled" toast.
+  ...[
+    ["fetch", 0],
+    ["pull", 1],
+    ["push", 2],
+  ].flatMap(([op, button]) => [
+    {
+      name: `net-${op}-busy`,
+      en: true,
+      enLight: true,
+      tabs: [REPO],
+      query: "&net=hang",
+      run: async (page) => {
+        await waitGraph(page);
+        await page.locator("header.toolbar .split .main").nth(button).click();
+        await page
+          .locator('[data-testid="busy-indicator"] .busy-cancel')
+          .waitFor({ timeout: 5000 });
+        await settle(page, 250);
+      },
+    },
+    {
+      name: `net-${op}-cancelled`,
+      en: true,
+      enLight: true,
+      tabs: [REPO],
+      query: "&net=hang",
+      run: async (page) => {
+        await waitGraph(page);
+        await page.locator("header.toolbar .split .main").nth(button).click();
+        await page.locator('[data-testid="busy-indicator"] .busy-cancel').click();
+        await page.locator(".toast").waitFor({ timeout: 5000 });
+        await settle(page, 250);
+      },
+    },
+  ]),
   {
     name: "index-locked-confirm",
     tabs: [REPO],
@@ -710,6 +748,24 @@ const scenes = [
       await settle(page, 300);
     },
   },
+  ...["comfortable", "compact"].map((density) => ({
+    // The native popup of a <select> is not captured in headless mode: the select is turned
+    // into a list box so every option (with its effective row height) is visible.
+    name: `settings-rowheight-${density}`,
+    en: true,
+    enLight: true,
+    tabs: [REPO],
+    prefs: { density },
+    run: async (page) => {
+      await waitGraph(page);
+      await openSettings(page, "appearance");
+      await page.locator('select:has(option[value="28"])').evaluate((el) => {
+        el.size = el.options.length;
+        el.focus();
+      });
+      await settle(page, 250);
+    },
+  })),
 ];
 
 let currentTag = "";
