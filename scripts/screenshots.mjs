@@ -836,6 +836,19 @@ const scenes = [
       await settle(page, 300);
     },
   },
+  {
+    // Another GitPurr install exists on the machine (Windows warning banner).
+    name: "duplicate-install-banner",
+    en: true,
+    enLight: true,
+    tabs: [REPO],
+    query: "&dup=1",
+    run: async (page) => {
+      await waitGraph(page);
+      await page.locator('[data-testid="duplicate-install-banner"]').waitFor();
+      await settle(page, 300);
+    },
+  },
   ...["comfortable", "compact"].map((density) => ({
     // The native popup of a <select> is not captured in headless mode: the select is turned
     // into a list box so every option (with its effective row height) is visible.

@@ -83,6 +83,8 @@ export interface Prefs {
   repoEncodings: Record<string, TextEncodingId>;
   /** Optional AI commit messages. */
   ai: AiPrefs;
+  /** Folders of other GitPurr installs whose "duplicate install" warning was dismissed. */
+  dismissedInstalls: string[];
 }
 
 /** Keeps the sidebar between 180 and 420 px. */
@@ -139,6 +141,7 @@ export function parsePrefs(raw: string | null | undefined, legacyTheme?: string 
     textEncoding: "auto",
     repoEncodings: {},
     ai: defaultAiPrefs(),
+    dismissedInstalls: [],
   };
   try {
     const saved: unknown = JSON.parse(raw ?? "null");
@@ -186,6 +189,11 @@ export function parsePrefs(raw: string | null | undefined, legacyTheme?: string 
       if (isTextEncodingId(s.textEncoding)) prefs.textEncoding = s.textEncoding;
       prefs.repoEncodings = parseRepoEncodings(s.repoEncodings);
       prefs.ai = parseAiPrefs(s.ai);
+      if (Array.isArray(s.dismissedInstalls)) {
+        prefs.dismissedInstalls = s.dismissedInstalls.filter(
+          (p): p is string => typeof p === "string",
+        );
+      }
     }
   } catch {
     // Corrupt storage: use defaults.

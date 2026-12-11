@@ -112,6 +112,7 @@ describe("prefs", () => {
       textEncoding: "auto",
       repoEncodings: {},
       ai: defaultAiPrefs(),
+      dismissedInstalls: [],
     });
   });
 

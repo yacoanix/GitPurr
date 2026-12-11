@@ -27,6 +27,8 @@
   import GitOutdatedBanner from "$lib/components/common/GitOutdatedBanner.svelte";
   import { firstRun, runStartupChecks } from "$lib/stores/firstrun.svelte";
   import { showOutdatedWarning } from "$lib/stores/firstrun";
+  import DuplicateInstallBanner from "$lib/components/common/DuplicateInstallBanner.svelte";
+  import { checkOtherInstalls } from "$lib/stores/installs.svelte";
   import { scheduleStartupCheck } from "$lib/stores/updater.svelte";
   import { handleKeydown } from "$lib/stores/appactions";
   import { activeTab, isWelcomeView } from "$lib/stores/repos.svelte";
@@ -42,6 +44,7 @@
     initTheme();
     setLocale(prefs.locale ?? i18n.locale);
     void runStartupChecks();
+    void checkOtherInstalls();
     void restoreTabs().then(openLaunchPaths);
     const stopEvents = initRepoEvents();
     const cancelUpdateCheck = scheduleStartupCheck(import.meta.env.DEV);
@@ -77,6 +80,7 @@
     <MainArea />
     {#if !welcome && !historyOpen}<DetailPanel />{/if}
   </div>
+  <DuplicateInstallBanner />
   <UpdateBanner />
   <StatusBar />
 </div>
