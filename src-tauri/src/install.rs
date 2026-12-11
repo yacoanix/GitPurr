@@ -6,6 +6,8 @@
 //! running install and builds the installer arguments from them. The decision logic is pure
 //! (and testable anywhere); only reading the Uninstall registry keys is Windows-specific.
 
+#![cfg_attr(not(windows), allow(dead_code))]
+
 use std::path::{Path, PathBuf};
 
 use serde::Serialize;
