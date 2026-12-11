@@ -172,7 +172,11 @@ export class RepoOps {
     return this.busy || this.inProgress;
   }
 
+  /** True once the operation state was requested at least once. */
+  stateLoaded = false;
+
   async refreshState(): Promise<void> {
+    this.stateLoaded = true;
     clearTimeout(this.stateTimer);
     try {
       this.state = await api.getOperationState(this.path);
@@ -743,9 +747,9 @@ export function getRepoOps(path: string): RepoOps {
 
 /** Loads the operation state the first time a tab is shown. */
 export function ensureOps(path: string): void {
-  const had = opsByRepo.has(path);
   const ops = getRepoOps(path);
-  if (!had) void ops.refreshState();
+  // Other components (toolbar, status bar) may have created the ops first.
+  if (!ops.stateLoaded) void ops.refreshState();
 }
 
 /** Reacts to a file watcher notification. */
