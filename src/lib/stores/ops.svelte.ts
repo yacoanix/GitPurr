@@ -25,6 +25,7 @@ import type { RepoChangedEvent } from "$lib/api/status";
 import { t, type MessageKey } from "$lib/i18n";
 import { askConfirm } from "$lib/stores/dialogs.svelte";
 import { loadGraphFor } from "$lib/stores/graph.svelte";
+import { beginBusy } from "$lib/stores/busy.svelte";
 import { beginProgress, endProgress } from "$lib/stores/progress.svelte";
 import { getRepoStatus } from "$lib/stores/status.svelte";
 import { getOrCreate } from "$lib/stores/registry.svelte";
@@ -101,13 +102,15 @@ export interface RunOptions {
   /** Translated name of the operation, used in the error title. */
   label: string;
   /** Toast shown when the operation succeeds. */
-  success?: string;
+  success?: string | ((result: unknown) => string);
   /** Button shown in the success toast. */
   successAction?: NoticeAction;
   /** Error kinds the caller handles itself (no error panel). */
   silentKinds?: string[];
   /** Toolbar button that shows a spinner; network ones also drive the progress bar. */
   activity?: Activity;
+  /** Id the backend runs the operation under; makes the status bar offer to cancel it. */
+  jobId?: string;
 }
 
 export interface RunOutcome {
@@ -169,7 +172,11 @@ export class RepoOps {
     return this.busy || this.inProgress;
   }
 
+  /** True once the operation state was requested at least once. */
+  stateLoaded = false;
+
   async refreshState(): Promise<void> {
+    this.stateLoaded = true;
     clearTimeout(this.stateTimer);
     try {
       this.state = await api.getOperationState(this.path);
@@ -219,21 +226,39 @@ export class RepoOps {
     const network = isNetworkActivity(options.activity);
     if (network) beginProgress(this.path, options.activity as NetworkOp);
     opsUi.error = null;
+    const jobId = options.jobId;
+    const endBusy = beginBusy(t("busy.running", { op: options.label }), {
+      repo: this.path,
+      cancel: jobId
+        ? () => void remoteApi.cancelOperation(jobId).catch(() => undefined)
+        : undefined,
+    });
     try {
       const result = await op();
       const conflicts = isOpResult(result) && result.status === "conflicts";
       if (conflicts) notify(t("ops.conflicts"));
-      else if (options.success) notify(options.success, options.successAction ?? null);
+      else if (options.success) {
+        const text =
+          typeof options.success === "function" ? options.success(result) : options.success;
+        notify(text, options.successAction ?? null);
+      }
       return { ok: true, conflicts, error: null };
     } catch (e) {
       const error = toOpError(e);
-      if (!options.silentKinds?.includes(error.kind)) {
+      if (error.kind === "cancelled") {
+        // The user asked for it: no error panel, just a short note.
+        notify(t("ops.cancelled", { op: options.label }));
+      } else if (!options.silentKinds?.includes(error.kind)) {
         opsUi.error = { ...error, title: t("ops.failed", { op: options.label }) };
       }
       return { ok: false, conflicts: false, error };
     } finally {
       if (network) endProgress(this.path);
-      await this.refreshAll();
+      try {
+        await this.refreshAll();
+      } finally {
+        endBusy();
+      }
       this.busy = false;
       this.activity = null;
     }
@@ -553,6 +578,15 @@ export class RepoOps {
     );
   }
 
+  /** Backs everything up in a stash, then resets the working tree to HEAD. */
+  discardAll(includeUntracked: boolean): Promise<RunOutcome> {
+    return this.run(() => stashApi.discardAllChanges(this.path, includeUntracked), {
+      label: this.label("ops.label.discardAll"),
+      success: (name) => t("ops.done.discardAll", { name: String(name) }),
+      activity: "stash",
+    });
+  }
+
   stashApply(index: number): Promise<RunOutcome> {
     return this.run(() => stashApi.stashApply(this.path, index), {
       label: this.label("ops.label.stashApply"),
@@ -713,9 +747,9 @@ export function getRepoOps(path: string): RepoOps {
 
 /** Loads the operation state the first time a tab is shown. */
 export function ensureOps(path: string): void {
-  const had = opsByRepo.has(path);
   const ops = getRepoOps(path);
-  if (!had) void ops.refreshState();
+  // Other components (toolbar, status bar) may have created the ops first.
+  if (!ops.stateLoaded) void ops.refreshState();
 }
 
 /** Reacts to a file watcher notification. */

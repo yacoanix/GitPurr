@@ -6,6 +6,7 @@ import type { GitCheck, GitVersion } from "$lib/api/system";
 import { mockCancel, mockGenerate, mockProviders, type AiScenario } from "./ai";
 import { changeOf, makeDiff, sourceFor } from "./diffs";
 import { HUGE_TOTAL, hugeIndex, hugeRow, hugeSha } from "./huge";
+import { mockCancelOperation, mockNetworkOp, type NetScenario } from "./net";
 import { mulberry32, pick } from "./prng";
 import { AUTHORS, buildRepo, type MockRepo } from "./repo";
 import { MockWip } from "./wip";
@@ -21,6 +22,17 @@ export interface Scenario {
   ai: AiScenario;
   /** Milliseconds a mocked generation takes. */
   aiDelay: number;
+  /** Extra latency (ms) of every write command, for capturing busy states. */
+  delay: number;
+  /** `?op=merge` reports a merge in progress. */
+  op: "none" | "merge";
+  /** `?enc=1` adds a Windows-1252 file to the working tree. */
+  enc: boolean;
+  /** `?wip=untracked` leaves only new untracked files in the working tree. */
+  untrackedOnly: boolean;
+
+  /** Whether fetch, pull and push finish at once or stay pending until cancelled. */
+  net: NetScenario;
 }
 
 interface Source {
@@ -315,7 +327,12 @@ const str = (v: unknown): string => (typeof v === "string" ? v : "");
 const num = (v: unknown, fallback: number): number => (typeof v === "number" ? v : fallback);
 
 export function createHandlers(state: MockState): Record<string, Handler> {
-  const src = (a: Args): Source => sourceFor_(str(a.path ?? a.repoPath));
+  const src = (a: Args): Source => {
+    const source = sourceFor_(str(a.path ?? a.repoPath));
+    if (state.scenario.enc) source.wip.addEncodingFixture();
+    if (state.scenario.untrackedOnly) source.wip.keepOnlyUntracked();
+    return source;
+  };
   const gitCheck = (): GitCheck => {
     if (state.scenario.git === "missing")
       return {
@@ -371,8 +388,74 @@ export function createHandlers(state: MockState): Record<string, Handler> {
     }),
     git_install_plan: () => ({ method: "winget", command: null }),
     default_clone_folder: () => "C:/Users/ada/Projects",
+    list_local_clones: () => [],
+    list_account_namespaces: () => [
+      { id: "acme", slug: "acme", name: "Acme Corp", avatarUrl: null, kind: "workspace" },
+      { id: "labs", slug: "labs", name: "Ada Labs", avatarUrl: null, kind: "workspace" },
+    ],
+    list_account_repos: () => ({
+      page: 1,
+      hasMore: false,
+      repos: ["gitpurr", "notes-site", "analytical-engine", "dotfiles"].map((name, i) => ({
+        name,
+        fullName: `ada/${name}`,
+        owner: "ada",
+        description: i % 2 ? null : "A sample repository for the visual review.",
+        private: i % 2 === 1,
+        cloneHttps: `https://bitbucket.org/ada/${name}.git`,
+        cloneSsh: null,
+        defaultBranch: "main",
+        updatedAt: "2026-12-01T10:00:00Z",
+        webUrl: `https://bitbucket.org/ada/${name}`,
+        fork: false,
+        archived: false,
+        language: "TypeScript",
+        stars: null,
+        topics: [],
+      })),
+    }),
     update_needs_elevation: () => false,
-    list_accounts: () => [],
+    list_accounts: () => [
+      {
+        id: "gh-1",
+        provider: "github",
+        host: "github.com",
+        username: "ada",
+        displayName: "Ada Lovelace",
+        avatarUrl: null,
+        createdAt: 1_699_000_000,
+        useForGit: true,
+        isDefault: true,
+        authKind: "oauth",
+        needsReauth: false,
+      },
+      {
+        id: "bb-1",
+        provider: "bitbucket",
+        host: "bitbucket.org",
+        username: "ada",
+        displayName: "Ada Lovelace",
+        avatarUrl: null,
+        createdAt: 1_700_000_000,
+        useForGit: true,
+        isDefault: true,
+        authKind: "oauth",
+        needsReauth: false,
+      },
+      {
+        id: "bb-2",
+        provider: "bitbucket",
+        host: "bitbucket.org",
+        username: "ada-work",
+        displayName: "Ada Lovelace (work account with a long name)",
+        avatarUrl: null,
+        createdAt: 1_700_000_100,
+        useForGit: true,
+        isDefault: false,
+        authKind: "oauth",
+        needsReauth: false,
+      },
+    ],
     oauth_available: () => false,
     "plugin:updater|check": () =>
       state.scenario.update
@@ -421,7 +504,10 @@ export function createHandlers(state: MockState): Record<string, Handler> {
     list_worktrees: () => [],
     repo_hosting_info: () => null,
     list_pull_requests: () => [],
-    get_operation_state: () => ({ kind: "none", conflictedFiles: [], head: null, onto: null }),
+    get_operation_state: () =>
+      state.scenario.op === "merge"
+        ? { kind: "merge", conflictedFiles: [], head: "develop", onto: "feature/graph-lanes" }
+        : { kind: "none", conflictedFiles: [], head: null, onto: null },
     get_undo_info: () => ({ undo: null, redo: null, dirty: false }),
     get_last_commit_message: () => null,
     get_commit_template_info: () => ({ name: "Ada Lovelace", email: "ada@example.dev" }),
@@ -494,6 +580,12 @@ export function createHandlers(state: MockState): Record<string, Handler> {
     get_compare_file_diff: (a) => commitDiff(str(a.to), str(a.filePath), num(a.contextLines, 3)),
     get_stash_untracked: () => [],
 
+    // Network
+    fetch: (a) => mockNetworkOp(typeof a.jobId === "string" ? a.jobId : null, state.scenario.net),
+    pull: (a) => mockNetworkOp(typeof a.jobId === "string" ? a.jobId : null, state.scenario.net),
+    push: (a) => mockNetworkOp(typeof a.jobId === "string" ? a.jobId : null, state.scenario.net),
+    cancel_operation: (a) => mockCancelOperation(str(a.id)),
+
     // Working tree
     ai_detect_providers: () => mockProviders(state.scenario.ai),
     ai_generate_commit_message: (a) =>
@@ -501,7 +593,12 @@ export function createHandlers(state: MockState): Record<string, Handler> {
     ai_cancel: (a) => mockCancel(str(a.jobId)),
     get_status: (a) => src(a).wip.status(),
     get_working_diff: (a) =>
-      src(a).wip.diff(str(a.filePath), a.staged === true, num(a.contextLines, 3)),
+      src(a).wip.diff(
+        str(a.filePath),
+        a.staged === true,
+        num(a.contextLines, 3),
+        (a.encoding as { mode?: string } | undefined)?.mode ?? "auto",
+      ),
     stage_files: (a) => {
       guardLock();
       src(a).wip.stage((a.paths as string[]) ?? []);
@@ -513,6 +610,10 @@ export function createHandlers(state: MockState): Record<string, Handler> {
     },
     unstage_all: (a) => src(a).wip.unstageAll(),
     discard_files: (a) => src(a).wip.discard((a.paths as string[]) ?? []),
+    discard_all_changes: (a) => {
+      src(a).wip.discardAll(a.includeUntracked === true);
+      return "gitpurr: backup before discarding all changes";
+    },
     apply_patch_selection: (a) => {
       const s = src(a);
       const file = [str(a.filePath)];

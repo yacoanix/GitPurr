@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import type { TextEncodingArg } from "$lib/api/encoding";
 import type { FileChange, FileDiff } from "$lib/api/diff";
 import type { OpResult } from "$lib/api/ops";
 
@@ -9,6 +10,13 @@ export const stashSave = (
   keepIndex: boolean,
   stagedOnly = false,
 ) => invoke<void>("stash_save", { path, message, includeUntracked, keepIndex, stagedOnly });
+
+/**
+ * Saves everything in a backup stash, then resets the working tree to HEAD (and removes the
+ * untracked files when asked). Resolves with the message of the backup stash.
+ */
+export const discardAllChanges = (path: string, includeUntracked: boolean) =>
+  invoke<string>("discard_all_changes", { path, includeUntracked });
 
 export const stashApply = (path: string, index: number) =>
   invoke<OpResult>("stash_apply", { path, index });
@@ -33,6 +41,7 @@ export const getStashUntrackedDiff = (
   filePath: string,
   ignoreWhitespace = false,
   contextLines?: number,
+  encoding?: TextEncodingArg,
 ) =>
   invoke<FileDiff>("get_stash_untracked_diff", {
     path,
@@ -40,4 +49,5 @@ export const getStashUntrackedDiff = (
     filePath,
     contextLines,
     ignoreWhitespace,
+    encoding,
   });

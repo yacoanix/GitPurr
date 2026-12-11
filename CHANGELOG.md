@@ -3,6 +3,37 @@
 All notable changes to this project are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/) and the project uses [SemVer](https://semver.org/).
 
+## [0.18.0-beta.1] - 2026-12-11
+
+### Features
+
+- **ui**: Add comfortable density and clearer tabs and panel divisions (#69)
+- **branches**: Switch and pull on remote branch double click (#74)
+- **remotes**: Allow cancelling fetch, pull and push (#75)
+- **diff**: Add a per-repository text encoding setting (#77)
+- **staging**: Add a discard all changes button with backup stash (#76)
+
+### Bug Fixes
+
+- **staging**: Make the ai generate button work once a tool is chosen (#67)
+- **remotes**: Stop the all accounts entry from filling the sidebar (#68)
+- **staging**: Coalesce refreshes and show progress for slow operations (#70)
+- **ui**: Show the effective graph row height in settings (#72)
+- **core**: Load the operation state when a restored tab opens (#79)
+- **staging**: Require the untracked option when only new files changed (#80)
+
+### Documentation
+
+- **core**: Add a spanish readme and describe the brand assets (#71)
+
+### Tests
+
+- **core**: Make the watcher debounce tests deterministic (#73)
+
+### Maintenance
+
+- **ci**: Ignore the .claude folder in lint and tests (#78)
+
 ## [0.17.0-beta.1] - 2026-12-10
 
 ### Features
@@ -17,10 +48,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/) and the proje
 - **graph**: Center lanes in the column and keep the ring off the edge (#52)
 - **ui**: Enlarge the settings dialog (#53)
 - **ui**: Open settings on the default section from the toolbar (#54)
+- **ci**: Replace the archived cla action with a github-script check (#57)
 - **diff**: Open the file diff of a commit on a single click (#55)
 - **staging**: Serialize git writes per repo to avoid index.lock errors (#58)
+- **ci**: Run the cla check without pull_request_target (#61)
 - **graph**: Keep the canvas pinned and scrollable on very large repositories (#62)
 - **ui**: Polish diff header, history layout, graph header and banners (#65)
+
+### Tests
+
+- **ui**: Add mocked-backend visual review harness (#63)
 
 ## [0.16.0-beta.1] - 2026-12-10
 
@@ -32,6 +69,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/) and the proje
 ### Bug Fixes
 
 - **release**: Installer permissions and elevated updates on Windows (#48)
+
+### Maintenance
+
+- **ci**: Require a signed cla on external pull requests (#50)
 
 ## [0.15.0-beta.1] - 2026-12-10
 
@@ -53,6 +94,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/) and the proje
 ### Performance
 
 - **graph**: Stream the first page of the commit graph (#41)
+
+### Documentation
+
+- **release**: Add v0.14.0-beta.1 changelog entry
 
 ## [0.13.0-beta.1] - 2026-12-10
 
@@ -76,10 +121,6 @@ The format follows [Keep a Changelog](https://keepachangelog.com/) and the proje
 ### Features
 
 - **remotes**: Browse, clone and create repositories from accounts (#32)
-
-### Bug Fixes
-
-- **remotes**: List Bitbucket repositories through workspace-scoped APIs, as the cross-workspace endpoints were removed (#32)
 
 ## [0.10.1-beta.1] - 2026-12-10
 

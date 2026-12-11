@@ -35,6 +35,7 @@ import {
   ensureStatus,
   getRepoStatus,
   handleRepoChanged,
+  moveFiles,
   pathsOf,
   pruneStatuses,
   resetStatuses,
@@ -122,17 +123,19 @@ describe("RepoStatus", () => {
     expect(api.getStatus).toHaveBeenCalledTimes(1);
   });
 
-  it("ignores the result of a superseded refresh", async () => {
+  it("coalesces overlapping refreshes into one trailing read and drops the stale answer", async () => {
     let resolveFirst: (s: WorkingStatus) => void = () => {};
     vi.mocked(api.getStatus)
       .mockImplementationOnce(() => new Promise((r) => (resolveFirst = r)))
       .mockResolvedValueOnce(status({ unstaged: [file("new")] }));
     const s = getRepoStatus("/r");
     const first = s.refresh();
-    await s.refresh();
+    const others = [s.refresh(), s.refresh(), s.refresh()];
     resolveFirst(status({ unstaged: [file("stale")] }));
-    await first;
+    await Promise.all([first, ...others]);
+    expect(api.getStatus).toHaveBeenCalledTimes(2);
     expect(s.unstaged.map((f) => f.path)).toEqual(["new"]);
+    expect(s.loading).toBe(false);
   });
 
   it("follows the selected file to the other side after staging it", async () => {
@@ -145,7 +148,14 @@ describe("RepoStatus", () => {
     await s.stage([file("a.txt")]);
     expect(api.stageFiles).toHaveBeenCalledWith("/r", ["a.txt"]);
     expect(s.selection).toEqual({ path: "a.txt", staged: true });
-    expect(api.getWorkingDiff).toHaveBeenLastCalledWith("/r", "a.txt", true, false);
+    expect(api.getWorkingDiff).toHaveBeenLastCalledWith(
+      "/r",
+      "a.txt",
+      true,
+      false,
+      undefined,
+      undefined,
+    );
   });
 
   it("closes the diff when the selected file disappears", async () => {
@@ -215,6 +225,101 @@ describe("RepoStatus", () => {
       lineIndices: [2, 3],
       action: "stage",
     });
+  });
+});
+
+describe("rapid actions", () => {
+  const deferred = () => {
+    let resolve: () => void = () => {};
+    const promise = new Promise<void>((r) => (resolve = r));
+    return { promise, resolve };
+  };
+
+  it("moves files optimistically before the backend answers", async () => {
+    vi.mocked(api.getStatus).mockResolvedValue(status({ unstaged: [file("a"), file("b")] }));
+    const s = getRepoStatus("/r");
+    await s.refresh();
+    const gate = deferred();
+    vi.mocked(api.stageAll).mockReturnValue(gate.promise);
+    vi.mocked(api.getStatus).mockResolvedValue(status({ staged: [file("a"), file("b")] }));
+    const done = s.stageAllFiles();
+    expect(s.busy).toBe(true);
+    expect(s.pendingKind).toBe("stageAll");
+    expect(s.unstaged).toEqual([]);
+    expect(s.staged.map((f) => f.path)).toEqual(["a", "b"]);
+    gate.resolve();
+    expect(await done).toBe(true);
+    expect(s.busy).toBe(false);
+    expect(s.pendingKind).toBeNull();
+  });
+
+  it("reuses a running stage all instead of queueing a copy", async () => {
+    vi.mocked(api.getStatus).mockResolvedValue(status({ unstaged: [file("a")] }));
+    const s = getRepoStatus("/r");
+    await s.refresh();
+    const gate = deferred();
+    vi.mocked(api.stageAll).mockReturnValue(gate.promise);
+    const first = s.stageAllFiles();
+    const again = [s.stageAllFiles(), s.stageAllFiles()];
+    gate.resolve();
+    await Promise.all([first, ...again]);
+    expect(api.stageAll).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps only the latest queued all-action and refreshes once for a burst of 30 clicks", async () => {
+    vi.mocked(api.getStatus).mockResolvedValue(status({ unstaged: [file("a")] }));
+    const s = getRepoStatus("/r");
+    await s.refresh();
+    vi.mocked(api.getStatus).mockClear();
+    const gate = deferred();
+    vi.mocked(api.stageAll).mockReturnValue(gate.promise);
+    vi.mocked(api.unstageAll).mockResolvedValue();
+    const clicks: Promise<boolean>[] = [];
+    for (let i = 0; i < 30; i++) {
+      clicks.push(i % 2 === 0 ? s.stageAllFiles() : s.unstageAllFiles());
+    }
+    // Watcher events during the burst must not read a half-done state.
+    await s.refresh();
+    expect(api.getStatus).not.toHaveBeenCalled();
+    vi.mocked(api.getStatus).mockResolvedValue(status({ unstaged: [file("a")] }));
+    gate.resolve();
+    const results = await Promise.all(clicks);
+    // Running stage all + the last queued unstage all; everything in between was dropped.
+    expect(api.stageAll).toHaveBeenCalledTimes(1);
+    expect(api.unstageAll).toHaveBeenCalledTimes(1);
+    expect(results.filter(Boolean)).toHaveLength(2);
+    expect(api.getStatus).toHaveBeenCalledTimes(1);
+    expect(s.busy).toBe(false);
+    expect(s.unstaged.map((f) => f.path)).toEqual(["a"]);
+  });
+
+  it("runs different writes in order", async () => {
+    const order: string[] = [];
+    vi.mocked(api.stageFiles).mockImplementation(async () => void order.push("stage"));
+    vi.mocked(api.discardFiles).mockImplementation(async () => void order.push("discard"));
+    const s = getRepoStatus("/r");
+    await Promise.all([s.stage([file("a")]), s.discard([file("b")]), s.stage([file("c")])]);
+    expect(order).toEqual(["stage", "discard", "stage"]);
+  });
+});
+
+describe("moveFiles", () => {
+  it("moves files to the other side, replaces duplicates and keeps the rest", () => {
+    const before = status({
+      staged: [file("a", { additions: 9 })],
+      unstaged: [file("a"), file("b"), file("c")],
+    });
+    const after = moveFiles(before, [file("a"), file("c")], true);
+    expect(after.unstaged.map((f) => f.path)).toEqual(["b"]);
+    expect(after.staged.map((f) => f.path)).toEqual(["a", "c"]);
+    expect(after.staged[0].additions).toBe(1);
+    expect(moveFiles(before, [file("zzz")], true)).toBe(before);
+  });
+
+  it("unstages", () => {
+    const after = moveFiles(status({ staged: [file("a")] }), [file("a")], false);
+    expect(after.staged).toEqual([]);
+    expect(after.unstaged.map((f) => f.path)).toEqual(["a"]);
   });
 });
 

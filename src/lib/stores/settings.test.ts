@@ -8,6 +8,7 @@ vi.mock("$lib/themes/theme.svelte", () => ({
 }));
 
 import { i18n } from "$lib/i18n";
+import { rowMetrics } from "$lib/components/graph/rowheight.svelte";
 import { parsePrefs, prefs } from "./prefs.svelte";
 import {
   closeSettings,
@@ -17,6 +18,7 @@ import {
   setFetchPrune,
   setConfirmDestructive,
   setDateFormat,
+  setDensity,
   setDiffFont,
   setGraphRowHeight,
   setLanguage,
@@ -104,6 +106,18 @@ describe("settings", () => {
     expect(prefs.uiFontSize).toBe(16);
     setUiFontSize(1);
     expect(stored().uiFontSize).toBe(12);
+    expect(applyAppearance).toHaveBeenCalled();
+  });
+
+  it("persists the density and resizes the graph rows", () => {
+    setGraphRowHeight(28);
+    setDensity("compact");
+    expect(stored().density).toBe("compact");
+    expect(rowMetrics.height).toBe(28);
+    setDensity("comfortable");
+    expect(rowMetrics.height).toBe(32);
+    setDensity("bogus" as never);
+    expect(prefs.density).toBe("comfortable");
     expect(applyAppearance).toHaveBeenCalled();
   });
 

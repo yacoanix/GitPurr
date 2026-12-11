@@ -19,6 +19,7 @@
     showDropMenu,
   } from "$lib/stores/menuactions";
   import { getRepoOps } from "$lib/stores/ops.svelte";
+  import { switchToRemoteAndPull } from "$lib/stores/branchactions";
   import { openPublish } from "$lib/stores/repodialogs.svelte";
   import SidebarSection from "./SidebarSection.svelte";
   import PullRequestsSection from "./PullRequestsSection.svelte";
@@ -122,7 +123,7 @@
   function checkout(name: string, remote: boolean) {
     const ops = tab ? getRepoOps(tab.id) : null;
     if (!ops || ops.locked) return;
-    void (remote ? ops.checkoutRemote(name) : ops.checkout(name));
+    void (remote ? switchToRemoteAndPull(ops.path, name) : ops.checkout(name));
   }
 
   function select(key: string, sha: string) {
@@ -471,8 +472,8 @@
     position: relative;
     flex-shrink: 0;
     overflow: hidden;
-    border-right: 1px solid var(--border);
-    background: var(--surface-1);
+    border-right: 1px solid var(--border-strong);
+    background: var(--pane-side, var(--surface-1));
     transition:
       width 0.16s ease,
       border-color 0.16s ease;
@@ -495,11 +496,11 @@
     display: flex;
     align-items: center;
     gap: 6px;
-    height: 32px;
+    height: var(--head-h, 32px);
     margin-bottom: 4px;
     padding: 0 6px 0 14px;
-    background: var(--surface-1);
-    border-bottom: 1px solid var(--border);
+    background: var(--pane-side, var(--surface-1));
+    border-bottom: 1px solid var(--border-strong);
   }
   .repo-name {
     flex: 1;
@@ -531,7 +532,7 @@
     top: 0;
     right: 0;
     bottom: 0;
-    width: 6px;
+    width: 8px;
     z-index: 3;
     cursor: col-resize;
     touch-action: none;
@@ -540,7 +541,7 @@
   .grip:hover,
   .grip:focus-visible {
     background: var(--accent);
-    opacity: 0.5;
+    opacity: 0.7;
   }
   .empty {
     margin: 0;
@@ -571,7 +572,7 @@
     align-items: center;
     gap: 6px;
     width: 100%;
-    height: 26px;
+    height: var(--row-h, 26px);
     padding: 0 12px 0 12px;
     border: none;
     background: transparent;
@@ -610,7 +611,7 @@
     align-items: center;
     gap: 6px;
     width: 100%;
-    height: 26px;
+    height: var(--row-h, 26px);
     padding: 0 12px 0 22px;
     border: none;
     border-left: 2px solid transparent;

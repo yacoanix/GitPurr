@@ -1,5 +1,6 @@
+import { isTextEncodingId, type TextEncodingId } from "$lib/api/encoding";
 import { setLocale, type Locale } from "$lib/i18n";
-import { setRowHeight } from "$lib/components/graph/rowheight.svelte";
+import { applyDensityToRows, setRowHeight } from "$lib/components/graph/rowheight.svelte";
 import {
   prefs,
   savePrefs,
@@ -10,7 +11,7 @@ import {
   type PullPref,
   type ThemeChoice,
 } from "$lib/stores/prefs.svelte";
-import { clampUiFontSize, isDiffFont } from "$lib/themes/appearance";
+import { clampUiFontSize, isDensity, isDiffFont, type Density } from "$lib/themes/appearance";
 import { applyAppearance, setTheme } from "$lib/themes/theme.svelte";
 
 export type SettingsSection =
@@ -105,6 +106,14 @@ export function setUiFontSize(size: number): void {
   applyAppearance();
 }
 
+export function setDensity(density: Density): void {
+  if (!isDensity(density)) return;
+  prefs.density = density;
+  savePrefs();
+  applyDensityToRows();
+  applyAppearance();
+}
+
 export function setGraphRowHeight(height: number): void {
   prefs.rowHeight = setRowHeight(height);
   savePrefs();
@@ -149,5 +158,23 @@ export function setDiffMode(mode: DiffMode): void {
 
 export function setDiffIgnoreWhitespace(value: boolean): void {
   prefs.diffIgnoreWhitespace = value;
+  savePrefs();
+}
+
+export function setTextEncoding(id: TextEncodingId): void {
+  if (!isTextEncodingId(id)) return;
+  prefs.textEncoding = id;
+  savePrefs();
+}
+
+/** Sets the encoding of one repository; `null` makes it follow the global setting again. */
+export function setRepoEncoding(repoPath: string, id: TextEncodingId | null): void {
+  if (id === null) {
+    delete prefs.repoEncodings[repoPath];
+  } else if (isTextEncodingId(id)) {
+    prefs.repoEncodings[repoPath] = id;
+  } else {
+    return;
+  }
   savePrefs();
 }

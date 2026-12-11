@@ -2,12 +2,16 @@
 
 use std::path::{Component, Path, PathBuf};
 
-use git2::{Delta, Patch, Repository};
+use encoding_rs::UTF_8;
+use git2::{Delta, DiffOptions, Patch, Repository};
 use serde::Deserialize;
 
 use crate::error::{AppError, AppResult};
 use crate::git::cli::{run_git, run_git_paths};
-use crate::git::diff::{DEFAULT_CONTEXT, MAX_DIFF_LINES, find_delta};
+use crate::git::diff::{
+    DEFAULT_CONTEXT, Decoding, MAX_DIFF_LINES, WideSides, find_delta, resolve_decoding,
+};
+use crate::git::encoding::{self, TextEncoding};
 use crate::git::graph::lossy;
 use crate::git::patch::{self, Direction, FileKind, LineOrigin, RawFile, RawHunk, RawLine};
 use crate::git::status::{staged_diff, unstaged_diff};
@@ -157,8 +161,19 @@ fn raw_origin(origin: char) -> Option<LineOrigin> {
     }
 }
 
+/// Decoded text of a UTF-16 file: the patch is built on it, applied to it and the result is
+/// written back in the file's own encoding.
+struct WideFile {
+    sides: WideSides,
+}
+
 /// Reads the current diff of `file_path` as a raw file plus the displayed hunk headers.
-fn raw_file(repo: &Repository, file_path: &str, staged: bool) -> AppResult<(RawFile, Vec<String>)> {
+fn raw_file(
+    repo: &Repository,
+    file_path: &str,
+    staged: bool,
+    setting: Option<&TextEncoding>,
+) -> AppResult<(RawFile, Vec<String>, Option<WideFile>)> {
     let diff = if staged {
         staged_diff(repo, DEFAULT_CONTEXT)?
     } else {
@@ -166,11 +181,29 @@ fn raw_file(repo: &Repository, file_path: &str, staged: bool) -> AppResult<(RawF
     };
     let idx = find_delta(&diff, file_path)
         .ok_or_else(|| AppError::Other(format!("no changes for: {file_path}")))?;
-    let Some(p) = Patch::from_diff(&diff, idx)? else {
+    let Some(diff_patch) = Patch::from_diff(&diff, idx)? else {
         return Err(AppError::Other(format!("no diff for: {file_path}")));
     };
-    let delta = p.delta();
-    if delta.flags().is_binary() {
+    let delta = diff_patch.delta();
+    let decoding = resolve_decoding(repo, &delta, setting);
+    let mut opts = DiffOptions::new();
+    opts.context_lines(DEFAULT_CONTEXT);
+    let (text_patch, wide, enc) = match &decoding {
+        Decoding::Wide(w) => (
+            Some(Patch::from_buffers(
+                w.old.text.as_bytes(),
+                None,
+                w.new.text.as_bytes(),
+                None,
+                Some(&mut opts),
+            )?),
+            Some(WideFile { sides: w.clone() }),
+            UTF_8,
+        ),
+        Decoding::Plain(enc) => (None, None, *enc),
+    };
+    let p = text_patch.as_ref().unwrap_or(&diff_patch);
+    if delta.flags().is_binary() && wide.is_none() {
         return Err(AppError::Other(
             "binary files cannot be partially staged".into(),
         ));
@@ -210,7 +243,7 @@ fn raw_file(repo: &Repository, file_path: &str, staged: bool) -> AppResult<(RawF
                 "the diff is too large to select lines".into(),
             ));
         }
-        headers.push(lossy(hunk.header()).trim_end().to_string());
+        headers.push(encoding::decode(hunk.header(), enc).trim_end().to_string());
         hunks.push(RawHunk {
             old_start: hunk.old_start(),
             old_lines: hunk.old_lines(),
@@ -235,7 +268,16 @@ fn raw_file(repo: &Repository, file_path: &str, staged: bool) -> AppResult<(RawF
             hunks,
         },
         headers,
+        wide,
     ))
+}
+
+/// The `@@ -a,b +c,d @@` part of a hunk header (the text after it is only a hint).
+fn hunk_key(header: &str) -> &str {
+    header
+        .match_indices("@@")
+        .nth(1)
+        .map_or(header, |(i, _)| &header[..i + 2])
 }
 
 /// Stages, unstages or discards one hunk, or only the selected lines of it.
@@ -243,6 +285,7 @@ fn raw_file(repo: &Repository, file_path: &str, staged: bool) -> AppResult<(RawF
 /// `staged` tells which side of the working diff the hunk comes from (`unstage` needs the
 /// staged side, `stage` and `discard` the unstaged one). `expected_header` guards against a
 /// stale diff: the call fails when the hunk at `hunk_index` no longer has that header.
+#[cfg(test)]
 pub fn apply_patch_selection(
     path: &str,
     file_path: &str,
@@ -250,6 +293,34 @@ pub fn apply_patch_selection(
     hunk_index: usize,
     expected_header: Option<&str>,
     line_indices: Option<&[u32]>,
+    action: PatchAction,
+) -> AppResult<()> {
+    apply_patch_selection_with(
+        path,
+        file_path,
+        staged,
+        hunk_index,
+        expected_header,
+        line_indices,
+        None,
+        action,
+    )
+}
+
+/// [`apply_patch_selection`] for a file shown with the given text encoding setting.
+///
+/// Patches are built from the raw bytes of the diff, so files of an ASCII-compatible
+/// encoding are never re-encoded. UTF-16 files cannot go through `git apply`: their edit is
+/// computed on the decoded text and written back (index blob or working file) re-encoded.
+#[allow(clippy::too_many_arguments)]
+pub fn apply_patch_selection_with(
+    path: &str,
+    file_path: &str,
+    staged: bool,
+    hunk_index: usize,
+    expected_header: Option<&str>,
+    line_indices: Option<&[u32]>,
+    setting: Option<&TextEncoding>,
     action: PatchAction,
 ) -> AppResult<()> {
     validate_rel_path(file_path)?;
@@ -269,19 +340,89 @@ pub fn apply_patch_selection(
         )));
     }
     let repo = Repository::open(path)?;
-    let (file, headers) = raw_file(&repo, file_path, staged)?;
+    let (file, headers, wide) = raw_file(&repo, file_path, staged, setting)?;
     drop(repo);
     if let Some(expected) = expected_header
-        && headers.get(hunk_index).map(String::as_str) != Some(expected)
+        && headers.get(hunk_index).map(|h| hunk_key(h)) != Some(hunk_key(expected))
     {
         return Err(AppError::Other(
             "the file changed since the diff was loaded; refresh and try again".into(),
         ));
     }
     let patch = patch::build_patch(&file, hunk_index, line_indices, direction)?;
+    if let Some(wide) = wide {
+        return apply_wide(path, &file, &wide.sides, &patch, direction, action);
+    }
     let mut full: Vec<&str> = args.to_vec();
     full.extend(["--whitespace=nowarn", "-"]);
     run_git(path, &full, Some(&patch)).map(drop)
+}
+
+/// Applies `patch` to the decoded text of a UTF-16 file and writes the re-encoded result.
+fn apply_wide(
+    path: &str,
+    file: &RawFile,
+    sides: &WideSides,
+    patch: &[u8],
+    direction: Direction,
+    action: PatchAction,
+) -> AppResult<()> {
+    let reverse = direction == Direction::Reverse;
+    let (base, other) = if reverse {
+        (&sides.new, &sides.old)
+    } else {
+        (&sides.old, &sides.new)
+    };
+    let result = patch::apply_to_text(&base.text, patch, reverse)?;
+    // An empty side carries no byte order mark: take the one of the other side.
+    let bom = if base.text.is_empty() {
+        other.bom
+    } else {
+        base.bom
+    };
+    let bytes = if result.is_empty() {
+        Vec::new()
+    } else {
+        encoding::encode(&result, sides.enc, bom)
+    };
+    match action {
+        PatchAction::Discard => {
+            let target = Path::new(path).join(&file.path);
+            if result.is_empty() && file.kind == FileKind::Added {
+                std::fs::remove_file(target)?;
+            } else {
+                std::fs::write(target, bytes)?;
+            }
+            Ok(())
+        }
+        PatchAction::Stage | PatchAction::Unstage => {
+            let removes = result.is_empty()
+                && match action {
+                    PatchAction::Stage => file.kind == FileKind::Deleted,
+                    _ => file.kind == FileKind::Added,
+                };
+            if removes {
+                return run_git(
+                    path,
+                    &["update-index", "--force-remove", "--", &file.path],
+                    None,
+                )
+                .map(drop);
+            }
+            let oid = run_git(
+                path,
+                &["hash-object", "-w", "--no-filters", "--stdin"],
+                Some(&bytes),
+            )?;
+            let entry = format!("{},{},{}", file.mode, oid.trim(), file.path);
+            run_git(
+                path,
+                &["update-index", "--add", "--cacheinfo", &entry],
+                None,
+            )
+            .map(drop)
+        }
+    }
 }
 
 #[cfg(test)]
@@ -354,6 +495,43 @@ mod tests {
         let s = get_status(fx.path_str()).unwrap();
         assert!(s.staged.is_empty());
         assert_eq!(s.unstaged.len(), 2);
+    }
+
+    #[test]
+    fn rapid_stage_all_unstage_all_with_concurrent_refreshes_stays_fast() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use std::time::Instant;
+        let fx = Fixture::new();
+        fx.commit("a.txt", "1\n", "first");
+        write(&fx, "a.txt", "2\n");
+        let stop = AtomicBool::new(false);
+        let path = fx.path_str().to_string();
+        let mut worst = std::time::Duration::ZERO;
+        let started = Instant::now();
+        std::thread::scope(|scope| {
+            // Status refreshes triggered by watcher events keep reading while we write.
+            scope.spawn(|| {
+                while !stop.load(Ordering::SeqCst) {
+                    get_status(&path).unwrap();
+                }
+            });
+            for i in 0..30 {
+                let t = Instant::now();
+                if i % 2 == 0 {
+                    stage_all(&path).unwrap();
+                } else {
+                    unstage_all(&path).unwrap();
+                }
+                worst = worst.max(t.elapsed());
+            }
+            stop.store(true, Ordering::SeqCst);
+        });
+        eprintln!("30 ops in {:?}, worst {:?}", started.elapsed(), worst);
+        // 30 is even: the last op was an unstage.
+        let s = get_status(&path).unwrap();
+        assert!(s.staged.is_empty());
+        assert_eq!(s.unstaged.len(), 1);
+        assert!(worst < std::time::Duration::from_secs(3), "worst {worst:?}");
     }
 
     #[test]
@@ -1000,5 +1178,251 @@ mod tests {
         )
         .unwrap();
         assert_eq!(git_out(&fx, &["show", ":a.txt"]), "a\nB\nc\n");
+    }
+
+    // --- text encodings: the bytes of the file must survive partial staging ---
+
+    fn write_bytes(fx: &Fixture, file: &str, bytes: &[u8]) {
+        std::fs::write(fx.dir.path().join(file), bytes).unwrap();
+    }
+
+    fn commit_bytes(fx: &Fixture, file: &str, bytes: &[u8]) {
+        write_bytes(fx, file, bytes);
+        git_out(fx, &["add", file]);
+        git_out(fx, &["commit", "-q", "-m", "first"]);
+    }
+
+    /// Raw bytes of the blob the index holds for `file`.
+    fn index_bytes(fx: &Fixture, file: &str) -> Vec<u8> {
+        let mut index = fx.repo.index().unwrap();
+        index.read(true).unwrap();
+        let entry = index.get_path(Path::new(file), 0).unwrap();
+        fx.repo.find_blob(entry.id).unwrap().content().to_vec()
+    }
+
+    fn utf16le(text: &str, bom: bool) -> Vec<u8> {
+        encoding::encode(text, encoding_rs::UTF_16LE, bom)
+    }
+
+    fn setting(mode: &str) -> TextEncoding {
+        TextEncoding {
+            mode: mode.into(),
+            ..Default::default()
+        }
+    }
+
+    fn index_of(lines: &[crate::git::diff::DiffLine], text: &str) -> u32 {
+        lines.iter().position(|l| l.content == text).unwrap() as u32
+    }
+
+    const LATIN1_OLD: &[u8] = b"caf\xe9 uno\nmedio\nl\xednea dos\nfin\n";
+    const LATIN1_NEW: &[u8] = b"caf\xe9 UNO\nmedio\nl\xednea DOS\nfin\n";
+
+    fn diff_with(
+        fx: &Fixture,
+        staged: bool,
+        enc: Option<&TextEncoding>,
+    ) -> crate::git::diff::FileDiff {
+        crate::git::status::get_working_diff_with(
+            fx.path_str(),
+            "a.txt",
+            staged,
+            crate::git::diff::DiffSettings::new(None, None).with_encoding(enc.cloned()),
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn windows_1252_diff_is_decoded_and_line_staging_keeps_the_bytes() {
+        let fx = Fixture::new();
+        commit_bytes(&fx, "a.txt", LATIN1_OLD);
+        write_bytes(&fx, "a.txt", LATIN1_NEW);
+        let enc = setting("windows-1252");
+        let d = diff_with(&fx, false, Some(&enc));
+        let lines = &d.hunks[0].lines;
+        let (old1, new1) = (index_of(lines, "café uno"), index_of(lines, "café UNO"));
+        assert_eq!(
+            lines[index_of(lines, "línea dos") as usize].content,
+            "línea dos"
+        );
+
+        apply_patch_selection_with(
+            fx.path_str(),
+            "a.txt",
+            false,
+            0,
+            Some(&d.hunks[0].header),
+            Some(&[old1, new1]),
+            Some(&enc),
+            PatchAction::Stage,
+        )
+        .unwrap();
+        assert_eq!(
+            index_bytes(&fx, "a.txt"),
+            b"caf\xe9 UNO\nmedio\nl\xednea dos\nfin\n".to_vec()
+        );
+        // The working file is untouched.
+        assert_eq!(
+            std::fs::read(fx.dir.path().join("a.txt")).unwrap(),
+            LATIN1_NEW
+        );
+
+        // Unstage that line again.
+        let staged = diff_with(&fx, true, Some(&enc));
+        let add = index_of(&staged.hunks[0].lines, "café UNO");
+        let del = index_of(&staged.hunks[0].lines, "café uno");
+        apply_patch_selection_with(
+            fx.path_str(),
+            "a.txt",
+            true,
+            0,
+            None,
+            Some(&[del, add]),
+            Some(&enc),
+            PatchAction::Unstage,
+        )
+        .unwrap();
+        assert_eq!(index_bytes(&fx, "a.txt"), LATIN1_OLD.to_vec());
+
+        // Discard a single line of the working file.
+        let d = diff_with(&fx, false, Some(&enc));
+        let add = index_of(&d.hunks[0].lines, "línea DOS");
+        let del = index_of(&d.hunks[0].lines, "línea dos");
+        apply_patch_selection_with(
+            fx.path_str(),
+            "a.txt",
+            false,
+            0,
+            None,
+            Some(&[del, add]),
+            Some(&enc),
+            PatchAction::Discard,
+        )
+        .unwrap();
+        assert_eq!(
+            std::fs::read(fx.dir.path().join("a.txt")).unwrap(),
+            b"caf\xe9 UNO\nmedio\nl\xednea dos\nfin\n".to_vec()
+        );
+    }
+
+    #[test]
+    fn utf16le_line_staging_writes_utf16le_back() {
+        let fx = Fixture::new();
+        let old = utf16le("uno\r\nmedio\r\ndos ñ\r\ntres\r\n", true);
+        commit_bytes(&fx, "a.txt", &old);
+        write_bytes(
+            &fx,
+            "a.txt",
+            &utf16le("UNO\r\nmedio\r\nDOS ñ\r\ntres\r\n", true),
+        );
+
+        // Automatic detection finds the byte order mark.
+        let d = diff_with(&fx, false, None);
+        assert!(!d.is_binary);
+        let lines = &d.hunks[0].lines;
+        let (del1, add1) = (index_of(lines, "uno"), index_of(lines, "UNO"));
+        assert!(lines.iter().any(|l| l.content == "DOS ñ"));
+
+        apply_patch_selection_with(
+            fx.path_str(),
+            "a.txt",
+            false,
+            0,
+            Some(&d.hunks[0].header),
+            Some(&[del1, add1]),
+            None,
+            PatchAction::Stage,
+        )
+        .unwrap();
+        assert_eq!(
+            index_bytes(&fx, "a.txt"),
+            utf16le("UNO\r\nmedio\r\ndos ñ\r\ntres\r\n", true)
+        );
+
+        // The rest is still unstaged and can be unstaged / discarded by line.
+        let staged = diff_with(&fx, true, None);
+        let (del, add) = (
+            index_of(&staged.hunks[0].lines, "uno"),
+            index_of(&staged.hunks[0].lines, "UNO"),
+        );
+        apply_patch_selection_with(
+            fx.path_str(),
+            "a.txt",
+            true,
+            0,
+            None,
+            Some(&[del, add]),
+            None,
+            PatchAction::Unstage,
+        )
+        .unwrap();
+        assert_eq!(index_bytes(&fx, "a.txt"), old);
+
+        let d = diff_with(&fx, false, None);
+        let (del, add) = (
+            index_of(&d.hunks[0].lines, "dos ñ"),
+            index_of(&d.hunks[0].lines, "DOS ñ"),
+        );
+        apply_patch_selection_with(
+            fx.path_str(),
+            "a.txt",
+            false,
+            0,
+            None,
+            Some(&[del, add]),
+            None,
+            PatchAction::Discard,
+        )
+        .unwrap();
+        assert_eq!(
+            std::fs::read(fx.dir.path().join("a.txt")).unwrap(),
+            utf16le("UNO\r\nmedio\r\ndos ñ\r\ntres\r\n", true)
+        );
+    }
+
+    #[test]
+    fn utf16le_new_file_and_whole_hunk_staging() {
+        let fx = Fixture::new();
+        fx.commit("x.txt", "x\n", "first");
+        let bytes = utf16le("uno\ndos\n", false);
+        write_bytes(&fx, "a.txt", &bytes);
+        let enc = setting("utf-16le");
+        let d = diff_with(&fx, false, Some(&enc));
+        assert_eq!(d.hunks[0].lines.len(), 2);
+        apply_patch_selection_with(
+            fx.path_str(),
+            "a.txt",
+            false,
+            0,
+            None,
+            Some(&[1]),
+            Some(&enc),
+            PatchAction::Stage,
+        )
+        .unwrap();
+        assert_eq!(index_bytes(&fx, "a.txt"), utf16le("dos\n", false));
+        apply_patch_selection_with(
+            fx.path_str(),
+            "a.txt",
+            true,
+            0,
+            None,
+            None,
+            Some(&enc),
+            PatchAction::Unstage,
+        )
+        .unwrap();
+        let mut index = fx.repo.index().unwrap();
+        index.read(true).unwrap();
+        assert!(index.get_path(Path::new("a.txt"), 0).is_none());
+    }
+
+    #[test]
+    fn hunk_key_ignores_the_function_hint() {
+        assert_eq!(
+            hunk_key("@@ -1,3 +1,4 @@ fn caf\u{fffd}()"),
+            "@@ -1,3 +1,4 @@"
+        );
+        assert_eq!(hunk_key("@@ -1,3 +1,4 @@"), "@@ -1,3 +1,4 @@");
     }
 }

@@ -68,7 +68,7 @@
 <style>
   .split {
     display: flex;
-    height: 30px;
+    height: var(--ctl-h, 30px);
     border: 1px solid var(--border);
     border-radius: 6px;
     background: var(--surface-2);
@@ -100,14 +100,14 @@
     opacity: 0.7;
   }
   .main {
-    padding: 0 10px;
+    padding: 0 calc(var(--ctl-h, 30px) * 0.4);
     border-radius: 5px 0 0 5px;
   }
   .split:not(.has-menu) .main {
     border-radius: 5px;
   }
   .arrow {
-    width: 20px;
+    width: calc(var(--ctl-h, 30px) * 0.7);
     justify-content: center;
     padding: 0;
     border-left: 1px solid var(--border);

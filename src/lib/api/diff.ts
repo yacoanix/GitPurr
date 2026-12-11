@@ -1,3 +1,4 @@
+import type { TextEncodingArg } from "$lib/api/encoding";
 import { invoke } from "@tauri-apps/api/core";
 
 export type FileStatus = "added" | "modified" | "deleted" | "renamed" | "copied" | "typechange";
@@ -84,8 +85,16 @@ export function getFileDiff(
   filePath: string,
   ignoreWhitespace = false,
   contextLines?: number,
+  encoding?: TextEncodingArg,
 ): Promise<FileDiff> {
-  return invoke<FileDiff>("get_file_diff", { path, sha, filePath, contextLines, ignoreWhitespace });
+  return invoke<FileDiff>("get_file_diff", {
+    path,
+    sha,
+    filePath,
+    contextLines,
+    ignoreWhitespace,
+    encoding,
+  });
 }
 
 export interface CommitBrief {
@@ -118,6 +127,7 @@ export function getCompareFileDiff(
   filePath: string,
   ignoreWhitespace = false,
   contextLines?: number,
+  encoding?: TextEncodingArg,
 ): Promise<FileDiff> {
   return invoke<FileDiff>("get_compare_file_diff", {
     path,
@@ -126,6 +136,7 @@ export function getCompareFileDiff(
     filePath,
     contextLines,
     ignoreWhitespace,
+    encoding,
   });
 }
 

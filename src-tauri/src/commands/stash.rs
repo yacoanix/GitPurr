@@ -3,6 +3,7 @@
 use super::blocking;
 use crate::error::AppResult;
 use crate::git::diff::{DiffSettings, FileChange, FileDiff};
+use crate::git::encoding::TextEncoding;
 use crate::git::ops::OpResult;
 use crate::git::stash;
 
@@ -24,6 +25,13 @@ pub async fn stash_save(
         )
     })
     .await
+}
+
+/// Saves everything in a backup stash, then resets the working tree to HEAD. Returns the
+/// message of the backup stash.
+#[tauri::command]
+pub async fn discard_all_changes(path: String, include_untracked: bool) -> AppResult<String> {
+    blocking(move || stash::discard_all(&path, include_untracked)).await
 }
 
 #[tauri::command]
@@ -60,13 +68,14 @@ pub async fn get_stash_untracked_diff(
     file_path: String,
     context_lines: Option<u32>,
     ignore_whitespace: Option<bool>,
+    encoding: Option<TextEncoding>,
 ) -> AppResult<FileDiff> {
     blocking(move || {
         stash::stash_untracked_diff(
             &path,
             &sha,
             &file_path,
-            DiffSettings::new(context_lines, ignore_whitespace),
+            DiffSettings::new(context_lines, ignore_whitespace).with_encoding(encoding),
         )
     })
     .await

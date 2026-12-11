@@ -5,6 +5,7 @@
   import { showContextMenu, showDropMenu } from "$lib/stores/menuactions";
   import { getDetail } from "$lib/stores/detail.svelte";
   import { getRepoOps } from "$lib/stores/ops.svelte";
+  import { switchToRemoteAndPull } from "$lib/stores/branchactions";
   import { repos } from "$lib/stores/repos.svelte";
   import { openPrDetail } from "$lib/stores/prdialogs.svelte";
   import { getPullRequests } from "$lib/stores/pullrequests.svelte";
@@ -76,7 +77,7 @@
     if (pill.localName) {
       if (!pill.current) void ops.checkout(pill.localName);
     } else if (pill.remoteRef) {
-      void ops.checkoutRemote(pill.remoteRef);
+      void switchToRemoteAndPull(path, pill.remoteRef);
     }
   }
 

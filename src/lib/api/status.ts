@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import type { TextEncodingArg } from "$lib/api/encoding";
 import type { FileChange, FileDiff } from "$lib/api/diff";
 
 export interface WorkingStatus {
@@ -37,6 +38,7 @@ export function getWorkingDiff(
   staged: boolean,
   ignoreWhitespace = false,
   contextLines?: number,
+  encoding?: TextEncodingArg,
 ): Promise<FileDiff> {
   return invoke<FileDiff>("get_working_diff", {
     path,
@@ -44,6 +46,7 @@ export function getWorkingDiff(
     staged,
     contextLines,
     ignoreWhitespace,
+    encoding,
   });
 }
 
@@ -77,6 +80,8 @@ export interface PatchSelection {
   /** Indices into the hunk lines; omit for the whole hunk. */
   lineIndices?: number[];
   action: PatchAction;
+  /** Text encoding the diff was shown with (hunk headers and UTF-16 files depend on it). */
+  encoding?: TextEncodingArg;
 }
 
 export function applyPatchSelection(path: string, selection: PatchSelection): Promise<void> {

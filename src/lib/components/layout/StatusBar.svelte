@@ -6,6 +6,8 @@
   import { activeTab } from "$lib/stores/repos.svelte";
   import { getRepoOps } from "$lib/stores/ops.svelte";
   import { headBadges } from "./toolbar";
+  import Spinner from "$lib/components/common/Spinner.svelte";
+  import { busyState, summarizeBusy } from "$lib/stores/busy.svelte";
 
   let info = $state<AppInfo | null>(null);
   const tab = $derived(activeTab());
@@ -18,6 +20,22 @@
 
   const badges = $derived(headBadges(tab?.refs ?? null));
   const opKind = $derived(tab ? getRepoOps(tab.id).state.kind : "none");
+
+  // Clock that only ticks while something is running, to time the "still working" hint.
+  let now = $state(Date.now());
+  $effect(() => {
+    if (busyState.entries.length === 0) return;
+    now = Date.now();
+    const timer = setInterval(() => (now = Date.now()), 250);
+    return () => clearInterval(timer);
+  });
+  const busy = $derived(summarizeBusy(busyState.entries, now, tab?.id ?? null));
+  const busyText = $derived.by(() => {
+    if (!busy) return "";
+    if (!busy.slow) return busy.label;
+    const seconds = Math.floor((now - busy.startedAt) / 1000);
+    return t("busy.stillWorking", { label: busy.label, seconds });
+  });
 
   onMount(async () => {
     try {
@@ -46,6 +64,24 @@
     <span>{t("status.noRepo")}</span>
   {/if}
   <span class="spacer"></span>
+  {#if busy}
+    <span
+      class="busy"
+      data-testid="busy-indicator"
+      class:slow={busy.slow}
+      role="status"
+      aria-live="polite"
+    >
+      <Spinner size={11} label={busy.label} />
+      <span class="busy-text">{busyText}</span>
+      {#if busy.count > 1}
+        <span class="busy-more">{t("busy.more", { count: busy.count - 1 })}</span>
+      {/if}
+      {#if busy.cancel}
+        <button class="busy-cancel" onclick={busy.cancel}>{t("busy.cancel")}</button>
+      {/if}
+    </span>
+  {/if}
   <span>{info ? t("status.version", { version: info.version }) : t("status.loading")}</span>
 </footer>
 
@@ -54,12 +90,12 @@
     display: flex;
     align-items: center;
     gap: 12px;
-    height: 24px;
+    height: var(--status-h, 24px);
     padding: 0 12px;
     font-size: calc(11px * var(--ui-scale, 1));
     color: var(--text-muted);
-    background: var(--surface-1);
-    border-top: 1px solid var(--border);
+    background: var(--bar-toolbar, var(--surface-1));
+    border-top: 1px solid var(--border-strong);
   }
   .path {
     min-width: 0;
@@ -89,6 +125,28 @@
     color: var(--bg);
     font-weight: 600;
     white-space: nowrap;
+  }
+  .busy {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--text);
+    white-space: nowrap;
+  }
+  .busy.slow {
+    color: var(--status-modified);
+  }
+  .busy-more {
+    color: var(--text-muted);
+  }
+  .busy-cancel {
+    padding: 0 6px;
+    font-size: inherit;
+    color: var(--accent);
+    background: transparent;
+    border: 1px solid var(--border-strong);
+    border-radius: 4px;
+    cursor: pointer;
   }
   .spacer {
     flex: 1;

@@ -4,6 +4,10 @@ import { createHandlers, type Scenario } from "./handlers";
 /** Unique string that must never appear in a production build (checked by the release review). */
 export const MOCK_MARKER = "GITPURR_MOCK_LAYER_7f3a91";
 
+/** Commands that write: they honour `?delay=` so busy states can be captured. */
+const WRITES =
+  /^(stage_|unstage_|discard_|apply_patch|commit|checkout|create_|delete_|rename_|merge|rebase|cherry_pick|revert|reset|stash_|push|pull|fetch)/;
+
 function scenarioFromUrl(search: string): Scenario {
   const q = new URLSearchParams(search);
   const git = q.get("git");
@@ -15,6 +19,11 @@ function scenarioFromUrl(search: string): Scenario {
     lock: q.get("lock") === "1",
     ai: ai === "none" || ai === "error" ? ai : "some",
     aiDelay: Number(q.get("aidelay")) || 900,
+    net: q.get("net") === "hang" ? "hang" : "ok",
+    delay: Number(q.get("delay")) || 0,
+    op: q.get("op") === "merge" ? "merge" : "none",
+    enc: q.get("enc") === "1",
+    untrackedOnly: q.get("wip") === "untracked",
   };
 }
 
@@ -29,7 +38,22 @@ export function installMock(): void {
   mockIPC(
     (cmd, payload) => {
       const handler = handlers[cmd];
-      if (handler) return handler((payload ?? {}) as Record<string, unknown>);
+      if (handler) {
+        const args = (payload ?? {}) as Record<string, unknown>;
+        // `?delay=ms` makes writes slow so busy states can be captured.
+        if (scenario.delay > 0 && WRITES.test(cmd)) {
+          return new Promise((resolve, reject) =>
+            setTimeout(() => {
+              try {
+                resolve(handler(args));
+              } catch (e) {
+                reject(e);
+              }
+            }, scenario.delay),
+          );
+        }
+        return handler(args);
+      }
       console.warn(`[mock] unmocked command: ${cmd}`, payload);
       return cmd.startsWith("list_") ? [] : null;
     },

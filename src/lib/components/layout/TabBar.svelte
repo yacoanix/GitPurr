@@ -99,7 +99,16 @@
         title={tab.info.path}
         onclick={() => onActivate(tab.id)}
       >
-        {tab.info.name}
+        <svg class="repo-icon" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+          <path
+            d="M1.75 3.5h4l1.5 1.75h7v7.25a1 1 0 0 1-1 1h-11.5a1 1 0 0 1-1-1z"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.4"
+            stroke-linejoin="round"
+          />
+        </svg>
+        <span class="name">{tab.info.name}</span>
       </button>
       <button
         class="close"
@@ -113,7 +122,17 @@
   {/each}
   {#if repos.browserOpen}
     <div class="tab active" role="presentation">
-      <button class="label" role="tab" aria-selected="true">{t("remotes.title")}</button>
+      <button class="label" role="tab" aria-selected="true">
+        <svg class="repo-icon" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+          <path
+            d="M1.75 3.5h4l1.5 1.75h7v7.25a1 1 0 0 1-1 1h-11.5a1 1 0 0 1-1-1z"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.4"
+            stroke-linejoin="round"
+          />
+        </svg><span class="name">{t("remotes.title")}</span>
+      </button>
       <button
         class="close"
         onclick={hideBrowser}
@@ -139,22 +158,27 @@
   .tabbar {
     display: flex;
     align-items: flex-end;
-    gap: 2px;
-    height: 34px;
-    padding: 0 8px;
+    gap: 0;
+    height: calc(var(--tab-h, 30px) + 8px);
+    padding: 8px 8px 0;
     overflow-x: auto;
-    background: var(--surface-1);
-    border-bottom: 1px solid var(--border);
+    overflow-y: hidden;
+    background: var(--bar-tabs, var(--surface-1));
+    border-bottom: 1px solid var(--border-strong);
   }
   .tab {
     user-select: none;
     position: relative;
     display: flex;
+    flex-shrink: 0;
     align-items: center;
-    max-width: 220px;
-    height: 30px;
-    border-radius: 6px 6px 0 0;
-    border-bottom: 2px solid transparent;
+    max-width: 240px;
+    height: var(--tab-h, 30px);
+    margin-right: -1px;
+    border: 1px solid var(--border-strong);
+    border-bottom: none;
+    border-radius: 8px 8px 0 0;
+    background: var(--tab-idle, var(--surface-2));
     color: var(--text-muted);
     transition:
       background 0.15s ease,
@@ -164,21 +188,38 @@
     background: var(--surface-3);
     color: var(--text);
     box-shadow: var(--shadow);
-    z-index: 1;
+    z-index: 2;
     cursor: grabbing;
   }
   .tab:hover {
-    background: var(--hover);
+    background: var(--tab-idle-hover, var(--hover));
     color: var(--text);
   }
   .tab.active {
+    z-index: 1;
+    /* Taller by the bar's border so it merges with the content below. */
+    height: calc(var(--tab-h, 30px) + 1px);
+    margin-bottom: -1px;
     background: var(--bg);
     color: var(--text);
-    border-bottom-color: var(--accent);
+    font-weight: 700;
+  }
+  .tab.active::before {
+    content: "";
+    position: absolute;
+    top: -1px;
+    left: -1px;
+    right: -1px;
+    height: 3px;
+    border-radius: 8px 8px 0 0;
+    background: var(--accent);
   }
   .label {
     flex: 1;
     min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 8px;
     padding: 0 4px 0 12px;
     height: 100%;
     border: none;
@@ -186,11 +227,22 @@
     color: inherit;
     font: inherit;
     font-size: calc(13px * var(--ui-scale, 1));
+    font-weight: inherit;
     text-align: left;
     white-space: nowrap;
+    cursor: pointer;
+  }
+  .repo-icon {
+    flex-shrink: 0;
+    color: var(--text-faint);
+  }
+  .tab.active .repo-icon {
+    color: var(--accent);
+  }
+  .name {
+    min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
-    cursor: pointer;
   }
   .close,
   .add {
@@ -205,16 +257,17 @@
       opacity 0.15s ease;
   }
   .close {
-    width: 20px;
-    height: 20px;
-    margin-right: 6px;
+    width: 22px;
+    height: 22px;
+    margin-right: 8px;
     border-radius: 4px;
-    font-size: calc(15px * var(--ui-scale, 1));
+    font-size: calc(16px * var(--ui-scale, 1));
     line-height: 1;
-    opacity: 0.5;
+    opacity: 0.55;
   }
   .tab:hover .close,
-  .tab.active .close {
+  .tab.active .close,
+  .close:focus-visible {
     opacity: 1;
   }
   .close:hover {
@@ -222,16 +275,19 @@
     color: var(--text);
   }
   .add {
-    width: 28px;
-    height: 28px;
-    margin-bottom: 1px;
+    width: calc(var(--tab-h, 30px) - 6px);
+    height: calc(var(--tab-h, 30px) - 6px);
+    margin: 0 0 3px 6px;
+    border: 1px solid var(--border-strong);
     border-radius: 6px;
+    background: var(--tab-idle, transparent);
     font-size: calc(18px * var(--ui-scale, 1));
     line-height: 1;
   }
   .add:hover,
   .add.active {
-    background: var(--hover);
+    background: var(--tab-idle-hover, var(--hover));
+    border-color: var(--accent);
     color: var(--accent);
   }
 </style>

@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import type { TextEncodingArg } from "$lib/api/encoding";
 import type { FileStatus } from "$lib/api/diff";
 
 export interface HistoryEntry {
@@ -82,6 +83,11 @@ export function listRepoFiles(path: string): Promise<string[]> {
 }
 
 /** Per-line authorship of `filePath` as of `sha` (HEAD when `null`). */
-export function getBlame(path: string, filePath: string, sha: string | null): Promise<BlameResult> {
-  return invoke<BlameResult>("get_blame", { path, filePath, sha });
+export function getBlame(
+  path: string,
+  filePath: string,
+  sha: string | null,
+  encoding?: TextEncodingArg,
+): Promise<BlameResult> {
+  return invoke<BlameResult>("get_blame", { path, filePath, sha, encoding });
 }

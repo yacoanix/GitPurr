@@ -1,9 +1,11 @@
 //! Commit details and per-file diffs (first parent against the commit).
 
+use encoding_rs::{Encoding, UTF_8};
 use git2::{Delta, Diff, DiffFindOptions, DiffOptions, Patch, Repository};
 use serde::Serialize;
 
 use crate::error::{AppError, AppResult};
+use crate::git::encoding::{self, TextEncoding, Wide};
 use crate::git::graph::lossy;
 
 /// Maximum number of diff lines returned for one file.
@@ -140,11 +142,13 @@ pub fn path_of(file: git2::DiffFile<'_>) -> Option<String> {
 }
 
 /// Options of a rendered diff.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub struct DiffSettings {
     pub context: u32,
     /// Ignore all whitespace when comparing lines.
     pub ignore_whitespace: bool,
+    /// How file bytes become text (`None`: automatic).
+    pub encoding: Option<TextEncoding>,
 }
 
 impl DiffSettings {
@@ -152,7 +156,14 @@ impl DiffSettings {
         DiffSettings {
             context: context.unwrap_or(DEFAULT_CONTEXT),
             ignore_whitespace: ignore_whitespace.unwrap_or(false),
+            encoding: None,
         }
+    }
+
+    /// The same settings decoding file contents with `encoding`.
+    pub fn with_encoding(mut self, encoding: Option<TextEncoding>) -> Self {
+        self.encoding = encoding;
+        self
     }
 
     /// Applies the settings to libgit2 diff options.
@@ -328,17 +339,19 @@ pub fn file_diff(
 ) -> AppResult<FileDiff> {
     let repo = Repository::open(path)?;
     let commit = find_commit(&repo, sha)?;
-    let diff = commit_diff(&repo, &commit, settings)?;
-    file_diff_of(&diff, file_path)
+    let diff = commit_diff(&repo, &commit, settings.clone())?;
+    file_diff_of(&repo, &diff, file_path, &settings)
 }
 
-fn file_diff_of(diff: &Diff<'_>, file_path: &str) -> AppResult<FileDiff> {
+fn file_diff_of(
+    repo: &Repository,
+    diff: &Diff<'_>,
+    file_path: &str,
+    settings: &DiffSettings,
+) -> AppResult<FileDiff> {
     let idx = find_delta(diff, file_path)
         .ok_or_else(|| AppError::Other(format!("file not in commit: {file_path}")))?;
-    let Some(patch) = Patch::from_diff(diff, idx)? else {
-        return Err(AppError::Other(format!("no diff for: {file_path}")));
-    };
-    build_file_diff(&patch)
+    file_diff_at(repo, diff, idx, settings)
 }
 
 /// Short description of a commit, for headers.
@@ -408,8 +421,8 @@ pub fn compare_file_diff(
     let repo = Repository::open(path)?;
     let from = find_commit(&repo, from)?;
     let to = find_commit(&repo, to)?;
-    let diff = compare_diff(&repo, &from, &to, settings)?;
-    file_diff_of(&diff, file_path)
+    let diff = compare_diff(&repo, &from, &to, settings.clone())?;
+    file_diff_of(&repo, &diff, file_path, &settings)
 }
 
 /// Index of the delta whose new or old path is `file_path`.
@@ -422,8 +435,147 @@ pub fn find_delta(diff: &Diff<'_>, file_path: &str) -> Option<usize> {
     })
 }
 
+/// Files larger than this are never decoded as UTF-16 text.
+const WIDE_LIMIT: u64 = 16 * 1024 * 1024;
+
+/// The bytes of one side of a delta: the blob when it is stored, else the working file.
+fn side_bytes(repo: &Repository, file: &git2::DiffFile<'_>, is_new: bool) -> Option<Vec<u8>> {
+    if file.size() > WIDE_LIMIT {
+        return None;
+    }
+    if !file.id().is_zero()
+        && let Ok(blob) = repo.find_blob(file.id())
+    {
+        return Some(blob.content().to_vec());
+    }
+    if is_new && let (Some(root), Some(rel)) = (repo.workdir(), file.path()) {
+        return std::fs::read(root.join(rel)).ok();
+    }
+    Some(Vec::new())
+}
+
+/// Both sides of a file decoded from UTF-16 (the diff is computed on the text).
+#[derive(Debug, Clone)]
+pub struct WideSides {
+    pub enc: &'static Encoding,
+    pub old: Wide,
+    pub new: Wide,
+}
+
+/// How the contents of one delta become text.
+#[derive(Debug, Clone)]
+pub enum Decoding {
+    /// Bytes are split into lines first, then each line is decoded.
+    Plain(&'static Encoding),
+    Wide(WideSides),
+}
+
+/// Picks the encoding of the file of `delta` (see [`encoding`] for the resolution order).
+pub fn resolve_decoding(
+    repo: &Repository,
+    delta: &git2::DiffDelta<'_>,
+    setting: Option<&TextEncoding>,
+) -> Decoding {
+    let path = delta_path(delta);
+    let attr = if setting.is_some_and(|s| s.forced) {
+        None
+    } else {
+        encoding::attribute_value(repo, &path)
+    };
+    // An explicit single-byte or multi-byte encoding needs no look at the contents.
+    if let encoding::Choice::Fixed(enc) = encoding::choose(attr.as_deref(), setting, &[])
+        && !encoding::is_wide(enc)
+    {
+        return Decoding::Plain(enc);
+    }
+    let old = side_bytes(repo, &delta.old_file(), false);
+    let new = side_bytes(repo, &delta.new_file(), true);
+    let sample = match (&new, &old) {
+        (Some(n), _) if !n.is_empty() => n.as_slice(),
+        (_, Some(o)) => o.as_slice(),
+        _ => &[],
+    };
+    let enc = encoding::resolve_with(attr.as_deref(), setting, sample);
+    if encoding::is_wide(enc) {
+        // A BOM is authoritative for the byte order unless the user picked one.
+        let enc = if setting.is_some_and(|s| s.forced) {
+            enc
+        } else {
+            encoding::sniff_bom(sample)
+                .filter(|e| encoding::is_wide(e))
+                .unwrap_or(enc)
+        };
+        if let (Some(old), Some(new)) = (&old, &new)
+            && let (Some(old), Some(new)) = (decode_side(old, enc), decode_side(new, enc))
+        {
+            return Decoding::Wide(WideSides { enc, old, new });
+        }
+        return Decoding::Plain(UTF_8);
+    }
+    Decoding::Plain(enc)
+}
+
+fn decode_side(bytes: &[u8], enc: &'static Encoding) -> Option<Wide> {
+    if bytes.is_empty() {
+        return Some(Wide {
+            text: String::new(),
+            bom: false,
+        });
+    }
+    encoding::decode_wide(bytes, enc)
+}
+
+fn delta_path(delta: &git2::DiffDelta<'_>) -> String {
+    path_of(delta.new_file())
+        .or_else(|| path_of(delta.old_file()))
+        .unwrap_or_default()
+}
+
+/// Line diff of delta `idx`, decoding file contents as `settings.encoding` says.
+pub fn file_diff_at(
+    repo: &Repository,
+    diff: &Diff<'_>,
+    idx: usize,
+    settings: &DiffSettings,
+) -> AppResult<FileDiff> {
+    let Some(patch) = Patch::from_diff(diff, idx)? else {
+        return Err(AppError::Other("no diff for the file".into()));
+    };
+    let delta = patch.delta();
+    if submodule_change(&delta).is_some() {
+        return build_file_diff(&patch);
+    }
+    match resolve_decoding(repo, &delta, settings.encoding.as_ref()) {
+        Decoding::Plain(enc) => build_file_diff_with(&patch, enc),
+        Decoding::Wide(wide) => {
+            let mut opts = DiffOptions::new();
+            settings.apply(&mut opts);
+            let text_patch = Patch::from_buffers(
+                wide.old.text.as_bytes(),
+                None,
+                wide.new.text.as_bytes(),
+                None,
+                Some(&mut opts),
+            )?;
+            let mut out = build_file_diff_with(&text_patch, UTF_8)?;
+            // The buffers know nothing of the file: keep what the real delta says.
+            let meta = build_file_diff_with(&patch, UTF_8)?;
+            out.path = meta.path;
+            out.old_path = meta.old_path;
+            out.status = meta.status;
+            Ok(out)
+        }
+    }
+}
+
 /// Converts one libgit2 patch into the serializable `FileDiff` (capped at `MAX_DIFF_LINES`).
+/// Text is decoded as UTF-8.
 pub fn build_file_diff(patch: &Patch<'_>) -> AppResult<FileDiff> {
+    build_file_diff_with(patch, UTF_8)
+}
+
+/// [`build_file_diff`] decoding every line with `enc` (not valid for UTF-16: see [`Decoding`]).
+pub fn build_file_diff_with(patch: &Patch<'_>, enc: &'static Encoding) -> AppResult<FileDiff> {
     let delta = patch.delta();
     let status = status_of(delta.status());
     let is_binary = delta.flags().is_binary();
@@ -449,7 +601,7 @@ pub fn build_file_diff(patch: &Patch<'_>) -> AppResult<FileDiff> {
                 if total_lines >= MAX_DIFF_LINES {
                     truncated = true;
                     if !lines.is_empty() {
-                        hunks.push(build_hunk(&hunk, lines));
+                        hunks.push(build_hunk(&hunk, lines, enc));
                     }
                     break 'outer;
                 }
@@ -464,7 +616,7 @@ pub fn build_file_diff(patch: &Patch<'_>) -> AppResult<FileDiff> {
                 let content = if kind == LineKind::Meta {
                     "\\ No newline at end of file".to_string()
                 } else {
-                    let text = lossy(line.content());
+                    let text = encoding::decode(line.content(), enc);
                     let text = text.strip_suffix('\n').unwrap_or(&text);
                     text.strip_suffix('\r').unwrap_or(text).to_string()
                 };
@@ -476,7 +628,7 @@ pub fn build_file_diff(patch: &Patch<'_>) -> AppResult<FileDiff> {
                 });
                 total_lines += 1;
             }
-            hunks.push(build_hunk(&hunk, lines));
+            hunks.push(build_hunk(&hunk, lines, enc));
         }
     }
 
@@ -491,9 +643,9 @@ pub fn build_file_diff(patch: &Patch<'_>) -> AppResult<FileDiff> {
     })
 }
 
-fn build_hunk(hunk: &git2::DiffHunk<'_>, lines: Vec<DiffLine>) -> Hunk {
+fn build_hunk(hunk: &git2::DiffHunk<'_>, lines: Vec<DiffLine>, enc: &'static Encoding) -> Hunk {
     Hunk {
-        header: lossy(hunk.header()).trim_end().to_string(),
+        header: encoding::decode(hunk.header(), enc).trim_end().to_string(),
         old_start: hunk.old_start(),
         old_lines: hunk.old_lines(),
         new_start: hunk.new_start(),
@@ -803,5 +955,130 @@ mod tests {
         let b = rev.files.iter().find(|f| f.path == "b.txt").unwrap();
         assert_eq!(b.status, FileStatus::Deleted);
         assert!(compare_detail(fx.path_str(), "deadbeef", &top.to_string()).is_err());
+    }
+
+    fn setting(mode: &str) -> TextEncoding {
+        TextEncoding {
+            mode: mode.into(),
+            ..Default::default()
+        }
+    }
+
+    fn added_lines(d: &FileDiff) -> Vec<&str> {
+        d.hunks
+            .iter()
+            .flat_map(|h| &h.lines)
+            .filter(|l| l.kind == LineKind::Add)
+            .map(|l| l.content.as_str())
+            .collect()
+    }
+
+    fn diff_of(fx: &Fixture, sha: git2::Oid, enc: Option<TextEncoding>) -> FileDiff {
+        file_diff(
+            fx.path_str(),
+            &sha.to_string(),
+            "a.txt",
+            DiffSettings::new(None, None).with_encoding(enc),
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn commit_diff_decodes_legacy_encodings() {
+        let fx = Fixture::new();
+        let c = fx.commit_bytes("a.txt", b"caf\xe9\n", "latin");
+        // One accent is too little evidence for the detector: Windows-1252.
+        assert_eq!(added_lines(&diff_of(&fx, c, None)), ["café"]);
+        assert_eq!(
+            added_lines(&diff_of(&fx, c, Some(setting("windows-1252")))),
+            ["café"]
+        );
+        assert_eq!(
+            added_lines(&diff_of(&fx, c, Some(setting("utf-8")))),
+            ["caf\u{fffd}"]
+        );
+        assert_eq!(
+            added_lines(&diff_of(&fx, c, Some(setting("windows-1251")))),
+            ["cafй"]
+        );
+        // `auto` that cannot tell uses the explicit fallback.
+        let auto = TextEncoding {
+            mode: "auto".into(),
+            fallback: Some("windows-1251".into()),
+            forced: false,
+        };
+        assert_eq!(added_lines(&diff_of(&fx, c, Some(auto))), ["cafй"]);
+    }
+
+    #[test]
+    fn both_sides_of_a_diff_use_the_same_encoding() {
+        let fx = Fixture::new();
+        fx.commit_bytes("a.txt", b"\xe9a\nsame\n", "one");
+        let c = fx.commit_bytes("a.txt", b"\xe9b\nsame\n", "two");
+        let d = diff_of(&fx, c, Some(setting("windows-1252")));
+        let lines: Vec<_> = d.hunks[0]
+            .lines
+            .iter()
+            .map(|l| l.content.as_str())
+            .collect();
+        assert_eq!(lines, ["éa", "éb", "same"]);
+    }
+
+    #[test]
+    fn gitattributes_beats_the_settings_and_a_forced_choice_beats_it() {
+        let fx = Fixture::new();
+        fx.commit(
+            ".gitattributes",
+            "*.txt working-tree-encoding=windows-1251\n",
+            "attrs",
+        );
+        let c = fx.commit_bytes("a.txt", b"\xe9\n", "latin");
+        assert_eq!(
+            added_lines(&diff_of(&fx, c, Some(setting("windows-1252")))),
+            ["й"]
+        );
+        let forced = TextEncoding {
+            mode: "windows-1252".into(),
+            forced: true,
+            ..Default::default()
+        };
+        assert_eq!(added_lines(&diff_of(&fx, c, Some(forced))), ["é"]);
+    }
+
+    #[test]
+    fn utf16_files_are_diffed_as_text() {
+        let fx = Fixture::new();
+        let utf16 = |t: &str| encoding::encode(t, encoding_rs::UTF_16LE, true);
+        fx.commit_bytes("a.txt", &utf16("uno\r\ndos ñ\r\n"), "one");
+        let c = fx.commit_bytes("a.txt", &utf16("uno\r\ntres ñ\r\n"), "two");
+        for enc in [None, Some(setting("utf-16le"))] {
+            let d = diff_of(&fx, c, enc);
+            assert!(!d.is_binary);
+            assert_eq!(d.status, FileStatus::Modified);
+            assert_eq!(d.path, "a.txt");
+            assert_eq!(added_lines(&d), ["tres ñ"]);
+        }
+        // Without a BOM and without a setting the file stays binary.
+        let c = fx.commit_bytes(
+            "b.txt",
+            &encoding::encode("hola\n", encoding_rs::UTF_16LE, false),
+            "bare",
+        );
+        let d = file_diff(
+            fx.path_str(),
+            &c.to_string(),
+            "b.txt",
+            DiffSettings::new(None, None),
+        )
+        .unwrap();
+        assert!(d.is_binary);
+    }
+
+    #[test]
+    fn real_binary_data_is_never_shown_as_wide_text() {
+        let fx = Fixture::new();
+        let c = fx.commit_bytes("a.txt", b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\x10", "bin");
+        let d = diff_of(&fx, c, Some(setting("utf-16le")));
+        assert!(d.is_binary && d.hunks.is_empty());
     }
 }

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Loading from "$lib/components/common/Loading.svelte";
   import { i18n, t } from "$lib/i18n";
   import Avatar from "$lib/components/common/Avatar.svelte";
   import FileList from "$lib/components/diff/FileList.svelte";
@@ -179,7 +180,7 @@
           {#if store.compareError}
             <p class="error">{t("compare.error", { message: store.compareError })}</p>
           {:else if !compare}
-            <p class="hint" aria-busy="true">{t("compare.loading")}</p>
+            <p class="hint"><Loading text={t("compare.loading")} /></p>
           {:else}
             {#each [{ label: t("compare.base"), commit: compare.from }, { label: t("compare.target"), commit: compare.to }] as side (side.label)}
               <div class="cmp-side">
@@ -216,7 +217,7 @@
         {:else if store?.error}
           <p class="error">{t("detail.error", { message: store.error })}</p>
         {:else if !detail}
-          <p class="hint" aria-busy="true">{t("detail.loading")}</p>
+          <p class="hint"><Loading text={t("detail.loading")} /></p>
         {:else}
           {#if tagInfo || store?.tagError}
             <section class="tag-info" aria-label={t("detail.tag")}>
@@ -350,8 +351,8 @@
     flex-shrink: 0;
     display: flex;
     overflow: hidden;
-    background: var(--surface-1);
-    border-left: 1px solid var(--border);
+    background: var(--pane-side, var(--surface-1));
+    border-left: 1px solid var(--border-strong);
     transition:
       width 0.16s ease,
       border-color 0.16s ease;
@@ -403,7 +404,7 @@
     top: 0;
     bottom: 0;
     left: 0;
-    width: 6px;
+    width: 8px;
     z-index: 3;
     cursor: col-resize;
     touch-action: none;
@@ -412,7 +413,7 @@
   .grip:hover,
   .grip:focus-visible {
     background: var(--accent);
-    opacity: 0.5;
+    opacity: 0.7;
   }
   h2 {
     margin: 0 0 10px;

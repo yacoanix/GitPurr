@@ -41,6 +41,7 @@ pub fn run() {
         .manage(watcher::Watchers::default())
         .manage(commands::clone::CloneJobs::default())
         .manage(commands::ai::AiJobs::default())
+        .manage(commands::remote::NetJobs::default())
         .manage(integrations::oauth::OAuthSessions::default())
         .setup(|app| {
             use tauri::Manager;
@@ -152,6 +153,7 @@ pub fn run() {
             commands::ops::save_conflict_resolution,
             commands::ops::validate_branch_name,
             commands::ops::validate_tag_name,
+            commands::remote::cancel_operation,
             commands::remote::fetch,
             commands::remote::pull,
             commands::remote::push,
@@ -161,6 +163,7 @@ pub fn run() {
             commands::remote::rename_remote,
             commands::remote::set_remote_url,
             commands::stash::stash_save,
+            commands::stash::discard_all_changes,
             commands::stash::stash_apply,
             commands::stash::stash_pop,
             commands::stash::stash_drop,

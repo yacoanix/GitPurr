@@ -17,7 +17,8 @@ export const LMSTUDIO_DEFAULT_URL = "http://127.0.0.1:1234/v1";
 
 /** Settings of one repository. */
 export interface AiRepoPrefs {
-  enabled: boolean;
+  /** Turned off for this repository only; on wherever the master switch is on. */
+  disabled: boolean;
   /** Provider used here instead of the global one. */
   provider: AiProviderId | null;
   /** Providers whose "your diff will be sent" notice was accepted for this repository. */
@@ -76,7 +77,7 @@ export function parseAiPrefs(raw: unknown): AiPrefs {
       if (!value || typeof value !== "object") continue;
       const r = value as Record<string, unknown>;
       prefs.repos[path] = {
-        enabled: r.enabled === true,
+        disabled: r.disabled === true,
         provider: isProvider(r.provider) ? r.provider : null,
         confirmed: Array.isArray(r.confirmed) ? r.confirmed.filter(isProvider) : [],
       };
@@ -86,7 +87,7 @@ export function parseAiPrefs(raw: unknown): AiPrefs {
 }
 
 export function repoAi(prefs: AiPrefs, path: string): AiRepoPrefs {
-  return prefs.repos[path] ?? { enabled: false, provider: null, confirmed: [] };
+  return prefs.repos[path] ?? { disabled: false, provider: null, confirmed: [] };
 }
 
 /** True for loopback addresses, where nothing leaves the machine. */
@@ -126,7 +127,7 @@ export function generateBlock(
   stagedCount: number,
   busy: boolean,
 ): GenerateBlock | null {
-  if (!prefs.enabled || !repoAi(prefs, path).enabled) return "off";
+  if (!prefs.enabled || repoAi(prefs, path).disabled) return "off";
   if (!effectiveProvider(prefs, path)) return "noProvider";
   if (busy) return "busy";
   if (stagedCount === 0) return "nothingStaged";

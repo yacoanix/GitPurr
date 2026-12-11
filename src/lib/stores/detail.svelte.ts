@@ -11,7 +11,9 @@ import {
 import { getTagDetails, type TagDetails } from "$lib/api/ops";
 import { errorMessage } from "$lib/api/repo";
 import { getStashUntracked, getStashUntrackedDiff } from "$lib/api/stash";
-import { diffContextArgs, prefs } from "$lib/stores/prefs.svelte";
+import { encodingFor } from "$lib/stores/encoding.svelte";
+import { encodingKey } from "$lib/stores/encoding";
+import { diffContextLines, prefs } from "$lib/stores/prefs.svelte";
 import { getOrCreate } from "$lib/stores/registry.svelte";
 
 export const DEBOUNCE_MS = 80;
@@ -208,8 +210,9 @@ export class RepoDetail {
     this.selectedFile = path;
     if (open) this.diffOpen = true;
     const untracked = from === null && this.untracked.some((f) => f.path === path);
-    const ctx = diffContextArgs();
-    const key = `${untracked ? "u" : ""}${from ?? ""}\0${to ?? sha}\0${path}\0${ws}\0${ctx.length}`;
+    const ctx = diffContextLines();
+    const enc = encodingFor(this.path, path);
+    const key = `${untracked ? "u" : ""}${from ?? ""}\0${to ?? sha}\0${path}\0${ws}\0${ctx ?? ""}\0${encodingKey(enc)}`;
     const generation = ++this.diffGeneration;
     this.diffError = null;
     const cached = this.diffs.get(key);
@@ -223,10 +226,10 @@ export class RepoDetail {
     try {
       const diff =
         from !== null && to !== null
-          ? await getCompareFileDiff(this.path, from, to, path, ws, ...ctx)
+          ? await getCompareFileDiff(this.path, from, to, path, ws, ctx, enc)
           : untracked
-            ? await getStashUntrackedDiff(this.path, sha, path, ws, ...ctx)
-            : await getFileDiff(this.path, sha, path, ws, ...ctx);
+            ? await getStashUntrackedDiff(this.path, sha, path, ws, ctx, enc)
+            : await getFileDiff(this.path, sha, path, ws, ctx, enc);
       this.diffs.set(key, diff);
       if (generation !== this.diffGeneration) return;
       this.diff = diff;

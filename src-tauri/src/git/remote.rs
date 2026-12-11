@@ -1,13 +1,16 @@
 //! Network operations (fetch, pull, push) and remote management. All through the system git CLI
 //! so credential helpers, SSH agents and hooks keep working.
 
+use std::cell::RefCell;
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant};
 
 use git2::Repository;
 use serde::{Deserialize, Serialize};
 
 use crate::error::{AppError, AppResult};
-use crate::git::cli::{run_git, run_git_streaming};
+use crate::git::cli::{run_git, run_git_cancellable};
 use crate::git::ops::{NO_EDITOR, OpResult, OperationKind, friendly, operation_kind};
 use crate::integrations::git_auth::{self, GitAuth};
 
@@ -92,6 +95,24 @@ impl Throttle {
 /// Receives (throttled by the caller) progress of a network command.
 pub type ProgressSink<'a> = &'a mut dyn FnMut(Progress);
 
+thread_local! {
+    /// Cancel flag of the network command running on this thread, if the caller registered one.
+    static CANCEL: RefCell<Option<Arc<AtomicBool>>> = const { RefCell::new(None) };
+}
+
+/// Runs `f` so that every network command it starts is killed (with `AppError::Cancelled`)
+/// once `flag` is set. Commands run on one thread, so the flag is scoped to it.
+pub fn with_cancel<T>(flag: Option<Arc<AtomicBool>>, f: impl FnOnce() -> T) -> T {
+    struct Reset(Option<Arc<AtomicBool>>);
+    impl Drop for Reset {
+        fn drop(&mut self) {
+            CANCEL.with(|c| *c.borrow_mut() = self.0.take());
+        }
+    }
+    let _reset = Reset(CANCEL.with(|c| c.replace(flag)));
+    f()
+}
+
 fn stream(
     path: &str,
     args: &[&str],
@@ -116,11 +137,13 @@ fn stream_with(
         full_env.extend(a.env());
     }
     full_args.extend_from_slice(args);
-    let result = run_git_streaming(
+    let cancel = CANCEL.with(|c| c.borrow().clone());
+    let result = run_git_cancellable(
         path,
         &full_args,
         &full_env,
         Some(NETWORK_TIMEOUT),
+        cancel.as_deref(),
         &mut |line| match parse_progress(line) {
             Some(p) => {
                 progress(p);
@@ -294,6 +317,7 @@ fn pull_with(
     let was_idle = operation_kind(path)? == OperationKind::None;
     match stream(path, &args, &NO_EDITOR, progress) {
         Ok(_) => Ok(OpResult::OK),
+        Err(e @ AppError::Cancelled(_)) => Err(e),
         Err(e) => {
             if was_idle && operation_kind(path)? != OperationKind::None {
                 return Ok(OpResult::CONFLICTS);
@@ -828,6 +852,19 @@ mod tests {
         crate::git::ops::delete_remote_branch(p, "origin", "topic").unwrap();
         let branches = run_git(origin.path().to_str().unwrap(), &["branch"], None).unwrap();
         assert!(!branches.contains("topic"), "{branches}");
+    }
+
+    #[test]
+    fn a_raised_cancel_flag_stops_network_commands() {
+        let (work, _origin, _other) = setup();
+        let flag = Arc::new(AtomicBool::new(true));
+        let err = with_cancel(Some(flag), || {
+            fetch(work.path_str(), None, false, &mut nop())
+        })
+        .unwrap_err();
+        assert!(matches!(err, AppError::Cancelled(_)), "{err:?}");
+        // The scope is over: later commands are not affected.
+        fetch(work.path_str(), None, false, &mut nop()).unwrap();
     }
 
     #[test]
