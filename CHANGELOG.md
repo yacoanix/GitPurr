@@ -3,6 +3,12 @@
 All notable changes to this project are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/) and the project uses [SemVer](https://semver.org/).
 
+## [0.18.0-beta.2] - 2026-12-11
+
+### Bug Fixes
+
+- **graph**: Keep the canvas height in sync with the viewport (#82)
+
 ## [0.18.0-beta.1] - 2026-12-11
 
 ### Features
