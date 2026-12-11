@@ -1,17 +1,21 @@
-//! Updates of installs the current user cannot write to (Windows, installed by an admin).
+//! Windows updates and duplicate-install handling.
 //!
-//! The updater plugin starts the NSIS installer with `ShellExecuteW("open", ...)`, so the
-//! installer runs without elevation and cannot replace files in an admin-owned folder. For
-//! that case we download the package ourselves and start the installer with the `runas` verb.
+//! The updater plugin starts the NSIS installer without telling it where the running copy
+//! lives, so it can install somewhere else (a second copy). On Windows we therefore download
+//! the package ourselves and start the installer with the install folder and mode of the
+//! running copy (see `crate::install`), elevated with `runas` when the folder is not writable.
 
 use std::path::Path;
+#[cfg(windows)]
+use std::path::PathBuf;
 
 use serde::Serialize;
 use tauri::ipc::Channel;
 
 use crate::error::{AppError, AppResult};
+use crate::install::{self, InstallMode};
 
-/// Download progress reported while an elevated update is fetched.
+/// Download progress reported while an update is fetched.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DownloadProgress {
@@ -38,9 +42,8 @@ pub fn dir_is_writable(dir: &Path) -> bool {
 pub fn update_needs_elevation() -> bool {
     #[cfg(windows)]
     {
-        std::env::current_exe()
-            .ok()
-            .and_then(|exe| exe.parent().map(|dir| !dir_is_writable(dir)))
+        install::current_dir()
+            .map(|dir| !dir_is_writable(&dir))
             .unwrap_or(false)
     }
     #[cfg(not(windows))]
@@ -49,21 +52,70 @@ pub fn update_needs_elevation() -> bool {
     }
 }
 
-/// Downloads the pending update and runs its installer elevated (UAC prompt), then exits.
+/// Whether the backend installs updates itself (Windows) instead of the updater plugin.
 #[tauri::command]
-pub async fn install_update_elevated(
+pub fn update_uses_backend() -> bool {
+    cfg!(windows)
+}
+
+/// Another GitPurr install found next to the running one.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OtherInstall {
+    pub path: String,
+    pub version: Option<String>,
+    pub mode: InstallMode,
+}
+
+/// Other GitPurr installs registered on this machine (Windows only; empty elsewhere).
+#[tauri::command]
+pub fn find_other_installs() -> Vec<OtherInstall> {
+    let Some(dir) = install::current_dir() else {
+        return Vec::new();
+    };
+    let entries = install::read_entries();
+    install::other_installs(&dir, &entries)
+        .into_iter()
+        .map(|e| OtherInstall {
+            path: e.location.display().to_string(),
+            version: e.version.clone(),
+            mode: e.mode,
+        })
+        .collect()
+}
+
+/// Runs the uninstaller of the other install at `path` silently (UAC prompt for per-machine).
+#[tauri::command]
+pub fn uninstall_other_install(path: String) -> AppResult<()> {
+    #[cfg(windows)]
+    {
+        windows::uninstall_other(&path)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = path;
+        Err(AppError::Other(
+            "Uninstalling is only supported on Windows".to_string(),
+        ))
+    }
+}
+
+/// Downloads the pending update and runs its installer over the running install, elevated
+/// (UAC prompt) when its folder is not writable, then exits.
+#[tauri::command]
+pub async fn install_update(
     app: tauri::AppHandle,
     on_progress: Channel<DownloadProgress>,
 ) -> AppResult<()> {
     #[cfg(windows)]
     {
-        windows::install_elevated(app, on_progress).await
+        windows::install_update(app, on_progress).await
     }
     #[cfg(not(windows))]
     {
         let _ = (app, on_progress);
         Err(AppError::Other(
-            "Elevated updates are only supported on Windows".to_string(),
+            "Updates are installed by the updater plugin on this platform".to_string(),
         ))
     }
 }
@@ -78,15 +130,56 @@ mod windows {
 
     use super::*;
 
-    /// Same arguments the updater plugin uses in `passive` mode: passive UI, update mode,
-    /// restart the app when done.
-    const INSTALLER_ARGS: &str = "/P /UPDATE /R /ARGS";
-
     fn wide(s: &std::ffi::OsStr) -> Vec<u16> {
         s.encode_wide().chain(std::iter::once(0)).collect()
     }
 
-    pub async fn install_elevated(
+    /// `ShellExecuteW` with `verb`; `runas` shows the UAC prompt.
+    fn shell_execute(verb: &str, file: &std::ffi::OsStr, params: &str) -> AppResult<()> {
+        let file = wide(file);
+        let params = wide(std::ffi::OsStr::new(params));
+        let verb = wide(std::ffi::OsStr::new(verb));
+        // SAFETY: all pointers are NUL-terminated UTF-16 buffers that outlive the call.
+        let result = unsafe {
+            ShellExecuteW(
+                std::ptr::null_mut(),
+                verb.as_ptr(),
+                file.as_ptr(),
+                params.as_ptr(),
+                std::ptr::null(),
+                SW_SHOW,
+            )
+        };
+        if result as isize <= 32 {
+            return Err(AppError::Other(
+                "The program could not be started (the administrator permission request may have been cancelled)"
+                    .to_string(),
+            ));
+        }
+        Ok(())
+    }
+
+    pub fn uninstall_other(path: &str) -> AppResult<()> {
+        let dir = install::current_dir().unwrap_or_default();
+        let entries = install::read_entries();
+        let target = Path::new(path);
+        let entry = install::other_installs(&dir, &entries)
+            .into_iter()
+            .find(|e| install::same_dir(&e.location, target))
+            .ok_or_else(|| AppError::Other("That install no longer exists".to_string()))?;
+        let uninstaller = entry
+            .uninstall_string
+            .as_deref()
+            .map(|u| PathBuf::from(install::strip_quotes(u)))
+            .ok_or_else(|| AppError::Other("The install has no uninstaller".to_string()))?;
+        let verb = match entry.mode {
+            InstallMode::AllUsers => "runas",
+            InstallMode::CurrentUser => "open",
+        };
+        shell_execute(verb, uninstaller.as_os_str(), "/S")
+    }
+
+    pub async fn install_update(
         app: tauri::AppHandle,
         on_progress: Channel<DownloadProgress>,
     ) -> AppResult<()> {
@@ -123,24 +216,23 @@ mod windows {
         let installer = dir.join("GitPurr-setup.exe");
         std::fs::write(&installer, &bytes)?;
 
-        let file = wide(installer.as_os_str());
-        let params = wide(std::ffi::OsStr::new(INSTALLER_ARGS));
-        // SAFETY: all pointers are NUL-terminated UTF-16 buffers that outlive the call.
-        let result = unsafe {
-            ShellExecuteW(
-                std::ptr::null_mut(),
-                wide(std::ffi::OsStr::new("runas")).as_ptr(),
-                file.as_ptr(),
-                params.as_ptr(),
-                std::ptr::null(),
-                SW_SHOW,
-            )
-        };
-        if result as isize <= 32 {
-            return Err(AppError::Other(
-                "The administrator permission request was cancelled or failed".to_string(),
-            ));
-        }
+        // Update the running copy in place, registered the way it already is.
+        let app_dir = install::current_dir()
+            .ok_or_else(|| AppError::Other("Cannot locate the running install".to_string()))?;
+        let mode = install::detect_mode(
+            &app_dir,
+            &install::read_entries(),
+            std::env::var_os("LOCALAPPDATA")
+                .map(PathBuf::from)
+                .as_deref(),
+        );
+        let elevated = !dir_is_writable(&app_dir);
+        let params = install::installer_args(&app_dir, mode, elevated).join(" ");
+        shell_execute(
+            if elevated { "runas" } else { "open" },
+            installer.as_os_str(),
+            &params,
+        )?;
         // The installer replaces our files: leave so they are not locked.
         app.exit(0);
         Ok(())
@@ -168,5 +260,6 @@ mod tests {
     #[test]
     fn updates_are_never_elevated_off_windows() {
         assert!(!update_needs_elevation());
+        assert!(find_other_installs().is_empty());
     }
 }

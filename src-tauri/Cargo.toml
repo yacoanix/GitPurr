@@ -1,6 +1,6 @@
 [package]
 name = "gitpurr"
-version = "0.18.0-beta.2"
+version = "0.18.0-beta.3"
 description = "A visual, mouse-driven Git client"
 authors = ["GitPurr contributors"]
 license = "GPL-3.0-only"
@@ -44,6 +44,8 @@ tauri-plugin-updater = "2"
 [target.'cfg(windows)'.dependencies]
 # Same version the updater plugin uses; for the elevated `ShellExecuteW` update path.
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_UI_Shell"] }
+# Reads the Uninstall registry keys to find the running install's mode and other copies.
+winreg = "0.56"
 
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
