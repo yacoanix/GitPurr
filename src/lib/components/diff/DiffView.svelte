@@ -8,7 +8,7 @@
   import { getHistory } from "$lib/stores/history.svelte";
   import { prefs, savePrefs, type DiffMode } from "$lib/stores/prefs.svelte";
   import { getRepoStatus } from "$lib/stores/status.svelte";
-  import { TEXT_ENCODING_IDS, isTextEncodingId } from "$lib/api/encoding";
+  import { SHORT_ENCODING_NAMES, TEXT_ENCODING_IDS, isTextEncodingId } from "$lib/api/encoding";
   import {
     encodingFor,
     fileEncodingOverride,
@@ -589,13 +589,17 @@
         class="enc"
         class:active={encOverride !== null}
         value={encOverride ?? ""}
-        title={t("diff.encoding.title")}
+        title={`${t("diff.encoding")}: ${encOverride ? t(`encoding.${encOverride}`) : t("diff.encoding.default")}\n${t("diff.encoding.title")}`}
         aria-label={t("diff.encoding")}
         onchange={pickEncoding}
       >
-        <option value="">{t("diff.encoding.default")}</option>
+        <option value="" title={t("diff.encoding.default")}>
+          {t("diff.encoding.short.default")}
+        </option>
         {#each TEXT_ENCODING_IDS as id (id)}
-          <option value={id}>{t(`encoding.${id}`)}</option>
+          <option value={id} title={t(`encoding.${id}`)}>
+            {id === "auto" ? t("encoding.short.auto") : SHORT_ENCODING_NAMES[id]}
+          </option>
         {/each}
       </select>
     {/if}
@@ -937,7 +941,7 @@
     }
   }
   .enc {
-    max-width: 150px;
+    max-width: 130px;
     padding: 3px 6px;
     border: 1px solid var(--border-strong);
     border-radius: 6px;

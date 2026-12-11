@@ -1170,6 +1170,8 @@
   "diff.encoding": "Text encoding",
   "diff.encoding.title": "Read this file with another text encoding (this session only)",
   "diff.encoding.default": "Encoding: default",
+  "diff.encoding.short.default": "Default",
+  "encoding.short.auto": "Auto",
   "encoding.auto": "Automatic",
   "encoding.utf-8": "UTF-8",
   "encoding.windows-1252": "Windows-1252 (Western)",
