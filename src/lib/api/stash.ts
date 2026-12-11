@@ -11,6 +11,13 @@ export const stashSave = (
   stagedOnly = false,
 ) => invoke<void>("stash_save", { path, message, includeUntracked, keepIndex, stagedOnly });
 
+/**
+ * Saves everything in a backup stash, then resets the working tree to HEAD (and removes the
+ * untracked files when asked). Resolves with the message of the backup stash.
+ */
+export const discardAllChanges = (path: string, includeUntracked: boolean) =>
+  invoke<string>("discard_all_changes", { path, includeUntracked });
+
 export const stashApply = (path: string, index: number) =>
   invoke<OpResult>("stash_apply", { path, index });
 

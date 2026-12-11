@@ -438,6 +438,92 @@ const scenes = [
       await settle(page, 200);
     },
   },
+  // "Discard all changes" in the staging panel and its two-step dialog.
+  {
+    name: "discard-all-button",
+    en: true,
+    enLight: true,
+    tabs: [REPO],
+    run: async (page) => {
+      await waitGraph(page);
+      await openWip(page);
+      // Resting state: keep the pointer away from the button.
+      await page.mouse.move(5, 5);
+      await settle(page, 200);
+    },
+  },
+  ...[
+    // [name, query, untracked checkbox ticked, step to reach]
+    ["step1", "", false, 1],
+    ["step1-untracked", "", true, 1],
+    ["step1-merge", "&op=merge", false, 1],
+    ["countdown", "", false, 2],
+    ["ready", "", false, 3],
+    ["ready-untracked", "", true, 3],
+  ].map(([name, query, untracked, step]) => ({
+    name: `discard-all-${name}`,
+    en: true,
+    enLight: true,
+    tabs: [REPO],
+    query,
+    run: async (page) => {
+      await waitGraph(page);
+      if (query.includes("op=")) {
+        // The operation state is only read when something refreshes it (F5).
+        await page.keyboard.press("F5");
+        await page.locator(".banner").waitFor({ timeout: 5000 });
+      }
+      await openWip(page);
+      await page.locator(".staging button.discard-all").click();
+      const dialog = page.locator('[role="alertdialog"]');
+      await dialog.waitFor();
+      if (untracked) await dialog.locator('input[type="checkbox"]').check();
+      if (step >= 2) {
+        await dialog.locator(".actions .btn.danger").click();
+        await dialog.locator("button.confirm").waitFor();
+        // 2 s lock: catch it mid-way, or wait until it opens.
+        if (step === 2) await page.waitForTimeout(700);
+        else await page.waitForTimeout(2500);
+      }
+      await settle(page, 250);
+    },
+  })),
+  {
+    // While an operation runs the button is disabled (the staging panel closes once the tree is
+    // clean, so "no changes" itself cannot be shown: this is the reachable disabled state).
+    name: "discard-all-disabled-busy",
+    en: true,
+    enLight: true,
+    tabs: [REPO],
+    query: "&delay=600000",
+    run: async (page) => {
+      await waitGraph(page);
+      await openWip(page);
+      // A slow fetch keeps the repository operation busy (staging does not).
+      await page.locator("header.toolbar .split .main").first().click();
+      await page.locator('[data-testid="busy-indicator"]').waitFor({ timeout: 5000 });
+      await settle(page, 250);
+    },
+  },
+  {
+    // Everything discarded (untracked files included): the toast shows and the panel closes.
+    name: "discard-all-done",
+    en: true,
+    enLight: true,
+    tabs: [REPO],
+    run: async (page) => {
+      await waitGraph(page);
+      await openWip(page);
+      await page.locator(".staging button.discard-all").click();
+      const dialog = page.locator('[role="alertdialog"]');
+      await dialog.locator('input[type="checkbox"]').check();
+      await dialog.locator(".actions .btn.danger").click();
+      await page.waitForTimeout(2500);
+      await dialog.locator("button.confirm").click();
+      await page.locator(".toast").waitFor({ timeout: 5000 });
+      await settle(page, 400);
+    },
+  },
   // Text encoding: settings rows and the diff header select (`enc=1` adds a Windows-1252 file).
   {
     name: "encoding-settings",

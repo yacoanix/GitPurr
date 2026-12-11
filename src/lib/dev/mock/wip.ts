@@ -87,6 +87,17 @@ export class MockWip {
     for (const f of this.files) if (paths.includes(f.path)) f.work = f.index;
   }
 
+  /** Resets the tree to HEAD; untracked files go away only when asked. */
+  discardAll(includeUntracked: boolean): void {
+    const untracked = (f: WipFile): boolean => f.head === null && f.index === null;
+    this.files = this.files.filter((f) => f.head !== null || (untracked(f) && !includeUntracked));
+    for (const f of this.files) {
+      if (untracked(f)) continue;
+      f.index = f.head;
+      f.work = f.head;
+    }
+  }
+
   stageAll(): void {
     this.stage(this.files.map((f) => f.path));
   }

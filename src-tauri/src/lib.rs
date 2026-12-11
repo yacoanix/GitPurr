@@ -163,6 +163,7 @@ pub fn run() {
             commands::remote::rename_remote,
             commands::remote::set_remote_url,
             commands::stash::stash_save,
+            commands::stash::discard_all_changes,
             commands::stash::stash_apply,
             commands::stash::stash_pop,
             commands::stash::stash_drop,

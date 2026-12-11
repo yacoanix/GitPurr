@@ -10,6 +10,8 @@
   import { getRepoOps } from "$lib/stores/ops.svelte";
   import { getRepoStatus } from "$lib/stores/status.svelte";
   import CommitBox from "./CommitBox.svelte";
+  import DiscardAllDialog from "./DiscardAllDialog.svelte";
+  import { summarizeChanges } from "./discardall";
 
   let { path }: { path: string } = $props();
 
@@ -22,6 +24,8 @@
   let anchorUnstaged = $state<string | null>(null);
   let anchorStaged = $state<string | null>(null);
   let pendingDiscard = $state.raw<FileChange[] | null>(null);
+  let discardAllOpen = $state(false);
+  const summary = $derived(summarizeChanges(unstaged, staged));
 
   function onClick(side: "staged" | "unstaged", file: string, event: MouseEvent): void {
     const isStaged = side === "staged";
@@ -151,7 +155,28 @@
 
 <div class="staging">
   <div class="lists">
-    <h2>{t("staging.title")}</h2>
+    <div class="top">
+      <h2>{t("staging.title")}</h2>
+      <button
+        class="discard-all"
+        disabled={summary.total === 0 || ops.busy}
+        title={t("discardAll.tooltip")}
+        aria-label={t("discardAll.button")}
+        onclick={() => (discardAllOpen = true)}
+      >
+        <svg viewBox="0 0 16 16" aria-hidden="true">
+          <path
+            d="M3.5 4.5h9M6.5 4.5V3h3v1.5M5 4.5l.5 8h5l.5-8"
+            stroke="currentColor"
+            stroke-width="1.4"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            fill="none"
+          />
+        </svg>
+        {t("discardAll.button")}
+      </button>
+    </div>
 
     {#if status.conflicted.length > 0}
       <section class="conflicts">
@@ -283,6 +308,18 @@
   <CommitBox {path} />
 </div>
 
+{#if discardAllOpen}
+  <DiscardAllDialog
+    {summary}
+    inProgress={ops.inProgress}
+    onconfirm={(includeUntracked) => {
+      discardAllOpen = false;
+      void ops.discardAll(includeUntracked);
+    }}
+    oncancel={() => (discardAllOpen = false)}
+  />
+{/if}
+
 <ConfirmDialog
   open={pendingDiscard !== null}
   title={t("discard.title")}
@@ -306,8 +343,46 @@
     padding: 14px 14px 8px;
     overflow-y: auto;
   }
+  .top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 10px;
+  }
+  .discard-all {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    flex-shrink: 0;
+    white-space: nowrap;
+    padding: 2px 9px;
+    border: 1px solid var(--status-deleted);
+    border-radius: 6px;
+    background: transparent;
+    color: var(--status-deleted);
+    font: inherit;
+    font-size: calc(11.5px * var(--ui-scale, 1));
+    cursor: pointer;
+  }
+  .discard-all svg {
+    width: 13px;
+    height: 13px;
+  }
+  .discard-all:hover:not(:disabled) {
+    background: var(--status-deleted);
+    color: var(--accent-contrast);
+  }
+  .discard-all:disabled {
+    opacity: 0.4;
+    cursor: default;
+  }
   h2 {
-    margin: 0 0 10px;
+    margin: 0;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
     font-size: calc(11px * var(--ui-scale, 1));
     font-weight: 600;
     letter-spacing: 0.08em;
