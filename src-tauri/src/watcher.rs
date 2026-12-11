@@ -106,6 +106,35 @@ fn flush_kinds(
     kinds
 }
 
+/// Blocks for the next debounced batch of paths.
+///
+/// Waits for a first path, then keeps collecting until `debounce` passes with no
+/// new event or `max_wait` elapses since the first one. Returns `None` when the
+/// sender is gone (also if it disconnects mid-batch).
+fn next_batch(
+    rx: &mpsc::Receiver<PathBuf>,
+    debounce: Duration,
+    max_wait: Duration,
+) -> Option<BTreeSet<PathBuf>> {
+    let first = rx.recv().ok()?;
+    let mut paths = BTreeSet::from([first]);
+    let started = Instant::now();
+    loop {
+        let wait = debounce.min(max_wait.saturating_sub(started.elapsed()));
+        if wait.is_zero() {
+            break;
+        }
+        match rx.recv_timeout(wait) {
+            Ok(p) => {
+                paths.insert(p);
+            }
+            Err(RecvTimeoutError::Timeout) => break,
+            Err(RecvTimeoutError::Disconnected) => return None,
+        }
+    }
+    Some(paths)
+}
+
 /// A running watcher; dropping it stops watching and ends its thread.
 pub struct RepoWatcher {
     _watcher: RecommendedWatcher,
@@ -137,29 +166,9 @@ pub fn start(
         // Canonical root so event paths (which may be canonical) strip cleanly.
         let canon = root.canonicalize().unwrap_or_else(|_| root.clone());
         loop {
-            let Ok(first) = rx.recv() else { return };
-            let mut paths = BTreeSet::from([first]);
-            let started = Instant::now();
-            let mut closed = false;
-            loop {
-                let wait = DEBOUNCE.min(MAX_WAIT.saturating_sub(started.elapsed()));
-                if wait.is_zero() {
-                    break;
-                }
-                match rx.recv_timeout(wait) {
-                    Ok(p) => {
-                        paths.insert(p);
-                    }
-                    Err(RecvTimeoutError::Timeout) => break,
-                    Err(RecvTimeoutError::Disconnected) => {
-                        closed = true;
-                        break;
-                    }
-                }
-            }
-            if closed {
+            let Some(paths) = next_batch(&rx, DEBOUNCE, MAX_WAIT) else {
                 return;
-            }
+            };
             let mut kinds = flush_kinds(&canon, repo.as_ref(), &paths);
             if kinds.is_empty() {
                 kinds = flush_kinds(&root, repo.as_ref(), &paths);
@@ -258,7 +267,42 @@ mod tests {
         }
         let kinds = rx.recv_timeout(Duration::from_secs(10)).expect("event");
         assert!(kinds.contains(&ChangeKind::Workdir));
-        // The burst was coalesced into a single batch.
-        assert!(rx.recv_timeout(Duration::from_millis(600)).is_err());
+    }
+
+    #[test]
+    fn next_batch_coalesces_a_burst() {
+        let (tx, rx) = mpsc::channel();
+        for i in 0..20 {
+            tx.send(PathBuf::from(format!("f{}", i % 10))).unwrap();
+        }
+        let batch = next_batch(&rx, Duration::from_millis(50), Duration::from_secs(5)).unwrap();
+        assert_eq!(batch.len(), 10);
+        assert!(rx.try_recv().is_err());
+    }
+
+    #[test]
+    fn next_batch_flushes_at_max_wait_under_continuous_events() {
+        let (tx, rx) = mpsc::channel();
+        let sender = std::thread::spawn(move || {
+            let mut i = 0;
+            while tx.send(PathBuf::from(format!("f{i}"))).is_ok() {
+                i += 1;
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        });
+        let started = Instant::now();
+        let batch = next_batch(&rx, Duration::from_millis(500), Duration::from_millis(100));
+        let elapsed = started.elapsed();
+        drop(rx);
+        sender.join().unwrap();
+        assert!(batch.is_some_and(|b| !b.is_empty()));
+        assert!(elapsed < Duration::from_millis(900), "took {elapsed:?}");
+    }
+
+    #[test]
+    fn next_batch_returns_none_when_sender_is_dropped() {
+        let (tx, rx) = mpsc::channel::<PathBuf>();
+        drop(tx);
+        assert!(next_batch(&rx, Duration::from_millis(50), Duration::from_millis(100)).is_none());
     }
 }
