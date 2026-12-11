@@ -1,5 +1,6 @@
 mod ai;
 mod commands;
+mod diag;
 mod error;
 mod git;
 mod install;
@@ -13,6 +14,7 @@ pub fn run() {
     // Reads only: skip re-hashing every object libgit2 loads (about a fifth of the time of a
     // full history walk). Writes go through the git CLI, which keeps its own checks.
     git2::opts::strict_hash_verification(false);
+    diag::install_panic_hook();
 
     let builder = tauri::Builder::default();
 
@@ -46,16 +48,23 @@ pub fn run() {
         .manage(integrations::oauth::OAuthSessions::default())
         .setup(|app| {
             use tauri::Manager;
+            if let Ok(dir) = app.path().app_log_dir() {
+                diag::init(dir);
+            }
             if let Ok(dir) = app.path().app_config_dir() {
                 git::locate::init(dir.clone());
                 integrations::store::init(dir);
             }
+            commands::diagnostics::log_startup();
             Ok(())
         })
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
             commands::app::app_info,
+            commands::diagnostics::diagnostics_report,
+            commands::diagnostics::open_log_folder,
+            commands::diagnostics::log_frontend_error,
             commands::updater::update_needs_elevation,
             commands::updater::update_uses_backend,
             commands::updater::install_update,

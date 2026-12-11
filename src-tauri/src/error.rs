@@ -126,9 +126,14 @@ impl AppError {
 
 impl Serialize for AppError {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let message = self.to_string();
+        // Every error that reaches the frontend passes through here: one place to log them.
+        if !matches!(self, AppError::Cancelled(_)) {
+            crate::diag::warn(&format!("command error [{}]: {message}", self.kind()));
+        }
         let mut state = serializer.serialize_struct("AppError", 2)?;
         state.serialize_field("kind", self.kind())?;
-        state.serialize_field("message", &self.to_string())?;
+        state.serialize_field("message", &message)?;
         state.end()
     }
 }
