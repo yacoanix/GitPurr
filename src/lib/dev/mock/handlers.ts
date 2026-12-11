@@ -23,6 +23,8 @@ export interface Scenario {
   aiDelay: number;
   /** Extra latency (ms) of every write command, for capturing busy states. */
   delay: number;
+  /** `?enc=1` adds a Windows-1252 file to the working tree. */
+  enc: boolean;
 }
 
 interface Source {
@@ -317,7 +319,11 @@ const str = (v: unknown): string => (typeof v === "string" ? v : "");
 const num = (v: unknown, fallback: number): number => (typeof v === "number" ? v : fallback);
 
 export function createHandlers(state: MockState): Record<string, Handler> {
-  const src = (a: Args): Source => sourceFor_(str(a.path ?? a.repoPath));
+  const src = (a: Args): Source => {
+    const source = sourceFor_(str(a.path ?? a.repoPath));
+    if (state.scenario.enc) source.wip.addEncodingFixture();
+    return source;
+  };
   const gitCheck = (): GitCheck => {
     if (state.scenario.git === "missing")
       return {
@@ -569,7 +575,12 @@ export function createHandlers(state: MockState): Record<string, Handler> {
     ai_cancel: (a) => mockCancel(str(a.jobId)),
     get_status: (a) => src(a).wip.status(),
     get_working_diff: (a) =>
-      src(a).wip.diff(str(a.filePath), a.staged === true, num(a.contextLines, 3)),
+      src(a).wip.diff(
+        str(a.filePath),
+        a.staged === true,
+        num(a.contextLines, 3),
+        (a.encoding as { mode?: string } | undefined)?.mode ?? "auto",
+      ),
     stage_files: (a) => {
       guardLock();
       src(a).wip.stage((a.paths as string[]) ?? []);

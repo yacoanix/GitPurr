@@ -20,6 +20,7 @@ function scenarioFromUrl(search: string): Scenario {
     ai: ai === "none" || ai === "error" ? ai : "some",
     aiDelay: Number(q.get("aidelay")) || 900,
     delay: Number(q.get("delay")) || 0,
+    enc: q.get("enc") === "1",
   };
 }
 

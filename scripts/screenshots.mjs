@@ -438,6 +438,54 @@ const scenes = [
       await settle(page, 200);
     },
   },
+  // Text encoding: settings rows and the diff header select (`enc=1` adds a Windows-1252 file).
+  {
+    name: "encoding-settings",
+    en: true,
+    enLight: true,
+    tabs: [REPO],
+    run: async (page) => {
+      await waitGraph(page);
+      await openSettings(page, "git");
+      await page.locator("select").nth(1).scrollIntoViewIfNeeded();
+      await settle(page, 250);
+    },
+  },
+  {
+    name: "encoding-settings-repo",
+    en: true,
+    enLight: true,
+    tabs: [REPO],
+    prefs: { textEncoding: "utf-8", repoEncodings: { [REPO]: "windows-1252" } },
+    run: async (page) => {
+      await waitGraph(page);
+      await openSettings(page, "git");
+      await page.locator("select").nth(1).scrollIntoViewIfNeeded();
+      await settle(page, 250);
+    },
+  },
+  ...[
+    // [name, global encoding, encoding picked in the diff header]
+    ["default", "auto", null],
+    ["wrong", "utf-8", null],
+    ["override", "utf-8", "windows-1252"],
+  ].map(([name, textEncoding, pick]) => ({
+    name: `encoding-diff-${name}`,
+    en: true,
+    enLight: true,
+    tabs: [REPO],
+    query: "&enc=1",
+    prefs: { textEncoding },
+    run: async (page) => {
+      await waitGraph(page);
+      await openWip(page);
+      await openDiffOf(page, stagingFiles(page, 0).first());
+      if (pick) {
+        await page.locator("section.diff header select.enc").selectOption(pick);
+        await settle(page, 400);
+      }
+    },
+  })),
   {
     name: "index-locked-confirm",
     tabs: [REPO],
@@ -789,8 +837,8 @@ try {
     for (const theme of THEMES) {
       const langs = scene.en ? ["es", "en"] : ["es"];
       for (const lang of langs) {
-        if (lang === "en" && theme === "light") {
-          // English captures are only needed in one theme.
+        if (lang === "en" && theme === "light" && !scene.enLight) {
+          // English captures are only needed in one theme (unless the scene asks for both).
           continue;
         }
         await runScene(scene, theme, lang);
