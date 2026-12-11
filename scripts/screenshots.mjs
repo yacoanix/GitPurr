@@ -447,7 +447,8 @@ const scenes = [
     run: async (page) => {
       await waitGraph(page);
       await openWip(page);
-      await page.locator(".staging button.discard-all").hover();
+      // Resting state: keep the pointer away from the button.
+      await page.mouse.move(5, 5);
       await settle(page, 200);
     },
   },

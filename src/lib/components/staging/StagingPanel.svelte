@@ -354,6 +354,8 @@
     display: inline-flex;
     align-items: center;
     gap: 5px;
+    flex-shrink: 0;
+    white-space: nowrap;
     padding: 2px 9px;
     border: 1px solid var(--status-deleted);
     border-radius: 6px;
@@ -377,6 +379,10 @@
   }
   h2 {
     margin: 0;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
     font-size: calc(11px * var(--ui-scale, 1));
     font-weight: 600;
     letter-spacing: 0.08em;

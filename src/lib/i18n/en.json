@@ -114,7 +114,7 @@
   "diff.title": "File diff",
   "diff.fileOf": "{index} of {total}",
   "dialog.cancel": "Cancel",
-  "discardAll.button": "Discard all changes",
+  "discardAll.button": "Discard all",
   "discardAll.tooltip": "Reset the working tree to the last commit (a backup stash is saved first)",
   "discardAll.title": "Discard all changes?",
   "discardAll.intro": "This resets the working tree to the last commit. You are about to discard:",

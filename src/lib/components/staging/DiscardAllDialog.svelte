@@ -226,6 +226,17 @@
     background: rgba(255, 255, 255, 0.18);
     pointer-events: none;
   }
+  /* Locked step 2: outlined and readable, countdown fills in behind the label. */
+  .btn.primary.danger:disabled {
+    opacity: 1;
+    background: transparent;
+    color: var(--status-deleted);
+    font-weight: 500;
+    cursor: not-allowed;
+  }
+  .btn.primary.danger:disabled .fill {
+    background: color-mix(in srgb, var(--status-deleted) 28%, transparent);
+  }
   .confirm .label {
     position: relative;
   }
