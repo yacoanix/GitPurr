@@ -8,6 +8,13 @@
   import { getHistory } from "$lib/stores/history.svelte";
   import { prefs, savePrefs, type DiffMode } from "$lib/stores/prefs.svelte";
   import { getRepoStatus } from "$lib/stores/status.svelte";
+  import { TEXT_ENCODING_IDS, isTextEncodingId } from "$lib/api/encoding";
+  import {
+    encodingFor,
+    fileEncodingOverride,
+    setFileEncodingOverride,
+  } from "$lib/stores/encoding.svelte";
+  import { encodingKey } from "$lib/stores/encoding";
   import { untrack } from "svelte";
   import { highlightLine, languageFor, MAX_HIGHLIGHT_LINES } from "./highlight";
   import { fileRows, splitRows, unifiedRows, type FileSide } from "./rows";
@@ -60,6 +67,19 @@
   const fileIndex = $derived(working ? wstatus.fileIndex : store.fileIndex);
   const fileTotal = $derived(working ? wstatus.sideFiles.length : store.files.length);
   const mode = $derived(prefs.diffMode);
+  /** The file shown, as the backend knows it: the encoding is chosen per file. */
+  const encFile = $derived(
+    source ? source.diffPath : working ? (wstatus.selection?.path ?? null) : store.selectedFile,
+  );
+  const encOverride = $derived(encFile ? fileEncodingOverride(path, encFile) : null);
+  /** Changes whenever the encoding the file is read with changes (override or settings). */
+  const encSig = $derived(encFile ? encodingKey(encodingFor(path, encFile)) : "");
+
+  function pickEncoding(event: Event): void {
+    if (!encFile) return;
+    const value = (event.currentTarget as HTMLSelectElement).value;
+    setFileEncodingOverride(path, encFile, isTextEncodingId(value) ? value : null);
+  }
   /** Which version of the file the file view shows. */
   let fileSide = $state<FileSide>("after");
 
@@ -182,12 +202,20 @@
   // the file view starts / stops asking for the whole file.
   let wsSeen = untrack(() => prefs.diffIgnoreWhitespace);
   let fullSeen = untrack(() => prefs.diffMode === "file");
+  let encSeen = untrack(() => `${encFile}\0${encSig}`);
   $effect(() => {
     const ws = prefs.diffIgnoreWhitespace;
     const full = prefs.diffMode === "file";
-    if (ws === wsSeen && full === fullSeen) return;
+    // Another file shown re-reads with its own encoding: only a change of the same file counts.
+    const enc = `${encFile}\0${encSig}`;
+    const encChanged = enc !== encSeen && enc.split("\0")[0] === encSeen.split("\0")[0];
+    if (ws === wsSeen && full === fullSeen && !encChanged) {
+      encSeen = enc;
+      return;
+    }
     wsSeen = ws;
     fullSeen = full;
+    encSeen = enc;
     untrack(() => {
       if (source) source.reload();
       else if (working) void wstatus.reloadDiff();
@@ -556,6 +584,21 @@
         </svg>
       </button>
     {/if}
+    {#if encFile && !diff?.submodule}
+      <select
+        class="enc"
+        class:active={encOverride !== null}
+        value={encOverride ?? ""}
+        title={t("diff.encoding.title")}
+        aria-label={t("diff.encoding")}
+        onchange={pickEncoding}
+      >
+        <option value="">{t("diff.encoding.default")}</option>
+        {#each TEXT_ENCODING_IDS as id (id)}
+          <option value={id}>{t(`encoding.${id}`)}</option>
+        {/each}
+      </select>
+    {/if}
     <button
       class="ws"
       class:active={ignoreWs}
@@ -892,6 +935,23 @@
     .modes button {
       padding: 3px 7px;
     }
+  }
+  .enc {
+    max-width: 150px;
+    padding: 3px 6px;
+    border: 1px solid var(--border-strong);
+    border-radius: 6px;
+    background: var(--surface-2);
+    color: var(--text-muted);
+    font: inherit;
+    font-size: calc(12px * var(--ui-scale, 1));
+    cursor: pointer;
+  }
+  .enc.active {
+    color: var(--accent);
+  }
+  .enc:hover {
+    background: var(--hover);
   }
   .ws:hover {
     background: var(--hover);

@@ -1,6 +1,7 @@
 //! Commands for file history and blame.
 
 use crate::error::{AppError, AppResult};
+use crate::git::encoding::TextEncoding;
 use crate::git::history::{self, BlameResult, HistoryPage};
 
 fn join_error(e: tauri::Error) -> AppError {
@@ -37,9 +38,10 @@ pub async fn get_blame(
     path: String,
     file_path: String,
     sha: Option<String>,
+    encoding: Option<TextEncoding>,
 ) -> AppResult<BlameResult> {
     tauri::async_runtime::spawn_blocking(move || {
-        history::blame_file(&path, &file_path, sha.as_deref())
+        history::blame_file_with(&path, &file_path, sha.as_deref(), encoding.as_ref())
     })
     .await
     .map_err(join_error)?

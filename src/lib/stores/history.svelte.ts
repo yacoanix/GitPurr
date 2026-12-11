@@ -11,7 +11,9 @@ import {
 import { errorMessage } from "$lib/api/repo";
 import type { DiffSource } from "$lib/components/diff/source";
 import { neighborIndex } from "$lib/components/diff/tree";
-import { diffContextArgs, prefs } from "$lib/stores/prefs.svelte";
+import { encodingFor } from "$lib/stores/encoding.svelte";
+import { encodingKey } from "$lib/stores/encoding";
+import { diffContextLines, prefs } from "$lib/stores/prefs.svelte";
 import { getOrCreate } from "$lib/stores/registry.svelte";
 
 export const HISTORY_PAGE_SIZE = 50;
@@ -94,6 +96,10 @@ export class RepoHistory implements DiffSource {
       deletions,
       isBinary: diff.isBinary,
     };
+  }
+
+  get diffPath(): string | null {
+    return this.selectedEntry?.path ?? null;
   }
 
   get key(): string {
@@ -191,8 +197,9 @@ export class RepoHistory implements DiffSource {
     if (!entry) return;
     this.selectedSha = sha;
     const ws = prefs.diffIgnoreWhitespace;
-    const ctx = diffContextArgs();
-    const key = `${sha}\0${entry.path}\0${ws}\0${ctx.length}`;
+    const ctx = diffContextLines();
+    const enc = encodingFor(this.path, entry.path);
+    const key = `${sha}\0${entry.path}\0${ws}\0${ctx ?? ""}\0${encodingKey(enc)}`;
     const generation = ++this.diffGeneration;
     this.error = null;
     const cached = this.diffs.get(key);
@@ -204,7 +211,7 @@ export class RepoHistory implements DiffSource {
     this.diff = null;
     this.loading = true;
     try {
-      const diff = await getFileDiff(this.path, sha, entry.path, ws, ...ctx);
+      const diff = await getFileDiff(this.path, sha, entry.path, ws, ctx, enc);
       this.diffs.set(key, diff);
       if (generation !== this.diffGeneration) return;
       this.diff = diff;
@@ -230,7 +237,7 @@ export class RepoHistory implements DiffSource {
     this.blameError = null;
     this.blameLoading = true;
     try {
-      const blame = await getBlame(this.path, filePath, sha);
+      const blame = await getBlame(this.path, filePath, sha, encodingFor(this.path, filePath));
       if (generation === this.generation) this.blame = blame;
     } catch (e) {
       if (generation === this.generation) this.blameError = errorMessage(e);

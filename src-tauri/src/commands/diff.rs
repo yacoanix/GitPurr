@@ -4,6 +4,7 @@ use tauri::State;
 
 use crate::error::{AppError, AppResult};
 use crate::git::diff::{self, CommitDetail, CompareDetail, DiffSettings, FileDiff};
+use crate::git::encoding::TextEncoding;
 use crate::git::graph::GraphCache;
 use crate::git::search;
 
@@ -27,8 +28,9 @@ pub async fn get_file_diff(
     file_path: String,
     context_lines: Option<u32>,
     ignore_whitespace: Option<bool>,
+    encoding: Option<TextEncoding>,
 ) -> AppResult<FileDiff> {
-    let settings = DiffSettings::new(context_lines, ignore_whitespace);
+    let settings = DiffSettings::new(context_lines, ignore_whitespace).with_encoding(encoding);
     tauri::async_runtime::spawn_blocking(move || diff::file_diff(&path, &sha, &file_path, settings))
         .await
         .map_err(join_error)?
@@ -55,8 +57,9 @@ pub async fn get_compare_file_diff(
     file_path: String,
     context_lines: Option<u32>,
     ignore_whitespace: Option<bool>,
+    encoding: Option<TextEncoding>,
 ) -> AppResult<FileDiff> {
-    let settings = DiffSettings::new(context_lines, ignore_whitespace);
+    let settings = DiffSettings::new(context_lines, ignore_whitespace).with_encoding(encoding);
     tauri::async_runtime::spawn_blocking(move || {
         diff::compare_file_diff(&path, &from, &to, &file_path, settings)
     })

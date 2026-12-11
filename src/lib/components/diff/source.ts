@@ -11,6 +11,8 @@ export interface DiffSource {
   readonly error: string | null;
   /** Changes when another file or commit is shown (resets scroll position). */
   readonly key: string;
+  /** Path of the file shown, as the backend knows it (the encoding is chosen per file). */
+  readonly diffPath: string | null;
   /** Reloads the diff after a display option changed. */
   reload(): void;
 }
