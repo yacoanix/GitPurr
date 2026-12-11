@@ -23,6 +23,8 @@ export interface Scenario {
   aiDelay: number;
   /** Extra latency (ms) of every write command, for capturing busy states. */
   delay: number;
+  /** `?op=merge` reports a merge in progress. */
+  op: "none" | "merge";
 }
 
 interface Source {
@@ -489,7 +491,10 @@ export function createHandlers(state: MockState): Record<string, Handler> {
     list_worktrees: () => [],
     repo_hosting_info: () => null,
     list_pull_requests: () => [],
-    get_operation_state: () => ({ kind: "none", conflictedFiles: [], head: null, onto: null }),
+    get_operation_state: () =>
+      state.scenario.op === "merge"
+        ? { kind: "merge", conflictedFiles: [], head: "develop", onto: "feature/graph-lanes" }
+        : { kind: "none", conflictedFiles: [], head: null, onto: null },
     get_undo_info: () => ({ undo: null, redo: null, dirty: false }),
     get_last_commit_message: () => null,
     get_commit_template_info: () => ({ name: "Ada Lovelace", email: "ada@example.dev" }),
@@ -581,6 +586,12 @@ export function createHandlers(state: MockState): Record<string, Handler> {
     },
     unstage_all: (a) => src(a).wip.unstageAll(),
     discard_files: (a) => src(a).wip.discard((a.paths as string[]) ?? []),
+    // Only reached after `?delay=` (a slow fetch keeps the repository busy).
+    fetch: () => null,
+    discard_all_changes: (a) => {
+      src(a).wip.discardAll(a.includeUntracked === true);
+      return "gitpurr: backup before discarding all changes";
+    },
     apply_patch_selection: (a) => {
       const s = src(a);
       const file = [str(a.filePath)];
