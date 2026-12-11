@@ -109,6 +109,8 @@ export interface RunOptions {
   silentKinds?: string[];
   /** Toolbar button that shows a spinner; network ones also drive the progress bar. */
   activity?: Activity;
+  /** Id the backend runs the operation under; makes the status bar offer to cancel it. */
+  jobId?: string;
 }
 
 export interface RunOutcome {
@@ -220,7 +222,13 @@ export class RepoOps {
     const network = isNetworkActivity(options.activity);
     if (network) beginProgress(this.path, options.activity as NetworkOp);
     opsUi.error = null;
-    const endBusy = beginBusy(t("busy.running", { op: options.label }), { repo: this.path });
+    const jobId = options.jobId;
+    const endBusy = beginBusy(t("busy.running", { op: options.label }), {
+      repo: this.path,
+      cancel: jobId
+        ? () => void remoteApi.cancelOperation(jobId).catch(() => undefined)
+        : undefined,
+    });
     try {
       const result = await op();
       const conflicts = isOpResult(result) && result.status === "conflicts";
@@ -229,7 +237,10 @@ export class RepoOps {
       return { ok: true, conflicts, error: null };
     } catch (e) {
       const error = toOpError(e);
-      if (!options.silentKinds?.includes(error.kind)) {
+      if (error.kind === "cancelled") {
+        // The user asked for it: no error panel, just a short note.
+        notify(t("ops.cancelled", { op: options.label }));
+      } else if (!options.silentKinds?.includes(error.kind)) {
         opsUi.error = { ...error, title: t("ops.failed", { op: options.label }) };
       }
       return { ok: false, conflicts: false, error };

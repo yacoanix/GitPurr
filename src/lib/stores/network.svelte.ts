@@ -53,12 +53,14 @@ export interface FetchOptions {
 
 export async function fetchAll(path: string, options: FetchOptions = {}): Promise<RunOutcome> {
   const remote = options.remote ?? null;
+  const jobId = api.newJobId();
   const outcome = await getRepoOps(path).run(
-    () => api.fetchRemote(path, remote, options.prune ?? prefs.fetchPrune),
+    () => api.fetchRemote(path, remote, options.prune ?? prefs.fetchPrune, jobId),
     {
       label: t("ops.label.fetch"),
       success: t("ops.done.fetch", { name: remote ?? t("toolbar.fetch.all") }),
       activity: "fetch",
+      jobId,
     },
   );
   if (outcome.ok) markFetched(path);
@@ -68,11 +70,13 @@ export async function fetchAll(path: string, options: FetchOptions = {}): Promis
 /** Pulls the current branch; `mode` `undefined` uses the setting, `null` the git config. */
 export async function pullCurrent(path: string, mode?: PullMode | null): Promise<RunOutcome> {
   const effective = mode === undefined ? pullModeFromPref(prefs.pullMode) : mode;
-  const outcome = await getRepoOps(path).run(() => api.pull(path, effective), {
+  const jobId = api.newJobId();
+  const outcome = await getRepoOps(path).run(() => api.pull(path, effective, jobId), {
     label: t("ops.label.pull"),
     success: t("ops.done.pull"),
     silentKinds: ["pullNeedsStrategy"],
     activity: "pull",
+    jobId,
   });
   if (outcome.ok) markFetched(path);
   syncAccountsOnReauth(outcome);
@@ -97,11 +101,13 @@ export async function pushBranch(path: string, options: PushOptions = {}): Promi
   const { branch = null, remote = null, setUpstream = false, force = "none" } = options;
   // `remote` is only sent when chosen, so the backend keeps picking the default one otherwise.
   const target = remote ? { branch, remote, setUpstream, force } : { branch, setUpstream, force };
-  const outcome = await getRepoOps(path).run(() => api.push(path, target), {
+  const jobId = api.newJobId();
+  const outcome = await getRepoOps(path).run(() => api.push(path, target, jobId), {
     label: t("ops.label.push"),
     success: t("ops.done.push"),
     silentKinds: ["noUpstream", "pushRejected"],
     activity: "push",
+    jobId,
   });
   syncAccountsOnReauth(outcome);
   const kind = outcome.error?.kind;
@@ -129,9 +135,10 @@ export async function pushBranch(path: string, options: PushOptions = {}): Promi
 
 /** Fetches `remote`, then merges its branch `fullName` into the current branch. */
 export function pullRemoteBranch(path: string, remote: string, fullName: string) {
+  const jobId = api.newJobId();
   return getRepoOps(path).run(
     async () => {
-      await api.fetchRemote(path, remote, prefs.fetchPrune);
+      await api.fetchRemote(path, remote, prefs.fetchPrune, jobId);
       markFetched(path);
       return mergeApi(path, fullName, "ff");
     },
@@ -139,6 +146,7 @@ export function pullRemoteBranch(path: string, remote: string, fullName: string)
       label: t("ops.label.pull"),
       success: t("ops.done.merge", { name: fullName }),
       activity: "fetch",
+      jobId,
     },
   );
 }

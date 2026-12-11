@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("$lib/api/remote", () => ({
+  newJobId: vi.fn(() => "job-1"),
+  cancelOperation: vi.fn(async () => true),
   fetchRemote: vi.fn(),
   pull: vi.fn(),
   push: vi.fn(),
@@ -50,6 +52,7 @@ import {
   pushBranch,
   resetNetwork,
 } from "./network.svelte";
+import { busyState } from "./busy.svelte";
 import { getRepoOps, opsUi, resetOps } from "./ops.svelte";
 import { prefs } from "./prefs.svelte";
 import { progressFor, resetProgress } from "./progress.svelte";
@@ -93,7 +96,7 @@ describe("fetch", () => {
     });
     const outcome = await fetchAll("/r", { prune: true });
     expect(outcome.ok).toBe(true);
-    expect(api.fetchRemote).toHaveBeenCalledWith("/r", null, true);
+    expect(api.fetchRemote).toHaveBeenCalledWith("/r", null, true, "job-1");
     expect(during).toMatchObject({ op: "fetch" });
     expect(progressFor("/r")).toBeNull();
     expect(lastFetched["/r"]).toBeGreaterThan(0);
@@ -107,17 +110,35 @@ describe("fetch", () => {
     expect(lastFetched["/r"]).toBeUndefined();
     expect(opsUi.error?.kind).toBe("auth");
   });
+
+  it("offers a cancel button while running and treats the cancellation quietly", async () => {
+    let cancel: (() => void) | undefined;
+    vi.mocked(api.fetchRemote).mockImplementation(async () => {
+      cancel = busyState.entries[0]?.cancel;
+      cancel?.();
+      throw err("cancelled");
+    });
+    const outcome = await fetchAll("/r");
+    expect(cancel).toBeTypeOf("function");
+    expect(api.cancelOperation).toHaveBeenCalledWith("job-1");
+    expect(outcome.ok).toBe(false);
+    expect(outcome.error?.kind).toBe("cancelled");
+    expect(opsUi.error).toBeNull();
+    expect(opsUi.notice).toBe("Fetch cancelled");
+    expect(lastFetched["/r"]).toBeUndefined();
+    expect(busyState.entries).toHaveLength(0);
+  });
 });
 
 describe("pull", () => {
   it("uses the preferred mode and lets git decide for the config preference", async () => {
     await pullCurrent("/r");
-    expect(api.pull).toHaveBeenLastCalledWith("/r", null);
+    expect(api.pull).toHaveBeenLastCalledWith("/r", null, "job-1");
     prefs.pullMode = "merge";
     await pullCurrent("/r");
-    expect(api.pull).toHaveBeenLastCalledWith("/r", "merge");
+    expect(api.pull).toHaveBeenLastCalledWith("/r", "merge", "job-1");
     await pullCurrent("/r", "rebase");
-    expect(api.pull).toHaveBeenLastCalledWith("/r", "rebase");
+    expect(api.pull).toHaveBeenLastCalledWith("/r", "rebase", "job-1");
   });
 
   it("asks for a strategy when the pull needs one and retries with it", async () => {
@@ -126,7 +147,7 @@ describe("pull", () => {
     const outcome = await pullCurrent("/r");
     expect(outcome.ok).toBe(true);
     expect(api.pull).toHaveBeenCalledTimes(2);
-    expect(api.pull).toHaveBeenLastCalledWith("/r", "rebase");
+    expect(api.pull).toHaveBeenLastCalledWith("/r", "rebase", "job-1");
     expect(opsUi.error).toBeNull();
   });
 
@@ -147,11 +168,15 @@ describe("pull", () => {
 describe("push", () => {
   it("pushes the current branch", async () => {
     await pushBranch("/r");
-    expect(api.push).toHaveBeenCalledWith("/r", {
-      branch: null,
-      setUpstream: false,
-      force: "none",
-    });
+    expect(api.push).toHaveBeenCalledWith(
+      "/r",
+      {
+        branch: null,
+        setUpstream: false,
+        force: "none",
+      },
+      "job-1",
+    );
   });
 
   it("offers to set the upstream to origin/<branch> and pushes again", async () => {
@@ -160,11 +185,15 @@ describe("push", () => {
     await pushBranch("/r");
     const dialog = vi.mocked(askChoice).mock.calls[0][0];
     expect(dialog.message).toContain("origin/feature");
-    expect(api.push).toHaveBeenLastCalledWith("/r", {
-      branch: null,
-      setUpstream: true,
-      force: "none",
-    });
+    expect(api.push).toHaveBeenLastCalledWith(
+      "/r",
+      {
+        branch: null,
+        setUpstream: true,
+        force: "none",
+      },
+      "job-1",
+    );
     expect(opsUi.error).toBeNull();
   });
 
@@ -196,11 +225,15 @@ describe("push", () => {
     vi.mocked(askConfirm).mockResolvedValue(true);
     await pushBranch("/r");
     expect(vi.mocked(askConfirm).mock.calls.at(-1)?.[0].danger).toBe(true);
-    expect(api.push).toHaveBeenLastCalledWith("/r", {
-      branch: null,
-      setUpstream: false,
-      force: "withLease",
-    });
+    expect(api.push).toHaveBeenLastCalledWith(
+      "/r",
+      {
+        branch: null,
+        setUpstream: false,
+        force: "withLease",
+      },
+      "job-1",
+    );
   });
 
   it("shows other errors in the panel", async () => {
@@ -215,20 +248,20 @@ describe("prune on fetch setting", () => {
   it("prunes when the setting is on, unless the call says otherwise", async () => {
     prefs.fetchPrune = true;
     await fetchAll("/r");
-    expect(api.fetchRemote).toHaveBeenLastCalledWith("/r", null, true);
+    expect(api.fetchRemote).toHaveBeenLastCalledWith("/r", null, true, "job-1");
     await fetchAll("/r", { prune: false });
-    expect(api.fetchRemote).toHaveBeenLastCalledWith("/r", null, false);
+    expect(api.fetchRemote).toHaveBeenLastCalledWith("/r", null, false, "job-1");
     await autoFetch("/r");
     expect(api.fetchRemote).toHaveBeenLastCalledWith("/r", null, true);
     await pullRemoteBranch("/r", "origin", "origin/dev");
-    expect(api.fetchRemote).toHaveBeenLastCalledWith("/r", "origin", true);
+    expect(api.fetchRemote).toHaveBeenLastCalledWith("/r", "origin", true, "job-1");
   });
 });
 
 describe("pull a remote branch into the current one", () => {
   it("fetches that remote and merges the branch", async () => {
     await pullRemoteBranch("/r", "origin", "origin/dev");
-    expect(api.fetchRemote).toHaveBeenCalledWith("/r", "origin", false);
+    expect(api.fetchRemote).toHaveBeenCalledWith("/r", "origin", false, "job-1");
     expect(ops.merge).toHaveBeenCalledWith("/r", "origin/dev", "ff");
   });
 });

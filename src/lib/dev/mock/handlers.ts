@@ -6,6 +6,7 @@ import type { GitCheck, GitVersion } from "$lib/api/system";
 import { mockCancel, mockGenerate, mockProviders, type AiScenario } from "./ai";
 import { changeOf, makeDiff, sourceFor } from "./diffs";
 import { HUGE_TOTAL, hugeIndex, hugeRow, hugeSha } from "./huge";
+import { mockCancelOperation, mockNetworkOp, type NetScenario } from "./net";
 import { mulberry32, pick } from "./prng";
 import { AUTHORS, buildRepo, type MockRepo } from "./repo";
 import { MockWip } from "./wip";
@@ -23,6 +24,8 @@ export interface Scenario {
   aiDelay: number;
   /** Extra latency (ms) of every write command, for capturing busy states. */
   delay: number;
+  /** Whether fetch, pull and push finish at once or stay pending until cancelled. */
+  net: NetScenario;
 }
 
 interface Source {
@@ -561,6 +564,12 @@ export function createHandlers(state: MockState): Record<string, Handler> {
     },
     get_compare_file_diff: (a) => commitDiff(str(a.to), str(a.filePath), num(a.contextLines, 3)),
     get_stash_untracked: () => [],
+
+    // Network
+    fetch: (a) => mockNetworkOp(typeof a.jobId === "string" ? a.jobId : null, state.scenario.net),
+    pull: (a) => mockNetworkOp(typeof a.jobId === "string" ? a.jobId : null, state.scenario.net),
+    push: (a) => mockNetworkOp(typeof a.jobId === "string" ? a.jobId : null, state.scenario.net),
+    cancel_operation: (a) => mockCancelOperation(str(a.id)),
 
     // Working tree
     ai_detect_providers: () => mockProviders(state.scenario.ai),
