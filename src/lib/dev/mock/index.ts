@@ -16,6 +16,7 @@ function scenarioFromUrl(search: string): Scenario {
     name: q.get("mock") || "repo",
     git: git === "missing" || git === "old" ? git : "ok",
     update: q.get("update") === "1",
+    dup: q.get("dup") === "1",
     lock: q.get("lock") === "1",
     ai: ai === "none" || ai === "error" ? ai : "some",
     aiDelay: Number(q.get("aidelay")) || 900,

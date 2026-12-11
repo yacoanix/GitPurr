@@ -17,6 +17,8 @@ export interface Scenario {
   name: string;
   git: "ok" | "missing" | "old";
   update: boolean;
+  /** `?dup=1` reports another GitPurr install on the machine. */
+  dup: boolean;
   lock: boolean;
   /** What the AI commit message mock reports. */
   ai: AiScenario;
@@ -415,6 +417,11 @@ export function createHandlers(state: MockState): Record<string, Handler> {
       })),
     }),
     update_needs_elevation: () => false,
+    update_uses_backend: () => false,
+    find_other_installs: () =>
+      state.scenario.dup
+        ? [{ path: "C:\\Program Files\\GitPurr", version: "0.18.0", mode: "allUsers" }]
+        : [],
     list_accounts: () => [
       {
         id: "gh-1",

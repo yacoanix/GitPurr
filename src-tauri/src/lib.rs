@@ -2,6 +2,7 @@ mod ai;
 mod commands;
 mod error;
 mod git;
+mod install;
 mod integrations;
 mod launch;
 mod recent;
@@ -56,7 +57,10 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             commands::app::app_info,
             commands::updater::update_needs_elevation,
-            commands::updater::install_update_elevated,
+            commands::updater::update_uses_backend,
+            commands::updater::install_update,
+            commands::updater::find_other_installs,
+            commands::updater::uninstall_other_install,
             commands::system::git_version,
             commands::system::git_identity,
             commands::system::git_check,
