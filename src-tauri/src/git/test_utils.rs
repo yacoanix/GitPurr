@@ -34,6 +34,11 @@ impl Fixture {
 
     /// Writes `file`, stages it and commits on HEAD. Returns the new commit id.
     pub fn commit(&self, file: &str, content: &str, message: &str) -> Oid {
+        self.commit_bytes(file, content.as_bytes(), message)
+    }
+
+    /// [`Fixture::commit`] with raw bytes (any text encoding).
+    pub fn commit_bytes(&self, file: &str, content: &[u8], message: &str) -> Oid {
         std::fs::write(self.dir.path().join(file), content).unwrap();
         let mut index = self.repo.index().unwrap();
         index.add_path(std::path::Path::new(file)).unwrap();

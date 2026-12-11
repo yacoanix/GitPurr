@@ -3,6 +3,7 @@
 use super::blocking;
 use crate::error::AppResult;
 use crate::git::diff::{DiffSettings, FileChange, FileDiff};
+use crate::git::encoding::TextEncoding;
 use crate::git::ops::OpResult;
 use crate::git::stash;
 
@@ -67,13 +68,14 @@ pub async fn get_stash_untracked_diff(
     file_path: String,
     context_lines: Option<u32>,
     ignore_whitespace: Option<bool>,
+    encoding: Option<TextEncoding>,
 ) -> AppResult<FileDiff> {
     blocking(move || {
         stash::stash_untracked_diff(
             &path,
             &sha,
             &file_path,
-            DiffSettings::new(context_lines, ignore_whitespace),
+            DiffSettings::new(context_lines, ignore_whitespace).with_encoding(encoding),
         )
     })
     .await

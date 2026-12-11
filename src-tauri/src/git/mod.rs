@@ -4,6 +4,7 @@ pub mod cli;
 pub mod clone;
 pub mod commit;
 pub mod diff;
+pub mod encoding;
 pub mod gitignore;
 pub mod graph;
 pub mod history;

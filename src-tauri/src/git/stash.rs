@@ -1,11 +1,11 @@
 //! Stash operations through the system git CLI (`stash@{n}` indexes come from `list_refs`).
 
-use git2::{Patch, Repository};
+use git2::Repository;
 
 use crate::error::{AppError, AppResult};
 use crate::git::cli::run_git_env;
 use crate::git::diff::{
-    DiffSettings, FileChange, FileDiff, build_file_diff, changes_of, find_commit, find_delta,
+    DiffSettings, FileChange, FileDiff, changes_of, file_diff_at, find_commit, find_delta,
     trees_diff,
 };
 use crate::git::ops::{NO_EDITOR, OpResult, OperationKind, friendly, operation_kind};
@@ -194,13 +194,10 @@ pub fn stash_untracked_diff(
     let repo = Repository::open(path)?;
     let tree = untracked_tree(&repo, sha)?
         .ok_or_else(|| AppError::Other("the stash has no untracked files".into()))?;
-    let diff = trees_diff(&repo, None, &tree, settings)?;
+    let diff = trees_diff(&repo, None, &tree, settings.clone())?;
     let idx = find_delta(&diff, file_path)
         .ok_or_else(|| AppError::Other(format!("file not in the stash: {file_path}")))?;
-    let Some(patch) = Patch::from_diff(&diff, idx)? else {
-        return Err(AppError::Other(format!("no diff for: {file_path}")));
-    };
-    build_file_diff(&patch)
+    file_diff_at(&repo, &diff, idx, &settings)
 }
 
 #[cfg(test)]

@@ -7,7 +7,7 @@ use serde::Serialize;
 
 use crate::error::{AppError, AppResult};
 use crate::git::diff::{
-    DiffSettings, FileChange, FileDiff, FileStatus, blob_line_stats, build_file_diff, find_delta,
+    DiffSettings, FileChange, FileDiff, FileStatus, blob_line_stats, file_diff_at, find_delta,
     path_of, status_of, submodule_change,
 };
 use crate::git::graph::lossy;
@@ -314,16 +314,13 @@ pub fn get_working_diff_with(
 ) -> AppResult<FileDiff> {
     let repo = Repository::open(path)?;
     let diff = if staged {
-        staged_diff_with(&repo, settings)?
+        staged_diff_with(&repo, settings.clone())?
     } else {
-        unstaged_diff_with(&repo, settings, Some(file_path))?
+        unstaged_diff_with(&repo, settings.clone(), Some(file_path))?
     };
     let idx = find_delta(&diff, file_path)
         .ok_or_else(|| AppError::Other(format!("no changes for: {file_path}")))?;
-    let Some(patch) = Patch::from_diff(&diff, idx)? else {
-        return Err(AppError::Other(format!("no diff for: {file_path}")));
-    };
-    build_file_diff(&patch)
+    file_diff_at(&repo, &diff, idx, &settings)
 }
 
 #[cfg(test)]

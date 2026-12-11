@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import type { TextEncodingArg } from "$lib/api/encoding";
 import type { FileChange, FileDiff } from "$lib/api/diff";
 import type { OpResult } from "$lib/api/ops";
 
@@ -40,6 +41,7 @@ export const getStashUntrackedDiff = (
   filePath: string,
   ignoreWhitespace = false,
   contextLines?: number,
+  encoding?: TextEncodingArg,
 ) =>
   invoke<FileDiff>("get_stash_untracked_diff", {
     path,
@@ -47,4 +49,5 @@ export const getStashUntrackedDiff = (
     filePath,
     contextLines,
     ignoreWhitespace,
+    encoding,
   });

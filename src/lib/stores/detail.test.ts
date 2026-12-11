@@ -182,10 +182,17 @@ describe("RepoDetail", () => {
     d.request("a");
     await vi.advanceTimersByTimeAsync(DEBOUNCE_MS);
     await d.selectFile("a.ts");
-    expect(api.getFileDiff).toHaveBeenLastCalledWith("/r", "a", "a.ts", false);
+    expect(api.getFileDiff).toHaveBeenLastCalledWith(
+      "/r",
+      "a",
+      "a.ts",
+      false,
+      undefined,
+      undefined,
+    );
     prefs.diffIgnoreWhitespace = true;
     await d.reloadDiff();
-    expect(api.getFileDiff).toHaveBeenLastCalledWith("/r", "a", "a.ts", true);
+    expect(api.getFileDiff).toHaveBeenLastCalledWith("/r", "a", "a.ts", true, undefined, undefined);
     prefs.diffIgnoreWhitespace = false;
     await d.reloadDiff();
     expect(api.getFileDiff).toHaveBeenCalledTimes(2);
@@ -202,7 +209,15 @@ describe("RepoDetail", () => {
     expect(d.compare?.to.sha).toBe("z");
     expect(d.files.map((f) => f.path)).toEqual(["c.ts"]);
     await d.selectFile("c.ts");
-    expect(api.getCompareFileDiff).toHaveBeenCalledWith("/r", "a", "z", "c.ts", false);
+    expect(api.getCompareFileDiff).toHaveBeenCalledWith(
+      "/r",
+      "a",
+      "z",
+      "c.ts",
+      false,
+      undefined,
+      undefined,
+    );
     expect(api.getFileDiff).not.toHaveBeenCalled();
     expect(d.diffOpen).toBe(true);
 
@@ -267,7 +282,14 @@ describe("RepoDetail", () => {
     expect(d.files.map((f) => f.path)).toEqual(["a.ts", "b.ts", "new.txt"]);
 
     await d.selectFile("new.txt");
-    expect(stashApi.getStashUntrackedDiff).toHaveBeenCalledWith("/r", "s", "new.txt", false);
+    expect(stashApi.getStashUntrackedDiff).toHaveBeenCalledWith(
+      "/r",
+      "s",
+      "new.txt",
+      false,
+      undefined,
+      undefined,
+    );
     expect(api.getFileDiff).not.toHaveBeenCalled();
     expect(d.diff?.path).toBe("new.txt");
 

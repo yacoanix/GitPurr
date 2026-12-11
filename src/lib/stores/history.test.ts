@@ -87,7 +87,14 @@ describe("RepoHistory", () => {
     expect(api.getFileHistory).toHaveBeenCalledWith("/r", "a.ts", "c3", null, 50);
     expect(h.entries.map((e) => e.sha)).toEqual(["c3", "c2"]);
     expect(h.selectedSha).toBe("c3");
-    expect(diffApi.getFileDiff).toHaveBeenCalledWith("/r", "c3", "a.ts", false);
+    expect(diffApi.getFileDiff).toHaveBeenCalledWith(
+      "/r",
+      "c3",
+      "a.ts",
+      false,
+      undefined,
+      undefined,
+    );
     expect(h.diff?.path).toBe("a.ts");
     expect(h.change).toMatchObject({ status: "modified", additions: 2, deletions: 1 });
     expect(h.listLoading).toBe(false);
@@ -103,13 +110,27 @@ describe("RepoHistory", () => {
     const h = new RepoHistory("/r");
     await h.openHistory("new.ts", null);
     await h.selectEntry("c1");
-    expect(diffApi.getFileDiff).toHaveBeenLastCalledWith("/r", "c1", "old.ts", false);
+    expect(diffApi.getFileDiff).toHaveBeenLastCalledWith(
+      "/r",
+      "c1",
+      "old.ts",
+      false,
+      undefined,
+      undefined,
+    );
     await h.selectEntry("c2");
     expect(diffApi.getFileDiff).toHaveBeenCalledTimes(2);
     prefs.diffIgnoreWhitespace = true;
     h.reload();
     await vi.waitFor(() => expect(diffApi.getFileDiff).toHaveBeenCalledTimes(3));
-    expect(diffApi.getFileDiff).toHaveBeenLastCalledWith("/r", "c2", "new.ts", true);
+    expect(diffApi.getFileDiff).toHaveBeenLastCalledWith(
+      "/r",
+      "c2",
+      "new.ts",
+      true,
+      undefined,
+      undefined,
+    );
   });
 
   it("paginates with the cursor of the previous page", async () => {
@@ -172,7 +193,7 @@ describe("RepoHistory", () => {
     vi.mocked(api.getBlame).mockResolvedValueOnce(result);
     const h = new RepoHistory("/r");
     await h.openBlame("a.ts", null);
-    expect(api.getBlame).toHaveBeenCalledWith("/r", "a.ts", null);
+    expect(api.getBlame).toHaveBeenCalledWith("/r", "a.ts", null, undefined);
     expect(h.mode).toBe("blame");
     expect(h.blame).toBe(result);
 

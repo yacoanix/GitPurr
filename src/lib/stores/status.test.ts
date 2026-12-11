@@ -148,7 +148,14 @@ describe("RepoStatus", () => {
     await s.stage([file("a.txt")]);
     expect(api.stageFiles).toHaveBeenCalledWith("/r", ["a.txt"]);
     expect(s.selection).toEqual({ path: "a.txt", staged: true });
-    expect(api.getWorkingDiff).toHaveBeenLastCalledWith("/r", "a.txt", true, false);
+    expect(api.getWorkingDiff).toHaveBeenLastCalledWith(
+      "/r",
+      "a.txt",
+      true,
+      false,
+      undefined,
+      undefined,
+    );
   });
 
   it("closes the diff when the selected file disappears", async () => {

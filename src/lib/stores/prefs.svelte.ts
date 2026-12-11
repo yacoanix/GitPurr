@@ -9,6 +9,7 @@ import {
 } from "$lib/themes/appearance";
 import { defaultCustom, sanitizeCustom, type CustomTheme } from "$lib/themes/custom";
 import { defaultAiPrefs, parseAiPrefs, type AiPrefs } from "$lib/stores/ai";
+import { isTextEncodingId, type TextEncodingId } from "$lib/api/encoding";
 
 export type FileView = "list" | "tree";
 export type DiffMode = "unified" | "split" | "file";
@@ -76,6 +77,10 @@ export interface Prefs {
   sidebarWidth: number;
   sidebarCollapsed: boolean;
   detailCollapsed: boolean;
+  /** Default text encoding of file contents; repositories may override it. */
+  textEncoding: TextEncodingId;
+  /** Per-repository override of `textEncoding`, keyed by repository path. */
+  repoEncodings: Record<string, TextEncodingId>;
   /** Optional AI commit messages. */
   ai: AiPrefs;
 }
@@ -89,6 +94,16 @@ export function clampSidebarWidth(width: number): number {
 export function clampDetailWidth(width: number, windowWidth: number): number {
   const max = Math.max(DETAIL_MIN_WIDTH, Math.floor(windowWidth / 2));
   return Math.round(Math.min(max, Math.max(DETAIL_MIN_WIDTH, width)));
+}
+
+/** Keeps the valid entries of the stored per-repository encodings. */
+function parseRepoEncodings(raw: unknown): Record<string, TextEncodingId> {
+  const out: Record<string, TextEncodingId> = {};
+  if (!raw || typeof raw !== "object") return out;
+  for (const [repo, id] of Object.entries(raw)) {
+    if (isTextEncodingId(id)) out[repo] = id;
+  }
+  return out;
 }
 
 /** Parses stored preferences, ignoring anything invalid. */
@@ -121,6 +136,8 @@ export function parsePrefs(raw: string | null | undefined, legacyTheme?: string 
     sidebarWidth: SIDEBAR_DEFAULT_WIDTH,
     sidebarCollapsed: false,
     detailCollapsed: false,
+    textEncoding: "auto",
+    repoEncodings: {},
     ai: defaultAiPrefs(),
   };
   try {
@@ -166,6 +183,8 @@ export function parsePrefs(raw: string | null | undefined, legacyTheme?: string 
       }
       if (typeof s.sidebarCollapsed === "boolean") prefs.sidebarCollapsed = s.sidebarCollapsed;
       if (typeof s.detailCollapsed === "boolean") prefs.detailCollapsed = s.detailCollapsed;
+      if (isTextEncodingId(s.textEncoding)) prefs.textEncoding = s.textEncoding;
+      prefs.repoEncodings = parseRepoEncodings(s.repoEncodings);
       prefs.ai = parseAiPrefs(s.ai);
     }
   } catch {
@@ -204,7 +223,7 @@ export function savePrefs(): void {
 /** Context lines that make a diff cover the whole file (the backend caps the total lines). */
 export const FULL_CONTEXT = 1_000_000;
 
-/** Optional trailing `contextLines` argument: the whole file in file view, none otherwise. */
-export function diffContextArgs(): [] | [number] {
-  return prefs.diffMode === "file" ? [FULL_CONTEXT] : [];
+/** Context lines argument of a diff request: the whole file in file view, else the default. */
+export function diffContextLines(): number | undefined {
+  return prefs.diffMode === "file" ? FULL_CONTEXT : undefined;
 }

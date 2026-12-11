@@ -109,6 +109,8 @@ describe("prefs", () => {
       sidebarWidth: 240,
       sidebarCollapsed: false,
       detailCollapsed: false,
+      textEncoding: "auto",
+      repoEncodings: {},
       ai: defaultAiPrefs(),
     });
   });

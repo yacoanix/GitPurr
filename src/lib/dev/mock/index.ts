@@ -22,6 +22,7 @@ function scenarioFromUrl(search: string): Scenario {
     net: q.get("net") === "hang" ? "hang" : "ok",
     delay: Number(q.get("delay")) || 0,
     op: q.get("op") === "merge" ? "merge" : "none",
+    enc: q.get("enc") === "1",
   };
 }
 
