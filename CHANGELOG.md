@@ -3,6 +3,16 @@
 All notable changes to this project are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/) and the project uses [SemVer](https://semver.org/).
 
+## [0.19.0-beta.1] - 2026-12-11
+
+### Features
+
+- **core**: Add a log file and copy diagnostics (#88)
+
+### Documentation
+
+- **core**: Add a security policy (#87)
+
 ## [0.18.0-beta.3] - 2026-12-11
 
 ### Bug Fixes
