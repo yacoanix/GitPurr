@@ -91,4 +91,13 @@ describe("MockWip", () => {
     expect(after.unstaged.some((f) => f.path === path)).toBe(false);
     expect(after.staged.some((f) => f.path === path)).toBe(true);
   });
+
+  it("can keep only the new untracked files", () => {
+    const wip = new MockWip();
+    wip.keepOnlyUntracked();
+    const s = wip.status();
+    expect(s.staged).toHaveLength(0);
+    expect(s.unstaged.length).toBeGreaterThan(0);
+    expect(s.unstaged.every((f) => f.status === "added")).toBe(true);
+  });
 });

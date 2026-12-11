@@ -123,6 +123,7 @@
   "discardAll.untrackedKept": "Archivos sin seguimiento: {count} (se conservarán)",
   "discardAll.untrackedDeleted": "Archivos sin seguimiento: {count} (se eliminarán)",
   "discardAll.includeUntracked": "Eliminar también los archivos nuevos sin seguimiento",
+  "discardAll.onlyUntracked": "Solo cambiaron archivos nuevos sin seguimiento. Marca la casilla para eliminarlos.",
   "discardAll.inProgress": "Hay un merge, rebase, cherry-pick o revert en curso. Usa Abortar para cancelarlo en lugar de descartar los cambios.",
   "discardAll.continue": "Continuar",
   "discardAll.final.title": "¿Seguro?",

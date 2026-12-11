@@ -457,6 +457,8 @@ const scenes = [
     ["step1", "", false, 1],
     ["step1-untracked", "", true, 1],
     ["step1-merge", "&op=merge", false, 1],
+    ["step1-only-untracked", "&wip=untracked", false, 1],
+    ["step1-only-untracked-ticked", "&wip=untracked", true, 1],
     ["countdown", "", false, 2],
     ["ready", "", false, 3],
     ["ready-untracked", "", true, 3],

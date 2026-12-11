@@ -42,6 +42,11 @@ export class MockWip {
     };
   }
 
+  /** Drops everything but the new untracked files (idempotent). */
+  keepOnlyUntracked(): void {
+    this.files = this.files.filter((f) => f.head === null && f.index === null);
+  }
+
   /** Adds the Windows-1252 file (first in the list) unless it is already there. */
   addEncodingFixture(): void {
     if (this.files.some((f) => f.path === LATIN1_PATH)) return;

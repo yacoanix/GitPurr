@@ -23,6 +23,7 @@ function scenarioFromUrl(search: string): Scenario {
     delay: Number(q.get("delay")) || 0,
     op: q.get("op") === "merge" ? "merge" : "none",
     enc: q.get("enc") === "1",
+    untrackedOnly: q.get("wip") === "untracked",
   };
 }
 

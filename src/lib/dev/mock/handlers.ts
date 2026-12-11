@@ -28,6 +28,8 @@ export interface Scenario {
   op: "none" | "merge";
   /** `?enc=1` adds a Windows-1252 file to the working tree. */
   enc: boolean;
+  /** `?wip=untracked` leaves only new untracked files in the working tree. */
+  untrackedOnly: boolean;
 
   /** Whether fetch, pull and push finish at once or stay pending until cancelled. */
   net: NetScenario;
@@ -328,6 +330,7 @@ export function createHandlers(state: MockState): Record<string, Handler> {
   const src = (a: Args): Source => {
     const source = sourceFor_(str(a.path ?? a.repoPath));
     if (state.scenario.enc) source.wip.addEncodingFixture();
+    if (state.scenario.untrackedOnly) source.wip.keepOnlyUntracked();
     return source;
   };
   const gitCheck = (): GitCheck => {
