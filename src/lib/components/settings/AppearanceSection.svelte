@@ -1,6 +1,7 @@
 <script lang="ts">
   import { t } from "$lib/i18n";
   import { ROW_HEIGHT_OPTIONS } from "$lib/components/graph/constants";
+  import { effectiveRowHeight } from "$lib/components/graph/rowheight.svelte";
   import {
     DATE_FORMATS,
     DIFF_MODES,
@@ -77,7 +78,10 @@
   >
     {#each ROW_KEYS as key (key)}
       <option value={ROW_HEIGHT_OPTIONS[key]}>
-        {t(`settings.rowHeight.${key}`)} ({ROW_HEIGHT_OPTIONS[key]}px)
+        {t(`settings.rowHeight.${key}`)} ({effectiveRowHeight(
+          ROW_HEIGHT_OPTIONS[key],
+          prefs.density,
+        )}px)
       </option>
     {/each}
   </select>
