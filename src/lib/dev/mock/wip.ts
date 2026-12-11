@@ -42,9 +42,24 @@ export class MockWip {
     };
   }
 
-  diff(path: string, staged: boolean, context = 3): FileDiff {
+  /** Adds the Windows-1252 file (first in the list) unless it is already there. */
+  addEncodingFixture(): void {
+    if (this.files.some((f) => f.path === LATIN1_PATH)) return;
+    this.files.unshift({
+      path: LATIN1_PATH,
+      oldPath: null,
+      head: LATIN1_HEAD,
+      index: LATIN1_HEAD,
+      work: LATIN1_WORK,
+    });
+  }
+
+  /** `encoding` is the mode the frontend asked the file to be decoded with. */
+  diff(path: string, staged: boolean, context = 3, encoding = "auto"): FileDiff {
     const f = this.files.find((x) => x.path === path);
     if (!f) return makeDiff(path, null, "modified", [], []);
+    const dec = (lines: string[] | null): string[] =>
+      (f.path === LATIN1_PATH ? decodeLatin1(lines, encoding) : lines) ?? [];
     if (staged) {
       const status =
         f.head === null
@@ -54,10 +69,10 @@ export class MockWip {
             : f.oldPath
               ? "renamed"
               : "modified";
-      return makeDiff(f.path, f.oldPath, status, f.head ?? [], f.index ?? [], context);
+      return makeDiff(f.path, f.oldPath, status, dec(f.head), dec(f.index), context);
     }
     const status = f.index === null ? "added" : f.work === null ? "deleted" : "modified";
-    return makeDiff(f.path, null, status, f.index ?? [], f.work ?? [], context);
+    return makeDiff(f.path, null, status, dec(f.index), dec(f.work), context);
   }
 
   stage(paths: string[]): void {
@@ -79,6 +94,34 @@ export class MockWip {
   unstageAll(): void {
     this.unstage(this.files.map((f) => f.path));
   }
+}
+
+/** Windows-1252 file of the mocked working tree (added with `?enc=1`). */
+const LATIN1_PATH = "docs/notas-windows-1252.txt";
+
+const LATIN1_HEAD = [
+  "Notas de configuración",
+  "",
+  "Última revisión: diciembre",
+  "Señal de salida: canción, niño, café",
+  "Precio de la licencia: 5 € al año",
+  "Contacto: Ángel Muñoz <angel@example.dev>",
+];
+const LATIN1_WORK = [
+  "Notas de configuración",
+  "",
+  "Última revisión: enero, información actualizada",
+  "Señal de salida: canción, niño, café y té",
+  "Precio de la licencia: 5 € al año",
+  "Contacto: Ángel Muñoz <angel@example.dev>",
+  "Está prohibido el uso sin autorización.",
+];
+
+/** What the file written in Windows-1252 looks like when decoded with `mode`. */
+function decodeLatin1(lines: string[] | null, mode: string): string[] | null {
+  if (!lines) return lines;
+  const readable = ["auto", "windows-1252", "iso-8859-1", "iso-8859-15"].includes(mode);
+  return readable ? lines : lines.map((l) => l.replace(/[\u0080-￿]/g, "�"));
 }
 
 function buildFiles(): WipFile[] {

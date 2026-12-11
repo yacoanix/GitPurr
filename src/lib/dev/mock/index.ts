@@ -21,6 +21,7 @@ function scenarioFromUrl(search: string): Scenario {
     aiDelay: Number(q.get("aidelay")) || 900,
     net: q.get("net") === "hang" ? "hang" : "ok",
     delay: Number(q.get("delay")) || 0,
+    enc: q.get("enc") === "1",
   };
 }
 

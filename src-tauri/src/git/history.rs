@@ -13,6 +13,7 @@ use serde::Serialize;
 use crate::error::{AppError, AppResult};
 use crate::git::cli::run_git;
 use crate::git::diff::{FileStatus, find_commit, path_of};
+use crate::git::encoding::{self, TextEncoding};
 use crate::git::graph::lossy;
 
 /// Commits examined per request before returning a partial page.
@@ -293,7 +294,18 @@ pub struct BlameResult {
 }
 
 /// Blames `file_path` as of `sha` (HEAD when `None`).
+#[cfg(test)]
 pub fn blame_file(path: &str, file_path: &str, sha: Option<&str>) -> AppResult<BlameResult> {
+    blame_file_with(path, file_path, sha, None)
+}
+
+/// [`blame_file`] decoding the file with the given text encoding setting.
+pub fn blame_file_with(
+    path: &str,
+    file_path: &str,
+    sha: Option<&str>,
+    setting: Option<&TextEncoding>,
+) -> AppResult<BlameResult> {
     let repo = Repository::open(path)?;
     let commit = match sha {
         Some(sha) => find_commit(&repo, sha)?,
@@ -318,10 +330,18 @@ pub fn blame_file(path: &str, file_path: &str, sha: Option<&str>) -> AppResult<B
         is_binary,
         too_large,
     };
-    if blob.is_binary() {
+    let enc = encoding::resolve(&repo, file_path, setting, blob.content());
+    let text = if encoding::is_wide(enc) {
+        // git calls UTF-16 binary; the text is decoded from the whole blob.
+        encoding::decode_wide(blob.content(), enc).map(|w| w.text)
+    } else if blob.is_binary() {
+        None
+    } else {
+        Some(encoding::decode(blob.content(), enc))
+    };
+    let Some(text) = text else {
         return Ok(empty(true, false));
-    }
-    let text = lossy(blob.content());
+    };
     let lines: Vec<String> = text
         .split_inclusive('\n')
         .map(|l| {

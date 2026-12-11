@@ -11,7 +11,11 @@
     type GitVersion,
   } from "$lib/api/system";
   import { recheckGit } from "$lib/stores/firstrun.svelte";
+  import { TEXT_ENCODING_IDS, isTextEncodingId, type TextEncodingId } from "$lib/api/encoding";
+  import { repoEncoding } from "$lib/stores/encoding.svelte";
+  import { prefs } from "$lib/stores/prefs.svelte";
   import { activeTab } from "$lib/stores/repos.svelte";
+  import { setRepoEncoding, setTextEncoding } from "$lib/stores/settings.svelte";
   import SettingsRow from "./SettingsRow.svelte";
 
   let version = $state<GitVersion | null>(null);
@@ -96,6 +100,38 @@
   </SettingsRow>
 {/if}
 <p class="hint">{t("settings.git.hint")}</p>
+
+<h4>{t("settings.encoding.title")}</h4>
+<SettingsRow label={t("settings.encoding.global")} hint={t("settings.encoding.global.hint")}>
+  <select
+    value={prefs.textEncoding}
+    onchange={(e) => setTextEncoding(e.currentTarget.value as TextEncodingId)}
+  >
+    {#each TEXT_ENCODING_IDS as id (id)}
+      <option value={id}>{t(`encoding.${id}`)}</option>
+    {/each}
+  </select>
+</SettingsRow>
+{#if tab}
+  <SettingsRow
+    label={t("settings.encoding.repo", { repo: tab.info.name })}
+    hint={t("settings.encoding.repo.hint")}
+  >
+    <select
+      value={repoEncoding(tab.id) ?? ""}
+      onchange={(e) => {
+        const value = e.currentTarget.value;
+        setRepoEncoding(tab.id, isTextEncodingId(value) ? value : null);
+      }}
+    >
+      <option value="">{t("settings.encoding.inherit")}</option>
+      {#each TEXT_ENCODING_IDS as id (id)}
+        <option value={id}>{t(`encoding.${id}`)}</option>
+      {/each}
+    </select>
+  </SettingsRow>
+{/if}
+<p class="hint">{t("settings.encoding.hint")}</p>
 
 <style>
   h4 {

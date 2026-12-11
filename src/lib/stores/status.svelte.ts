@@ -21,7 +21,8 @@ import { t, type MessageKey } from "$lib/i18n";
 import { askConfirm } from "$lib/stores/dialogs.svelte";
 import { getGraph, loadGraphFor } from "$lib/stores/graph.svelte";
 import { beginBusy } from "$lib/stores/busy.svelte";
-import { diffContextArgs, prefs } from "$lib/stores/prefs.svelte";
+import { encodingFor } from "$lib/stores/encoding.svelte";
+import { diffContextLines, prefs } from "$lib/stores/prefs.svelte";
 import { repos } from "$lib/stores/repos.svelte";
 import { getOrCreate } from "$lib/stores/registry.svelte";
 
@@ -278,7 +279,8 @@ export class RepoStatus {
         sel.path,
         sel.staged,
         prefs.diffIgnoreWhitespace,
-        ...diffContextArgs(),
+        diffContextLines(),
+        encodingFor(this.path, sel.path),
       );
       if (generation !== this.diffGeneration) return;
       this.diff = diff;
@@ -433,7 +435,10 @@ export class RepoStatus {
 
   /** Stage / unstage / discard a hunk or lines of the file shown in the diff view. */
   applyPatch(selection: PatchSelection): Promise<boolean> {
-    return this.act(() => applyPatchSelection(this.path, selection), { kind: "patch" });
+    const encoding = selection.encoding ?? encodingFor(this.path, selection.filePath);
+    return this.act(() => applyPatchSelection(this.path, { ...selection, encoding }), {
+      kind: "patch",
+    });
   }
 }
 

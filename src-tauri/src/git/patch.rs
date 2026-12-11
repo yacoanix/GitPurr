@@ -238,6 +238,96 @@ pub fn build_patch(
     Ok(out)
 }
 
+/// Applies a one-hunk patch made by [`build_patch`] to `base` text. With `reverse` the
+/// patch is undone: `base` is the new side and the old side comes out. Used for files that
+/// `git apply` cannot patch (UTF-16).
+pub fn apply_to_text(base: &str, patch: &[u8], reverse: bool) -> AppResult<String> {
+    let stale = || AppError::Other("the file changed since the diff was loaded".into());
+    let patch = std::str::from_utf8(patch).map_err(|_| stale())?;
+    let mut lines = patch.split_inclusive('\n');
+    let header = lines
+        .by_ref()
+        .find(|l| l.starts_with("@@ "))
+        .ok_or_else(stale)?;
+    let ranges = header
+        .trim_start_matches("@@ ")
+        .split(" @@")
+        .next()
+        .ok_or_else(stale)?;
+    let mut nums = ranges
+        .split(' ')
+        .flat_map(|r| r[1..].split(','))
+        .map(|n| n.parse::<usize>().ok());
+    let mut next = || nums.next().flatten();
+    let (old_start, old_len) = (next().ok_or_else(stale)?, next().unwrap_or(1));
+    let (new_start, new_len) = (next().ok_or_else(stale)?, next().unwrap_or(1));
+    let (start, len) = if reverse {
+        (new_start, new_len)
+    } else {
+        (old_start, old_len)
+    };
+
+    // Lines of the text the patch applies to (`from`) and of the text it produces (`to`).
+    let mut from: Vec<String> = Vec::new();
+    let mut to: Vec<String> = Vec::new();
+    #[derive(Clone, Copy, PartialEq)]
+    enum Side {
+        Both,
+        From,
+        To,
+    }
+    let mut last = Side::Both;
+    for line in lines {
+        let (mark, body) = line.split_at(1);
+        let side = match (mark, reverse) {
+            (" ", _) => Side::Both,
+            ("-", false) | ("+", true) => Side::From,
+            ("+", false) | ("-", true) => Side::To,
+            ("\\", _) => {
+                // No newline at the end of the line before.
+                let strip = |v: &mut Vec<String>| {
+                    if let Some(l) = v.last_mut() {
+                        *l = l.trim_end_matches('\n').to_string();
+                    }
+                };
+                if last != Side::To {
+                    strip(&mut from);
+                }
+                if last != Side::From {
+                    strip(&mut to);
+                }
+                continue;
+            }
+            _ => continue,
+        };
+        last = side;
+        if side != Side::To {
+            from.push(body.to_string());
+        }
+        if side != Side::From {
+            to.push(body.to_string());
+        }
+    }
+
+    let base_lines: Vec<&str> = base.split_inclusive('\n').collect();
+    let first = if len == 0 { start } else { start - 1 };
+    let end = first + from.len();
+    if from.len() != len
+        || end > base_lines.len()
+        || base_lines[first..end]
+            .iter()
+            .zip(&from)
+            .any(|(a, b)| a != b)
+    {
+        return Err(stale());
+    }
+    let mut out = String::with_capacity(base.len());
+    base_lines[..first].iter().for_each(|l| out.push_str(l));
+    to.iter().for_each(|l| out.push_str(l));
+    base_lines[end..].iter().for_each(|l| out.push_str(l));
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -288,6 +378,54 @@ mod tests {
                 ]),
             },
         )
+    }
+
+    #[test]
+    fn applies_a_patch_to_text_in_both_directions() {
+        let old = "a\nb\nc\nd\n";
+        let new = "a\nB\nc\nd\n";
+        let f = file(
+            FileKind::Modified,
+            RawHunk {
+                old_start: 1,
+                old_lines: 4,
+                new_start: 1,
+                new_lines: 4,
+                lines: lines(&[
+                    (Context, "a"),
+                    (Del, "b"),
+                    (Add, "B"),
+                    (Context, "c"),
+                    (Context, "d"),
+                ]),
+            },
+        );
+        let p = build_patch(&f, 0, None, Direction::Forward).unwrap();
+        assert_eq!(apply_to_text(old, &p, false).unwrap(), new);
+        let p = build_patch(&f, 0, None, Direction::Reverse).unwrap();
+        assert_eq!(apply_to_text(new, &p, true).unwrap(), old);
+        // A text that no longer matches is rejected.
+        assert!(apply_to_text("a\nx\nc\nd\n", &p, true).is_err());
+    }
+
+    #[test]
+    fn applies_a_patch_that_adds_a_final_line_without_newline() {
+        let f = file(
+            FileKind::Modified,
+            RawHunk {
+                old_start: 1,
+                old_lines: 1,
+                new_start: 1,
+                new_lines: 2,
+                lines: vec![
+                    RawLine::new(Context, "a\n"),
+                    RawLine::new(Add, "b"),
+                    RawLine::new(NoEol, ""),
+                ],
+            },
+        );
+        let p = build_patch(&f, 0, None, Direction::Forward).unwrap();
+        assert_eq!(apply_to_text("a\n", &p, false).unwrap(), "a\nb");
     }
 
     #[test]

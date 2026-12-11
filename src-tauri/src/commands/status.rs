@@ -2,6 +2,7 @@
 
 use crate::error::{AppError, AppResult};
 use crate::git::diff::{DiffSettings, FileDiff};
+use crate::git::encoding::TextEncoding;
 use crate::git::staging::{self, PatchAction};
 use crate::git::status::{self, WorkingStatus};
 
@@ -29,8 +30,9 @@ pub async fn get_working_diff(
     staged: bool,
     context_lines: Option<u32>,
     ignore_whitespace: Option<bool>,
+    encoding: Option<TextEncoding>,
 ) -> AppResult<FileDiff> {
-    let settings = DiffSettings::new(context_lines, ignore_whitespace);
+    let settings = DiffSettings::new(context_lines, ignore_whitespace).with_encoding(encoding);
     blocking(move || status::get_working_diff_with(&path, &file_path, staged, settings)).await
 }
 
@@ -68,16 +70,18 @@ pub async fn apply_patch_selection(
     hunk_index: u32,
     hunk_header: Option<String>,
     line_indices: Option<Vec<u32>>,
+    encoding: Option<TextEncoding>,
     action: PatchAction,
 ) -> AppResult<()> {
     blocking(move || {
-        staging::apply_patch_selection(
+        staging::apply_patch_selection_with(
             &path,
             &file_path,
             staged,
             hunk_index as usize,
             hunk_header.as_deref(),
             line_indices.as_deref(),
+            encoding.as_ref(),
             action,
         )
     })
