@@ -123,6 +123,7 @@
   "discardAll.untrackedKept": "Untracked files: {count} (will be kept)",
   "discardAll.untrackedDeleted": "Untracked files: {count} (will be deleted)",
   "discardAll.includeUntracked": "Also delete new untracked files",
+  "discardAll.onlyUntracked": "Only new untracked files changed. Tick the box to delete them.",
   "discardAll.inProgress": "A merge, rebase, cherry-pick or revert is in progress. Use Abort to cancel it instead of discarding the changes.",
   "discardAll.continue": "Continue",
   "discardAll.final.title": "Are you sure?",

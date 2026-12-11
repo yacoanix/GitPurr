@@ -1,7 +1,13 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { t } from "$lib/i18n";
-  import { DISCARD_DELAY_MS, remainingDelay, type DiscardSummary } from "./discardall";
+  import {
+    DISCARD_DELAY_MS,
+    canContinueDiscard,
+    onlyUntrackedKept,
+    remainingDelay,
+    type DiscardSummary,
+  } from "./discardall";
 
   interface Props {
     summary: DiscardSummary;
@@ -23,6 +29,9 @@
   const left = $derived(remainingDelay(startedAt, now));
   const ready = $derived(step === 2 && left === 0);
   const progress = $derived(Math.round(((DISCARD_DELAY_MS - left) / DISCARD_DELAY_MS) * 100));
+
+  const canContinue = $derived(canContinueDiscard(summary, includeUntracked));
+  const untrackedOnly = $derived(onlyUntrackedKept(summary, includeUntracked));
 
   const lines = $derived.by(() => {
     const out: string[] = [];
@@ -94,12 +103,15 @@
             <span>{t("discardAll.includeUntracked")}</span>
           </label>
         {/if}
+        {#if untrackedOnly}
+          <p class="hint">{t("discardAll.onlyUntracked")}</p>
+        {/if}
       {/if}
       <div class="actions">
         <button class="btn" bind:this={cancelButton} onclick={oncancel}>
           {t("dialog.cancel")}
         </button>
-        <button class="btn danger" disabled={inProgress} onclick={next}>
+        <button class="btn danger" disabled={inProgress || !canContinue} onclick={next}>
           {t("discardAll.continue")}
         </button>
       </div>
@@ -160,6 +172,9 @@
     line-height: 1.5;
     color: var(--text-muted);
     overflow-wrap: anywhere;
+  }
+  p.hint {
+    margin-top: -4px;
   }
   p.warn {
     color: var(--status-deleted);

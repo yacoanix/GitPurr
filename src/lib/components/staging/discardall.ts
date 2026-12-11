@@ -34,3 +34,16 @@ export function remainingDelay(startedAt: number, now: number, delay = DISCARD_D
 export function canConfirmDiscard(startedAt: number, now: number, delay = DISCARD_DELAY_MS) {
   return remainingDelay(startedAt, now, delay) === 0;
 }
+
+/**
+ * Whether the dialog can move past step 1. When the only changes are new untracked files and
+ * they are not going to be deleted, there is nothing to discard.
+ */
+export function canContinueDiscard(summary: DiscardSummary, includeUntracked: boolean): boolean {
+  return summary.total > 0 && (includeUntracked || summary.total > summary.untracked);
+}
+
+/** True when the only changes are untracked files and the delete option is off. */
+export function onlyUntrackedKept(summary: DiscardSummary, includeUntracked: boolean): boolean {
+  return summary.untracked > 0 && summary.total === summary.untracked && !includeUntracked;
+}

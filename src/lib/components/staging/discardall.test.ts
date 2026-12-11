@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import type { FileChange } from "$lib/api/diff";
 import {
   DISCARD_DELAY_MS,
+  canContinueDiscard,
+  onlyUntrackedKept,
   canConfirmDiscard,
   remainingDelay,
   summarizeChanges,
@@ -44,5 +46,34 @@ describe("final confirmation delay", () => {
     expect(remainingDelay(0, 500)).toBe(DISCARD_DELAY_MS - 500);
     expect(remainingDelay(0, 99_999)).toBe(0);
     expect(remainingDelay(1000, 0)).toBe(DISCARD_DELAY_MS);
+  });
+});
+
+describe("canContinueDiscard", () => {
+  const sum = (modified: number, staged: number, untracked: number) => ({
+    modified,
+    staged,
+    untracked,
+    total: modified + staged + untracked,
+  });
+
+  it("blocks when only untracked files changed and the option is off", () => {
+    expect(canContinueDiscard(sum(0, 0, 3), false)).toBe(false);
+    expect(onlyUntrackedKept(sum(0, 0, 3), false)).toBe(true);
+  });
+
+  it("allows it once the untracked option is ticked", () => {
+    expect(canContinueDiscard(sum(0, 0, 3), true)).toBe(true);
+    expect(onlyUntrackedKept(sum(0, 0, 3), true)).toBe(false);
+  });
+
+  it("allows it when tracked or staged changes exist", () => {
+    expect(canContinueDiscard(sum(1, 0, 3), false)).toBe(true);
+    expect(canContinueDiscard(sum(0, 2, 1), false)).toBe(true);
+    expect(onlyUntrackedKept(sum(0, 2, 1), false)).toBe(false);
+  });
+
+  it("blocks when there is nothing at all", () => {
+    expect(canContinueDiscard(sum(0, 0, 0), true)).toBe(false);
   });
 });
