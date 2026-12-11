@@ -33,11 +33,21 @@ export interface ProgressEvent {
 
 export const PROGRESS_EVENT = "op://progress";
 
-export const fetchRemote = (path: string, remote: string | null, prune: boolean) =>
-  invoke<void>("fetch", { path, remote, prune });
+/** Fresh id to register a fetch, pull or push under, so that it can be cancelled. */
+export const newJobId = (): string => crypto.randomUUID();
 
-export const pull = (path: string, mode: PullMode | null) =>
-  invoke<OpResult>("pull", { path, mode });
+/** Stops the running fetch, pull or push registered under `id`; its call fails with `cancelled`. */
+export const cancelOperation = (id: string) => invoke<boolean>("cancel_operation", { id });
+
+export const fetchRemote = (
+  path: string,
+  remote: string | null,
+  prune: boolean,
+  jobId: string | null = null,
+) => invoke<void>("fetch", { path, remote, prune, jobId });
+
+export const pull = (path: string, mode: PullMode | null, jobId: string | null = null) =>
+  invoke<OpResult>("pull", { path, mode, jobId });
 
 export interface PushOptions {
   branch?: string | null;
@@ -46,13 +56,14 @@ export interface PushOptions {
   force?: ForceMode;
 }
 
-export const push = (path: string, options: PushOptions = {}) =>
+export const push = (path: string, options: PushOptions = {}, jobId: string | null = null) =>
   invoke<void>("push", {
     path,
     branch: options.branch ?? null,
     remote: options.remote ?? null,
     setUpstream: options.setUpstream ?? false,
     force: options.force ?? "none",
+    jobId,
   });
 
 export const listRemotes = (path: string) => invoke<RemoteInfo[]>("list_remotes", { path });

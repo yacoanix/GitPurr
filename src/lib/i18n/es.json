@@ -387,6 +387,7 @@
   "ops.label.stashDrop": "Eliminar stash",
   "ops.label.stashBranch": "Rama desde stash",
   "ops.label.remote": "Gestionar remoto",
+  "ops.cancelled": "{op} cancelado",
   "ops.done.fetch": "Fetch de {name} completado",
   "ops.done.pull": "Pull de la rama actual completado",
   "ops.done.push": "Push completado",

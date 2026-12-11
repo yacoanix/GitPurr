@@ -19,6 +19,7 @@ function scenarioFromUrl(search: string): Scenario {
     lock: q.get("lock") === "1",
     ai: ai === "none" || ai === "error" ? ai : "some",
     aiDelay: Number(q.get("aidelay")) || 900,
+    net: q.get("net") === "hang" ? "hang" : "ok",
     delay: Number(q.get("delay")) || 0,
     op: q.get("op") === "merge" ? "merge" : "none",
   };

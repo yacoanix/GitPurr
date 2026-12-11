@@ -387,6 +387,7 @@
   "ops.label.stashDrop": "Drop stash",
   "ops.label.stashBranch": "Branch from stash",
   "ops.label.remote": "Manage remote",
+  "ops.cancelled": "{op} cancelled",
   "ops.done.fetch": "Fetched {name}",
   "ops.done.pull": "Pulled the current branch",
   "ops.done.push": "Pushed",

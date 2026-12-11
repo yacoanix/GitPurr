@@ -19,6 +19,7 @@
     showDropMenu,
   } from "$lib/stores/menuactions";
   import { getRepoOps } from "$lib/stores/ops.svelte";
+  import { switchToRemoteAndPull } from "$lib/stores/branchactions";
   import { openPublish } from "$lib/stores/repodialogs.svelte";
   import SidebarSection from "./SidebarSection.svelte";
   import PullRequestsSection from "./PullRequestsSection.svelte";
@@ -122,7 +123,7 @@
   function checkout(name: string, remote: boolean) {
     const ops = tab ? getRepoOps(tab.id) : null;
     if (!ops || ops.locked) return;
-    void (remote ? ops.checkoutRemote(name) : ops.checkout(name));
+    void (remote ? switchToRemoteAndPull(ops.path, name) : ops.checkout(name));
   }
 
   function select(key: string, sha: string) {

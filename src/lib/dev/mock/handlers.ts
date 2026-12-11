@@ -6,6 +6,7 @@ import type { GitCheck, GitVersion } from "$lib/api/system";
 import { mockCancel, mockGenerate, mockProviders, type AiScenario } from "./ai";
 import { changeOf, makeDiff, sourceFor } from "./diffs";
 import { HUGE_TOTAL, hugeIndex, hugeRow, hugeSha } from "./huge";
+import { mockCancelOperation, mockNetworkOp, type NetScenario } from "./net";
 import { mulberry32, pick } from "./prng";
 import { AUTHORS, buildRepo, type MockRepo } from "./repo";
 import { MockWip } from "./wip";
@@ -25,6 +26,8 @@ export interface Scenario {
   delay: number;
   /** `?op=merge` reports a merge in progress. */
   op: "none" | "merge";
+  /** Whether fetch, pull and push finish at once or stay pending until cancelled. */
+  net: NetScenario;
 }
 
 interface Source {
@@ -567,6 +570,12 @@ export function createHandlers(state: MockState): Record<string, Handler> {
     get_compare_file_diff: (a) => commitDiff(str(a.to), str(a.filePath), num(a.contextLines, 3)),
     get_stash_untracked: () => [],
 
+    // Network
+    fetch: (a) => mockNetworkOp(typeof a.jobId === "string" ? a.jobId : null, state.scenario.net),
+    pull: (a) => mockNetworkOp(typeof a.jobId === "string" ? a.jobId : null, state.scenario.net),
+    push: (a) => mockNetworkOp(typeof a.jobId === "string" ? a.jobId : null, state.scenario.net),
+    cancel_operation: (a) => mockCancelOperation(str(a.id)),
+
     // Working tree
     ai_detect_providers: () => mockProviders(state.scenario.ai),
     ai_generate_commit_message: (a) =>
@@ -586,8 +595,6 @@ export function createHandlers(state: MockState): Record<string, Handler> {
     },
     unstage_all: (a) => src(a).wip.unstageAll(),
     discard_files: (a) => src(a).wip.discard((a.paths as string[]) ?? []),
-    // Only reached after `?delay=` (a slow fetch keeps the repository busy).
-    fetch: () => null,
     discard_all_changes: (a) => {
       src(a).wip.discardAll(a.includeUntracked === true);
       return "gitpurr: backup before discarding all changes";
