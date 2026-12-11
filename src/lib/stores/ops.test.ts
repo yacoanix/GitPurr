@@ -33,7 +33,7 @@ import * as api from "$lib/api/ops";
 import { setLocale } from "$lib/i18n";
 import { askConfirm } from "$lib/stores/dialogs.svelte";
 import { loadGraphFor } from "$lib/stores/graph.svelte";
-import { getRepoOps, opsUi, resetOps } from "./ops.svelte";
+import { ensureOps, getRepoOps, opsUi, resetOps } from "./ops.svelte";
 
 const idle = api.IDLE_STATE;
 const mergeState: api.OperationState = {
@@ -323,5 +323,22 @@ describe("undo and redo", () => {
     const out = await ops.undo();
     expect(out.ok).toBe(false);
     expect(api.undoLast).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("ensureOps", () => {
+  it("loads the operation state when another consumer created the ops first", async () => {
+    vi.mocked(api.getOperationState).mockResolvedValue(mergeState);
+    const ops = getRepoOps("/r"); // e.g. the toolbar of a restored tab
+    expect(ops.state.kind).toBe("none");
+    ensureOps("/r");
+    await vi.waitFor(() => expect(ops.state.kind).toBe("merge"));
+  });
+
+  it("does not refresh twice", async () => {
+    getRepoOps("/r");
+    ensureOps("/r");
+    ensureOps("/r");
+    await vi.waitFor(() => expect(api.getOperationState).toHaveBeenCalledTimes(1));
   });
 });
