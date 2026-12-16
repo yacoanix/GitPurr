@@ -32,6 +32,7 @@
   "welcome.remove": "Remove from recents",
   "welcome.drop": "Drop a folder to open it",
   "tabs.new": "Open repository",
+  "tabs.start": "New tab",
   "tabs.close": "Close tab",
   "error.open": "Could not open repository: {message}",
   "error.refs": "Could not read branches and tags: {message}",
