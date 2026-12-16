@@ -1148,6 +1148,7 @@
   "ai.error.cancelled": "Cancelled.",
   "ai.error.aiUnavailable": "The tool or model server is not available. Check that it is installed and running.",
   "ai.error.aiEmpty": "The tool returned no message. Try again.",
+  "ai.error.aiBrokenTool": "The tool started as a bare JavaScript runtime instead of running. Reinstall it and try again; the path below is the file that was run.",
   "ai.error.other": "Could not generate a message.",
   "ai.provider.claude": "Claude Code",
   "ai.provider.codex": "OpenAI Codex CLI",
