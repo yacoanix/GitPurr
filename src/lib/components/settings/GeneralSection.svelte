@@ -17,6 +17,7 @@
     setCloneProtocol,
     setConfirmDestructive,
     setFetchPrune,
+    setPullAutostash,
     setLanguage,
     setOpenLastTabs,
     setPullPref,
@@ -91,6 +92,14 @@
     type="checkbox"
     checked={prefs.fetchPrune}
     onchange={(e) => setFetchPrune(e.currentTarget.checked)}
+  />
+</SettingsRow>
+
+<SettingsRow label={t("settings.pullAutostash")} hint={t("settings.pullAutostash.hint")}>
+  <input
+    type="checkbox"
+    checked={prefs.pullAutostash}
+    onchange={(e) => setPullAutostash(e.currentTarget.checked)}
   />
 </SettingsRow>
 

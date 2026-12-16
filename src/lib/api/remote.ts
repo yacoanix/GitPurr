@@ -46,8 +46,13 @@ export const fetchRemote = (
   jobId: string | null = null,
 ) => invoke<void>("fetch", { path, remote, prune, jobId });
 
-export const pull = (path: string, mode: PullMode | null, jobId: string | null = null) =>
-  invoke<OpResult>("pull", { path, mode, jobId });
+/** `autostash` stashes local changes before the pull and re-applies them afterwards. */
+export const pull = (
+  path: string,
+  mode: PullMode | null,
+  autostash: boolean,
+  jobId: string | null = null,
+) => invoke<OpResult>("pull", { path, mode, autostash, jobId });
 
 export interface PushOptions {
   branch?: string | null;

@@ -317,20 +317,36 @@ fn pull_configured(path: &str) -> bool {
 /// Pulls the current branch. Without an explicit `mode` the git configuration decides; when
 /// nothing is configured a fast-forward is attempted and a divergence is reported as
 /// `PullNeedsStrategy`.
-pub fn pull(path: &str, mode: Option<PullMode>, progress: ProgressSink) -> AppResult<OpResult> {
+pub fn pull(
+    path: &str,
+    mode: Option<PullMode>,
+    autostash: bool,
+    progress: ProgressSink,
+) -> AppResult<OpResult> {
     let configured = mode.is_none() && pull_configured(path);
     crate::git::journal::tracked(path, crate::git::journal::JournalKind::Pull, || {
-        pull_with(path, mode, configured, progress)
+        pull_with(path, mode, configured, autostash, progress)
     })
+}
+
+fn has_conflicts(path: &str) -> bool {
+    Repository::open(path)
+        .ok()
+        .and_then(|repo| crate::git::status::conflicted_paths(&repo).ok())
+        .is_some_and(|paths| !paths.is_empty())
 }
 
 fn pull_with(
     path: &str,
     mode: Option<PullMode>,
     configured: bool,
+    autostash: bool,
     progress: ProgressSink,
 ) -> AppResult<OpResult> {
     let mut args = vec!["pull", "--progress"];
+    if autostash {
+        args.push("--autostash");
+    }
     let needs_strategy = match mode {
         Some(PullMode::FfOnly) => {
             args.push("--ff-only");
@@ -355,10 +371,18 @@ fn pull_with(
     };
     let was_idle = operation_kind(path)? == OperationKind::None;
     match stream(path, &args, &NO_EDITOR, progress) {
-        Ok(_) => Ok(OpResult::OK),
+        Ok(_) => Ok(if autostash && has_conflicts(path) {
+            // Re-applying the autostash conflicted: git still exits 0, with no merge in progress.
+            OpResult::CONFLICTS
+        } else {
+            OpResult::OK
+        }),
         Err(e @ AppError::Cancelled(_)) => Err(e),
         Err(e) => {
             if was_idle && operation_kind(path)? != OperationKind::None {
+                return Ok(OpResult::CONFLICTS);
+            }
+            if autostash && has_conflicts(path) {
                 return Ok(OpResult::CONFLICTS);
             }
             match classify(e) {
@@ -941,11 +965,18 @@ mod tests {
     fn pull_fast_forwards() {
         let (work, _origin, other) = setup();
         commit_and_push(&other, "o.txt", "x\n", "remote news");
-        let out = pull_with(work.path_str(), Some(PullMode::FfOnly), false, &mut nop()).unwrap();
+        let out = pull_with(
+            work.path_str(),
+            Some(PullMode::FfOnly),
+            false,
+            false,
+            &mut nop(),
+        )
+        .unwrap();
         assert_eq!(out, OpResult::OK);
         assert_eq!(head_summary(&work), "remote news");
         // Nothing new: still fine.
-        pull_with(work.path_str(), None, false, &mut nop()).unwrap();
+        pull_with(work.path_str(), None, false, false, &mut nop()).unwrap();
     }
 
     #[test]
@@ -953,12 +984,18 @@ mod tests {
         let (work, _origin, other) = setup();
         commit_and_push(&other, "o.txt", "x\n", "remote news");
         work.commit("w.txt", "y\n", "local news");
-        let err = pull_with(work.path_str(), None, false, &mut nop()).unwrap_err();
+        let err = pull_with(work.path_str(), None, false, false, &mut nop()).unwrap_err();
         assert!(matches!(err, AppError::PullNeedsStrategy(_)), "{err:?}");
         assert_eq!(err.kind(), "pullNeedsStrategy");
         // An explicit ff-only is a plain failure, the user already chose.
-        let err =
-            pull_with(work.path_str(), Some(PullMode::FfOnly), false, &mut nop()).unwrap_err();
+        let err = pull_with(
+            work.path_str(),
+            Some(PullMode::FfOnly),
+            false,
+            false,
+            &mut nop(),
+        )
+        .unwrap_err();
         assert_eq!(err.kind(), "git");
     }
 
@@ -967,7 +1004,14 @@ mod tests {
         let (work, _origin, other) = setup();
         commit_and_push(&other, "o.txt", "x\n", "remote news");
         work.commit("w.txt", "y\n", "local news");
-        let out = pull_with(work.path_str(), Some(PullMode::Merge), false, &mut nop()).unwrap();
+        let out = pull_with(
+            work.path_str(),
+            Some(PullMode::Merge),
+            false,
+            false,
+            &mut nop(),
+        )
+        .unwrap();
         assert_eq!(out, OpResult::OK);
         let parents = g(&work, &["log", "-1", "--format=%p"]);
         assert_eq!(parents.split_whitespace().count(), 2);
@@ -978,7 +1022,14 @@ mod tests {
         let (work, _origin, other) = setup();
         commit_and_push(&other, "o.txt", "x\n", "remote news");
         work.commit("w.txt", "y\n", "local news");
-        let out = pull_with(work.path_str(), Some(PullMode::Rebase), false, &mut nop()).unwrap();
+        let out = pull_with(
+            work.path_str(),
+            Some(PullMode::Rebase),
+            false,
+            false,
+            &mut nop(),
+        )
+        .unwrap();
         assert_eq!(out, OpResult::OK);
         assert_eq!(head_summary(&work), "local news");
         assert_eq!(
@@ -996,7 +1047,14 @@ mod tests {
         let (work, _origin, other) = setup();
         commit_and_push(&other, "a.txt", "remote\n", "remote edit");
         work.commit("a.txt", "local\n", "local edit");
-        let out = pull_with(work.path_str(), Some(PullMode::Merge), false, &mut nop()).unwrap();
+        let out = pull_with(
+            work.path_str(),
+            Some(PullMode::Merge),
+            false,
+            false,
+            &mut nop(),
+        )
+        .unwrap();
         assert_eq!(out, OpResult::CONFLICTS);
         assert_eq!(
             operation_kind(work.path_str()).unwrap(),
@@ -1009,12 +1067,85 @@ mod tests {
         let (work, _origin, other) = setup();
         commit_and_push(&other, "a.txt", "remote\n", "remote edit");
         work.commit("a.txt", "local\n", "local edit");
-        let out = pull_with(work.path_str(), Some(PullMode::Rebase), false, &mut nop()).unwrap();
+        let out = pull_with(
+            work.path_str(),
+            Some(PullMode::Rebase),
+            false,
+            false,
+            &mut nop(),
+        )
+        .unwrap();
         assert_eq!(out, OpResult::CONFLICTS);
         assert_eq!(
             operation_kind(work.path_str()).unwrap(),
             OperationKind::Rebase
         );
+    }
+
+    #[test]
+    fn pull_without_autostash_refuses_a_dirty_worktree() {
+        let (work, _origin, other) = setup();
+        commit_and_push(&other, "a.txt", "remote\n", "remote edit");
+        std::fs::write(
+            std::path::Path::new(work.path_str()).join("a.txt"),
+            "dirty\n",
+        )
+        .unwrap();
+        let err = pull_with(
+            work.path_str(),
+            Some(PullMode::Merge),
+            false,
+            false,
+            &mut nop(),
+        )
+        .unwrap_err();
+        assert!(!matches!(err, AppError::Cancelled(_)));
+    }
+
+    #[test]
+    fn autostash_pull_keeps_non_conflicting_changes() {
+        for mode in [PullMode::FfOnly, PullMode::Merge, PullMode::Rebase] {
+            let (work, _origin, other) = setup();
+            commit_and_push(&other, "b.txt", "remote\n", "remote edit");
+            std::fs::write(
+                std::path::Path::new(work.path_str()).join("a.txt"),
+                "dirty\n",
+            )
+            .unwrap();
+            let out = pull_with(work.path_str(), Some(mode), false, true, &mut nop()).unwrap();
+            assert_eq!(out, OpResult::OK, "{mode:?}");
+            assert_eq!(head_summary(&work), "remote edit");
+            assert_eq!(
+                std::fs::read_to_string(std::path::Path::new(work.path_str()).join("a.txt"))
+                    .unwrap(),
+                "dirty\n"
+            );
+            assert!(g(&work, &["stash", "list"]).trim().is_empty());
+        }
+    }
+
+    #[test]
+    fn autostash_pull_reports_conflicts_from_reapplying_the_stash() {
+        for mode in [PullMode::FfOnly, PullMode::Merge, PullMode::Rebase] {
+            let (work, _origin, other) = setup();
+            commit_and_push(&other, "a.txt", "remote\n", "remote edit");
+            std::fs::write(
+                std::path::Path::new(work.path_str()).join("a.txt"),
+                "dirty\n",
+            )
+            .unwrap();
+            let out = pull_with(work.path_str(), Some(mode), false, true, &mut nop()).unwrap();
+            assert_eq!(out, OpResult::CONFLICTS, "{mode:?}");
+            assert_eq!(
+                operation_kind(work.path_str()).unwrap(),
+                OperationKind::None
+            );
+            let content =
+                std::fs::read_to_string(std::path::Path::new(work.path_str()).join("a.txt"))
+                    .unwrap();
+            assert!(content.contains("<<<<<<<"), "{mode:?}: {content}");
+            assert!(!g(&work, &["stash", "list"]).trim().is_empty(), "{mode:?}");
+        }
     }
 
     #[test]

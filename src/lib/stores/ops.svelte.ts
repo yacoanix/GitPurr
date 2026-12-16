@@ -105,6 +105,8 @@ export interface RunOptions {
   success?: string | ((result: unknown) => string);
   /** Button shown in the success toast. */
   successAction?: NoticeAction;
+  /** Replaces the generic conflicts toast. */
+  conflictsMessage?: string;
   /** Error kinds the caller handles itself (no error panel). */
   silentKinds?: string[];
   /** Toolbar button that shows a spinner; network ones also drive the progress bar. */
@@ -251,7 +253,7 @@ export class RepoOps {
     try {
       const result = await op();
       const conflicts = isOpResult(result) && result.status === "conflicts";
-      if (conflicts) notify(t("ops.conflicts"));
+      if (conflicts) notify(options.conflictsMessage ?? t("ops.conflicts"));
       else if (options.success) {
         const text =
           typeof options.success === "function" ? options.success(result) : options.success;

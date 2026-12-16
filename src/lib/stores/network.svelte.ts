@@ -71,15 +71,22 @@ export async function fetchAll(path: string, options: FetchOptions = {}): Promis
 export async function pullCurrent(path: string, mode?: PullMode | null): Promise<RunOutcome> {
   const effective = mode === undefined ? pullModeFromPref(prefs.pullMode) : mode;
   const jobId = api.newJobId();
-  const outcome = await getRepoOps(path).run(() => api.pull(path, effective, jobId), {
+  const autostash = prefs.pullAutostash;
+  const ops = getRepoOps(path);
+  const outcome = await ops.run(() => api.pull(path, effective, autostash, jobId), {
     label: t("ops.label.pull"),
     success: t("ops.done.pull"),
+    conflictsMessage: autostash ? t("ops.conflicts.autostash") : undefined,
     silentKinds: ["pullNeedsStrategy"],
     activity: "pull",
     jobId,
   });
   if (outcome.ok) markFetched(path);
   syncAccountsOnReauth(outcome);
+  if (outcome.conflicts) {
+    const first = ops.state.conflictedFiles[0];
+    if (first) await ops.openConflict(first);
+  }
   if (outcome.error?.kind === "pullNeedsStrategy") {
     const dialog = dialogForError("pullNeedsStrategy", dialogContext(path, null));
     const choice = dialog ? await askChoice(dialog) : null;
