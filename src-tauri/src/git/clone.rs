@@ -175,6 +175,7 @@ pub fn clone_repository(
     let auth = git_auth::for_url(opts.url.trim())?;
     let mut full_args: Vec<&str> = Vec::new();
     let mut env: Vec<(&str, &str)> = Vec::new();
+    env.extend(crate::git::remote::ssh_env(None));
     if let Some(a) = &auth {
         full_args.extend(GitAuth::config_args());
         env.extend(a.env());

@@ -16,6 +16,9 @@ use super::store::{self, SecretBackend};
 use super::{Account, ProviderKind, Secret};
 use crate::error::{AppError, AppResult};
 use crate::recent::now_secs;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{self, RecvTimeoutError};
+use std::time::{Duration, Instant};
 
 pub const ENV_HOST: &str = "GITPURR_ASKPASS_HOST";
 pub const ENV_USER: &str = "GITPURR_ASKPASS_USER";
@@ -189,6 +192,15 @@ fn build_with<B: SecretBackend>(
 /// exactly as before. The exception is an OAuth login that can no longer be refreshed, which
 /// fails with `OAuthReauth` so the user is asked to sign in again.
 pub fn for_url(url: &str) -> AppResult<Option<GitAuth>> {
+    let url = url.to_string();
+    bounded(
+        LOOKUP_TIMEOUT,
+        crate::git::remote::current_cancel().as_deref(),
+        move || for_url_unbounded(&url),
+    )
+}
+
+fn for_url_unbounded(url: &str) -> AppResult<Option<GitAuth>> {
     if parse_https_url(url).is_none() {
         return Ok(None);
     }
@@ -208,6 +220,54 @@ pub fn for_url(url: &str) -> AppResult<Option<GitAuth>> {
 /// Credentials for a network command run in the repository at `path`. Remotes named in `args`
 /// are considered first; otherwise every remote is (`fetch --all`, a default `pull`).
 pub fn for_repo(path: &str, args: &[&str]) -> AppResult<Option<GitAuth>> {
+    let path = path.to_string();
+    let args: Vec<String> = args.iter().map(|a| a.to_string()).collect();
+    bounded(
+        LOOKUP_TIMEOUT,
+        crate::git::remote::current_cancel().as_deref(),
+        move || {
+            let refs: Vec<&str> = args.iter().map(String::as_str).collect();
+            for_repo_unbounded(&path, &refs)
+        },
+    )
+}
+
+/// How long a credential lookup (keychain read, OAuth refresh) may take before git runs
+/// without injected credentials. A locked or unanswered Secret Service never returns.
+pub const LOOKUP_TIMEOUT: Duration = Duration::from_secs(12);
+
+/// Runs `f` on a worker thread and waits at most `timeout`. On timeout the worker is abandoned
+/// and the result is `Ok(None)` (git then uses its own credential helpers); when `cancel` is
+/// set meanwhile the result is `Cancelled`.
+fn bounded<T: Send + 'static>(
+    timeout: Duration,
+    cancel: Option<&AtomicBool>,
+    f: impl FnOnce() -> AppResult<Option<T>> + Send + 'static,
+) -> AppResult<Option<T>> {
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(f());
+    });
+    let deadline = Instant::now() + timeout;
+    loop {
+        match rx.recv_timeout(Duration::from_millis(50)) {
+            Ok(result) => return result,
+            Err(RecvTimeoutError::Disconnected) => return Ok(None),
+            Err(RecvTimeoutError::Timeout) => {}
+        }
+        if cancel.is_some_and(|c| c.load(Ordering::SeqCst)) {
+            return Err(AppError::Cancelled("cancelled".into()));
+        }
+        if Instant::now() >= deadline {
+            crate::diag::warn(
+                "credential lookup timed out; running git without injected credentials",
+            );
+            return Ok(None);
+        }
+    }
+}
+
+fn for_repo_unbounded(path: &str, args: &[&str]) -> AppResult<Option<GitAuth>> {
     let Ok(repo) = git2::Repository::open(path) else {
         return Ok(None);
     };
@@ -229,7 +289,7 @@ pub fn for_repo(path: &str, args: &[&str]) -> AppResult<Option<GitAuth>> {
         else {
             continue;
         };
-        if let Some(auth) = for_url(&url)? {
+        if let Some(auth) = for_url_unbounded(&url)? {
             return Ok(Some(auth));
         }
     }
@@ -241,6 +301,39 @@ mod tests {
     use super::super::store::tests::MemoryBackend;
     use super::super::{AuthKind, ProviderKind};
     use super::*;
+
+    #[test]
+    fn bounded_falls_back_when_the_lookup_hangs() {
+        let started = Instant::now();
+        let r = bounded::<u8>(Duration::from_millis(150), None, || {
+            std::thread::sleep(Duration::from_secs(3));
+            Ok(Some(1))
+        });
+        assert!(matches!(r, Ok(None)));
+        assert!(started.elapsed() < Duration::from_secs(2));
+    }
+
+    #[test]
+    fn bounded_returns_the_result_and_errors_of_a_fast_lookup() {
+        assert_eq!(
+            bounded(Duration::from_secs(5), None, || Ok(Some(7))).unwrap(),
+            Some(7)
+        );
+        let r = bounded::<u8>(Duration::from_secs(5), None, || {
+            Err(AppError::OAuthReauth("x".into()))
+        });
+        assert!(matches!(r, Err(AppError::OAuthReauth(_))));
+    }
+
+    #[test]
+    fn bounded_honors_cancellation() {
+        let flag = AtomicBool::new(true);
+        let r = bounded::<u8>(Duration::from_secs(5), Some(&flag), || {
+            std::thread::sleep(Duration::from_secs(3));
+            Ok(None)
+        });
+        assert!(matches!(r, Err(AppError::Cancelled(_))));
+    }
 
     fn acct(provider: ProviderKind, host: &str, user: &str, default: bool, git: bool) -> Account {
         Account {
