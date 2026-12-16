@@ -97,6 +97,9 @@ export function changedCount(status: WorkingStatus | null): number {
   return set.size;
 }
 
+/** A status read running longer than this is considered lost and no longer blocks refreshes. */
+const STALE_READ_MS = 30_000;
+
 /** Working tree status, selected file and its diff for one repository. */
 export class RepoStatus {
   readonly path: string;
@@ -124,6 +127,7 @@ export class RepoStatus {
   private current: Job | null = null;
   private draining = false;
   private reading: Promise<void> | null = null;
+  private readingSince = 0;
   private readAgain = false;
   private diffGeneration = 0;
   private refreshTimer: ReturnType<typeof setTimeout> | undefined;
@@ -179,10 +183,13 @@ export class RepoStatus {
     clearTimeout(this.refreshTimer);
     // The queue ends with its own refresh; a read now would only show a half-done state.
     if (this.busy) return Promise.resolve();
+    // A read that never settled (a hung backend call) is dropped so later refreshes can run.
+    if (this.reading && Date.now() - this.readingSince > STALE_READ_MS) this.reading = null;
     if (this.reading) {
       this.readAgain = true;
       return this.reading;
     }
+    this.readingSince = Date.now();
     const reading = this.readLoop().finally(() => {
       if (this.reading === reading) this.reading = null;
     });

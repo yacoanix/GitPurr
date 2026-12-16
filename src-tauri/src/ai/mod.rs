@@ -80,6 +80,15 @@ pub fn classify_failure(stdout: &str, stderr: &str) -> AppError {
     }
 }
 
+/// True when the output is a Bun/Node runtime evaluating our arguments as JavaScript: the
+/// resolved program was the bare runtime, not the tool.
+pub fn is_bare_runtime_failure(stdout: &str, stderr: &str) -> bool {
+    let all = format!("{stderr}\n{stdout}");
+    all.contains("[eval]")
+        && (all.contains("ReferenceError") || all.contains("SyntaxError"))
+        && (all.contains("Bun v") || all.contains("Node.js v"))
+}
+
 /// Resolves the program of a custom command line.
 fn custom_program(first: &str) -> PathBuf {
     let has_dir = first.contains('/') || first.contains('\\');
@@ -108,7 +117,17 @@ fn run_cli(
         cancel,
     })?;
     if !out.success {
-        return Err(classify_failure(&out.stdout, &out.stderr));
+        let real = process::real_path(&program);
+        let err = if is_bare_runtime_failure(&out.stdout, &out.stderr) {
+            AppError::AiBrokenTool(format!(
+                "{} ran as a bare JavaScript runtime instead of the tool",
+                real.display()
+            ))
+        } else {
+            classify_failure(&out.stdout, &out.stderr)
+        };
+        crate::diag::warn(&format!("AI tool failed: {}: {err}", real.display()));
+        return Err(err);
     }
     Ok(out.stdout)
 }
@@ -223,6 +242,14 @@ mod tests {
             classify_failure("", ""),
             AppError::Other(m) if m.contains("exited")
         ));
+    }
+
+    #[test]
+    fn bare_runtime_signature_is_detected() {
+        let bun = "1 | --output-format\n      ^\nReferenceError: output is not defined\n    at C:\\Temp\\x\\[eval]:1:3\n\nBun v1.4.0 (Windows x64 baseline)";
+        assert!(is_bare_runtime_failure("", bun));
+        assert!(!is_bare_runtime_failure("", "ReferenceError in my script"));
+        assert!(!is_bare_runtime_failure("", "model overloaded"));
     }
 
     #[test]

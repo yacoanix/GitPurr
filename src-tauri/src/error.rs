@@ -86,6 +86,9 @@ pub enum AppError {
     /// The AI provider answered with nothing usable.
     #[error("{0}")]
     AiEmpty(String),
+    /// The AI tool ran as a bare JavaScript runtime instead of the tool: a broken install.
+    #[error("{0}")]
+    AiBrokenTool(String),
 }
 
 impl AppError {
@@ -120,6 +123,7 @@ impl AppError {
             AppError::IndexLocked(_) => "indexLocked",
             AppError::AiUnavailable(_) => "aiUnavailable",
             AppError::AiEmpty(_) => "aiEmpty",
+            AppError::AiBrokenTool(_) => "aiBrokenTool",
         }
     }
 }

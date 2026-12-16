@@ -105,6 +105,8 @@ export interface RunOptions {
   success?: string | ((result: unknown) => string);
   /** Button shown in the success toast. */
   successAction?: NoticeAction;
+  /** Replaces the generic conflicts toast. */
+  conflictsMessage?: string;
   /** Error kinds the caller handles itself (no error panel). */
   silentKinds?: string[];
   /** Toolbar button that shows a spinner; network ones also drive the progress bar. */
@@ -139,6 +141,21 @@ export interface DropPlan {
 }
 
 /** Branch / commit operations and the operation in progress of one repository. */
+/** The post-operation refresh is abandoned after this long, so the UI never stays busy. */
+export const REFRESH_TIMEOUT_MS = 20_000;
+
+/** Waits for `promise` at most `ms`; neither a rejection nor a timeout throws. */
+export function settleWithin(promise: Promise<unknown>, ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, ms);
+    const done = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+    promise.then(done, done);
+  });
+}
+
 export class RepoOps {
   readonly path: string;
   /** An operation is running. */
@@ -236,7 +253,7 @@ export class RepoOps {
     try {
       const result = await op();
       const conflicts = isOpResult(result) && result.status === "conflicts";
-      if (conflicts) notify(t("ops.conflicts"));
+      if (conflicts) notify(options.conflictsMessage ?? t("ops.conflicts"));
       else if (options.success) {
         const text =
           typeof options.success === "function" ? options.success(result) : options.success;
@@ -253,14 +270,15 @@ export class RepoOps {
       }
       return { ok: false, conflicts: false, error };
     } finally {
-      if (network) endProgress(this.path);
       try {
-        await this.refreshAll();
+        // A refresh that rejects or never settles must not pin the busy state.
+        await settleWithin(this.refreshAll(), REFRESH_TIMEOUT_MS);
       } finally {
+        if (network) endProgress(this.path);
         endBusy();
+        this.busy = false;
+        this.activity = null;
       }
-      this.busy = false;
-      this.activity = null;
     }
   }
 

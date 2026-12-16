@@ -51,6 +51,8 @@ export interface Prefs {
   /** Remove remote-tracking branches that no longer exist on the remote when fetching. */
   fetchPrune: boolean;
   pullMode: PullPref;
+  /** Stash local changes before pulling and re-apply them afterwards. */
+  pullAutostash: boolean;
   /** Chosen language; `null` follows the system. */
   locale: LocalePref | null;
   theme: ThemeChoice;
@@ -118,6 +120,7 @@ export function parsePrefs(raw: string | null | undefined, legacyTheme?: string 
     autoFetchMinutes: DEFAULT_AUTO_FETCH,
     fetchPrune: false,
     pullMode: "config",
+    pullAutostash: true,
     locale: null,
     theme: THEME_CHOICES.includes(legacyTheme as ThemeChoice)
       ? (legacyTheme as ThemeChoice)
@@ -159,6 +162,7 @@ export function parsePrefs(raw: string | null | undefined, legacyTheme?: string 
         prefs.autoFetchMinutes = s.autoFetchMinutes as AutoFetchMinutes;
       }
       if (typeof s.fetchPrune === "boolean") prefs.fetchPrune = s.fetchPrune;
+      if (typeof s.pullAutostash === "boolean") prefs.pullAutostash = s.pullAutostash;
       if (PULL_PREFS.includes(s.pullMode as PullPref)) prefs.pullMode = s.pullMode as PullPref;
       if (s.locale === "en" || s.locale === "es") prefs.locale = s.locale;
       if (THEME_CHOICES.includes(s.theme as ThemeChoice)) prefs.theme = s.theme as ThemeChoice;

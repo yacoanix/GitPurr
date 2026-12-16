@@ -3,6 +3,19 @@
 All notable changes to this project are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/) and the project uses [SemVer](https://semver.org/).
 
+## [0.20.0-beta.1] - 2026-12-16
+
+### Features
+
+- **ui**: Show a reveal handle on collapsed sidebar (#90)
+- **remotes**: Autostash local changes on pull (#94)
+
+### Bug Fixes
+
+- **ui**: Highlight the start tab when no repository is active (#91)
+- **core**: Run AI CLIs from their resolved real path (#92)
+- **remotes**: Stop push from hanging on credential lookup (#93)
+
 ## [0.19.0-beta.1] - 2026-12-11
 
 ### Features

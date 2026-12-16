@@ -466,8 +466,41 @@
     onkeydown={resizeKey}
   ></div>
 </div>
+{#if collapsed}
+  <button
+    class="edge"
+    title={withHint(t("sidebar.expand"), "toggleSidebar")}
+    aria-label={t("sidebar.expand")}
+    onclick={toggleSidebar}
+  >
+    <span aria-hidden="true">›</span>
+  </button>
+{/if}
 
 <style>
+  .edge {
+    flex-shrink: 0;
+    display: grid;
+    place-items: center;
+    width: 14px;
+    padding: 0;
+    border: none;
+    border-right: 1px solid var(--border);
+    background: var(--surface-1);
+    color: var(--text-faint);
+    cursor: pointer;
+    animation: edge-in 0.16s ease-out;
+  }
+  .edge:hover,
+  .edge:focus-visible {
+    background: var(--surface-3);
+    color: var(--accent);
+  }
+  @keyframes edge-in {
+    from {
+      opacity: 0;
+    }
+  }
   .wrap {
     position: relative;
     flex-shrink: 0;

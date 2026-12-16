@@ -17,6 +17,27 @@ use crate::integrations::git_auth::{self, GitAuth};
 /// Network commands are killed after this long.
 pub const NETWORK_TIMEOUT: Duration = Duration::from_secs(5 * 60);
 
+/// Appended to `GIT_SSH_COMMAND` so an unreachable SSH host fails after this many seconds
+/// instead of waiting for the network timeout. `BatchMode` is deliberately not set: it would
+/// disable passphrase prompts through `SSH_ASKPASS` (the agent keeps working either way).
+const SSH_CONNECT_COMMAND: &str = "ssh -o ConnectTimeout=20";
+
+/// `GIT_SSH_COMMAND` entry bounding the SSH connect time, unless the user already chose an SSH
+/// program (`GIT_SSH_COMMAND`, `GIT_SSH` or `core.sshCommand`). `path` is the repository, if any.
+pub fn ssh_env(path: Option<&str>) -> Option<(&'static str, &'static str)> {
+    if std::env::var_os("GIT_SSH_COMMAND").is_some() || std::env::var_os("GIT_SSH").is_some() {
+        return None;
+    }
+    let cfg = match path.and_then(|p| Repository::open(p).ok()) {
+        Some(repo) => repo.config().ok(),
+        None => git2::Config::open_default().ok(),
+    };
+    if cfg.is_some_and(|c| c.get_entry("core.sshCommand").is_ok()) {
+        return None;
+    }
+    Some(("GIT_SSH_COMMAND", SSH_CONNECT_COMMAND))
+}
+
 /// Minimum time between two progress events of the same phase.
 pub const PROGRESS_INTERVAL: Duration = Duration::from_millis(100);
 
@@ -100,6 +121,11 @@ thread_local! {
     static CANCEL: RefCell<Option<Arc<AtomicBool>>> = const { RefCell::new(None) };
 }
 
+/// The cancel flag of the network command running on this thread, if any.
+pub fn current_cancel() -> Option<Arc<AtomicBool>> {
+    CANCEL.with(|c| c.borrow().clone())
+}
+
 /// Runs `f` so that every network command it starts is killed (with `AppError::Cancelled`)
 /// once `flag` is set. Commands run on one thread, so the flag is scoped to it.
 pub fn with_cancel<T>(flag: Option<Arc<AtomicBool>>, f: impl FnOnce() -> T) -> T {
@@ -132,6 +158,7 @@ fn stream_with(
 ) -> AppResult<String> {
     let mut full_args: Vec<&str> = Vec::new();
     let mut full_env: Vec<(&str, &str)> = env.to_vec();
+    full_env.extend(ssh_env(Some(path)));
     if let Some(a) = &auth {
         full_args.extend(GitAuth::config_args());
         full_env.extend(a.env());
@@ -173,13 +200,25 @@ const AUTH_MARKERS: [&str; 10] = [
     "support for password authentication was removed",
 ];
 
+const UNREACHABLE_MARKERS: [&str; 7] = [
+    "could not resolve host",
+    "failed to connect to",
+    "connection timed out",
+    "connection refused",
+    "network is unreachable",
+    "ssh: connect to host",
+    "could not resolve hostname",
+];
+
 /// Maps stderr of a failed network command to the dedicated error kinds.
 pub(crate) fn classify(err: AppError) -> AppError {
     let AppError::Git(msg) = err else {
         return err;
     };
     let lower = msg.to_lowercase();
-    if AUTH_MARKERS.iter().any(|m| lower.contains(m)) {
+    if UNREACHABLE_MARKERS.iter().any(|m| lower.contains(m)) {
+        AppError::HostUnreachable(msg)
+    } else if AUTH_MARKERS.iter().any(|m| lower.contains(m)) {
         AppError::Auth(msg)
     } else if lower.contains("[rejected]")
         && (lower.contains("non-fast-forward")
@@ -275,23 +314,50 @@ fn pull_configured(path: &str) -> bool {
     branch.is_some_and(|b| config.get_entry(&format!("branch.{b}.rebase")).is_ok())
 }
 
+/// `git pull --autostash` works for merge/ff pulls only from git 2.27 (rebase pulls accept it
+/// much earlier). An unknown version is trusted; an unspecified mode may resolve to a merge.
+fn autostash_allowed(
+    wanted: bool,
+    mode: Option<PullMode>,
+    version: Option<(u32, u32, u32)>,
+) -> bool {
+    wanted && (mode == Some(PullMode::Rebase) || version.is_none_or(|v| v >= (2, 27, 0)))
+}
+
 /// Pulls the current branch. Without an explicit `mode` the git configuration decides; when
 /// nothing is configured a fast-forward is attempted and a divergence is reported as
 /// `PullNeedsStrategy`.
-pub fn pull(path: &str, mode: Option<PullMode>, progress: ProgressSink) -> AppResult<OpResult> {
+pub fn pull(
+    path: &str,
+    mode: Option<PullMode>,
+    autostash: bool,
+    progress: ProgressSink,
+) -> AppResult<OpResult> {
     let configured = mode.is_none() && pull_configured(path);
+    let autostash = autostash_allowed(autostash, mode, crate::git::locate::current_version());
     crate::git::journal::tracked(path, crate::git::journal::JournalKind::Pull, || {
-        pull_with(path, mode, configured, progress)
+        pull_with(path, mode, configured, autostash, progress)
     })
+}
+
+fn has_conflicts(path: &str) -> bool {
+    Repository::open(path)
+        .ok()
+        .and_then(|repo| crate::git::status::conflicted_paths(&repo).ok())
+        .is_some_and(|paths| !paths.is_empty())
 }
 
 fn pull_with(
     path: &str,
     mode: Option<PullMode>,
     configured: bool,
+    autostash: bool,
     progress: ProgressSink,
 ) -> AppResult<OpResult> {
     let mut args = vec!["pull", "--progress"];
+    if autostash {
+        args.push("--autostash");
+    }
     let needs_strategy = match mode {
         Some(PullMode::FfOnly) => {
             args.push("--ff-only");
@@ -316,10 +382,18 @@ fn pull_with(
     };
     let was_idle = operation_kind(path)? == OperationKind::None;
     match stream(path, &args, &NO_EDITOR, progress) {
-        Ok(_) => Ok(OpResult::OK),
+        Ok(_) => Ok(if autostash && has_conflicts(path) {
+            // Re-applying the autostash conflicted: git still exits 0, with no merge in progress.
+            OpResult::CONFLICTS
+        } else {
+            OpResult::OK
+        }),
         Err(e @ AppError::Cancelled(_)) => Err(e),
         Err(e) => {
             if was_idle && operation_kind(path)? != OperationKind::None {
+                return Ok(OpResult::CONFLICTS);
+            }
+            if autostash && has_conflicts(path) {
                 return Ok(OpResult::CONFLICTS);
             }
             match classify(e) {
@@ -695,6 +769,31 @@ mod tests {
             "pushRejected"
         );
         assert_eq!(git("fatal: something else").kind(), "git");
+        for m in [
+            "fatal: unable to access 'https://x/': Could not resolve host: x",
+            "fatal: unable to access 'https://x/': Failed to connect to x port 443",
+            "ssh: connect to host bitbucket.org port 22: Connection timed out",
+            "ssh: Could not resolve hostname bitbucket.org: Name or service not known",
+        ] {
+            assert_eq!(git(m).kind(), "hostUnreachable", "{m}");
+        }
+    }
+
+    #[test]
+    fn ssh_env_defers_to_a_configured_ssh_command() {
+        let fx = Fixture::new();
+        let path = fx.path_str();
+        // Environment-dependent cases are skipped when the runner already sets an ssh program.
+        if std::env::var_os("GIT_SSH_COMMAND").is_none() && std::env::var_os("GIT_SSH").is_none() {
+            let before = ssh_env(Some(path)).map(|(k, _)| k);
+            g(&fx, &["config", "core.sshCommand", "ssh -i key"]);
+            let after = ssh_env(Some(path));
+            assert!(after.is_none());
+            // Without the override (and no global one) the connect timeout is added.
+            if before.is_some() {
+                assert_eq!(before, Some("GIT_SSH_COMMAND"));
+            }
+        }
     }
 
     #[test]
@@ -877,11 +976,18 @@ mod tests {
     fn pull_fast_forwards() {
         let (work, _origin, other) = setup();
         commit_and_push(&other, "o.txt", "x\n", "remote news");
-        let out = pull_with(work.path_str(), Some(PullMode::FfOnly), false, &mut nop()).unwrap();
+        let out = pull_with(
+            work.path_str(),
+            Some(PullMode::FfOnly),
+            false,
+            false,
+            &mut nop(),
+        )
+        .unwrap();
         assert_eq!(out, OpResult::OK);
         assert_eq!(head_summary(&work), "remote news");
         // Nothing new: still fine.
-        pull_with(work.path_str(), None, false, &mut nop()).unwrap();
+        pull_with(work.path_str(), None, false, false, &mut nop()).unwrap();
     }
 
     #[test]
@@ -889,12 +995,18 @@ mod tests {
         let (work, _origin, other) = setup();
         commit_and_push(&other, "o.txt", "x\n", "remote news");
         work.commit("w.txt", "y\n", "local news");
-        let err = pull_with(work.path_str(), None, false, &mut nop()).unwrap_err();
+        let err = pull_with(work.path_str(), None, false, false, &mut nop()).unwrap_err();
         assert!(matches!(err, AppError::PullNeedsStrategy(_)), "{err:?}");
         assert_eq!(err.kind(), "pullNeedsStrategy");
         // An explicit ff-only is a plain failure, the user already chose.
-        let err =
-            pull_with(work.path_str(), Some(PullMode::FfOnly), false, &mut nop()).unwrap_err();
+        let err = pull_with(
+            work.path_str(),
+            Some(PullMode::FfOnly),
+            false,
+            false,
+            &mut nop(),
+        )
+        .unwrap_err();
         assert_eq!(err.kind(), "git");
     }
 
@@ -903,7 +1015,14 @@ mod tests {
         let (work, _origin, other) = setup();
         commit_and_push(&other, "o.txt", "x\n", "remote news");
         work.commit("w.txt", "y\n", "local news");
-        let out = pull_with(work.path_str(), Some(PullMode::Merge), false, &mut nop()).unwrap();
+        let out = pull_with(
+            work.path_str(),
+            Some(PullMode::Merge),
+            false,
+            false,
+            &mut nop(),
+        )
+        .unwrap();
         assert_eq!(out, OpResult::OK);
         let parents = g(&work, &["log", "-1", "--format=%p"]);
         assert_eq!(parents.split_whitespace().count(), 2);
@@ -914,7 +1033,14 @@ mod tests {
         let (work, _origin, other) = setup();
         commit_and_push(&other, "o.txt", "x\n", "remote news");
         work.commit("w.txt", "y\n", "local news");
-        let out = pull_with(work.path_str(), Some(PullMode::Rebase), false, &mut nop()).unwrap();
+        let out = pull_with(
+            work.path_str(),
+            Some(PullMode::Rebase),
+            false,
+            false,
+            &mut nop(),
+        )
+        .unwrap();
         assert_eq!(out, OpResult::OK);
         assert_eq!(head_summary(&work), "local news");
         assert_eq!(
@@ -932,7 +1058,14 @@ mod tests {
         let (work, _origin, other) = setup();
         commit_and_push(&other, "a.txt", "remote\n", "remote edit");
         work.commit("a.txt", "local\n", "local edit");
-        let out = pull_with(work.path_str(), Some(PullMode::Merge), false, &mut nop()).unwrap();
+        let out = pull_with(
+            work.path_str(),
+            Some(PullMode::Merge),
+            false,
+            false,
+            &mut nop(),
+        )
+        .unwrap();
         assert_eq!(out, OpResult::CONFLICTS);
         assert_eq!(
             operation_kind(work.path_str()).unwrap(),
@@ -945,12 +1078,98 @@ mod tests {
         let (work, _origin, other) = setup();
         commit_and_push(&other, "a.txt", "remote\n", "remote edit");
         work.commit("a.txt", "local\n", "local edit");
-        let out = pull_with(work.path_str(), Some(PullMode::Rebase), false, &mut nop()).unwrap();
+        let out = pull_with(
+            work.path_str(),
+            Some(PullMode::Rebase),
+            false,
+            false,
+            &mut nop(),
+        )
+        .unwrap();
         assert_eq!(out, OpResult::CONFLICTS);
         assert_eq!(
             operation_kind(work.path_str()).unwrap(),
             OperationKind::Rebase
         );
+    }
+
+    #[test]
+    fn autostash_is_skipped_on_old_git_unless_rebasing() {
+        let old = Some((2, 25, 1));
+        let new = Some((2, 27, 0));
+        assert!(!autostash_allowed(true, Some(PullMode::Merge), old));
+        assert!(!autostash_allowed(true, Some(PullMode::FfOnly), old));
+        assert!(!autostash_allowed(true, None, old));
+        assert!(autostash_allowed(true, Some(PullMode::Rebase), old));
+        assert!(autostash_allowed(true, Some(PullMode::Merge), new));
+        assert!(autostash_allowed(true, None, None));
+        assert!(!autostash_allowed(false, Some(PullMode::Rebase), new));
+    }
+
+    #[test]
+    fn pull_without_autostash_refuses_a_dirty_worktree() {
+        let (work, _origin, other) = setup();
+        commit_and_push(&other, "a.txt", "remote\n", "remote edit");
+        std::fs::write(
+            std::path::Path::new(work.path_str()).join("a.txt"),
+            "dirty\n",
+        )
+        .unwrap();
+        let err = pull_with(
+            work.path_str(),
+            Some(PullMode::Merge),
+            false,
+            false,
+            &mut nop(),
+        )
+        .unwrap_err();
+        assert!(!matches!(err, AppError::Cancelled(_)));
+    }
+
+    #[test]
+    fn autostash_pull_keeps_non_conflicting_changes() {
+        for mode in [PullMode::FfOnly, PullMode::Merge, PullMode::Rebase] {
+            let (work, _origin, other) = setup();
+            commit_and_push(&other, "b.txt", "remote\n", "remote edit");
+            std::fs::write(
+                std::path::Path::new(work.path_str()).join("a.txt"),
+                "dirty\n",
+            )
+            .unwrap();
+            let out = pull_with(work.path_str(), Some(mode), false, true, &mut nop()).unwrap();
+            assert_eq!(out, OpResult::OK, "{mode:?}");
+            assert_eq!(head_summary(&work), "remote edit");
+            assert_eq!(
+                std::fs::read_to_string(std::path::Path::new(work.path_str()).join("a.txt"))
+                    .unwrap(),
+                "dirty\n"
+            );
+            assert!(g(&work, &["stash", "list"]).trim().is_empty());
+        }
+    }
+
+    #[test]
+    fn autostash_pull_reports_conflicts_from_reapplying_the_stash() {
+        for mode in [PullMode::FfOnly, PullMode::Merge, PullMode::Rebase] {
+            let (work, _origin, other) = setup();
+            commit_and_push(&other, "a.txt", "remote\n", "remote edit");
+            std::fs::write(
+                std::path::Path::new(work.path_str()).join("a.txt"),
+                "dirty\n",
+            )
+            .unwrap();
+            let out = pull_with(work.path_str(), Some(mode), false, true, &mut nop()).unwrap();
+            assert_eq!(out, OpResult::CONFLICTS, "{mode:?}");
+            assert_eq!(
+                operation_kind(work.path_str()).unwrap(),
+                OperationKind::None
+            );
+            let content =
+                std::fs::read_to_string(std::path::Path::new(work.path_str()).join("a.txt"))
+                    .unwrap();
+            assert!(content.contains("<<<<<<<"), "{mode:?}: {content}");
+            assert!(!g(&work, &["stash", "list"]).trim().is_empty(), "{mode:?}");
+        }
     }
 
     #[test]

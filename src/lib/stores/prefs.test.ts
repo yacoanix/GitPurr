@@ -91,6 +91,7 @@ describe("prefs", () => {
       autoFetchMinutes: 5,
       fetchPrune: false,
       pullMode: "rebase",
+      pullAutostash: true,
       locale: "es",
       theme: "dark",
       customTheme: defaultCustom("dark"),

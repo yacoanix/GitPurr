@@ -177,7 +177,14 @@ export function aiErrorInfo(error: unknown): { key: MessageKey; detail: string }
     if (typeof e.kind === "string") kind = e.kind;
     if (typeof e.message === "string") message = e.message;
   }
-  const known = ["auth", "timeout", "cancelled", "aiUnavailable", "aiEmpty"] as const;
+  const known = [
+    "auth",
+    "timeout",
+    "cancelled",
+    "aiUnavailable",
+    "aiEmpty",
+    "aiBrokenTool",
+  ] as const;
   const found = known.find((k) => k === kind);
   return { key: found ? `ai.error.${found}` : "ai.error.other", detail: message };
 }

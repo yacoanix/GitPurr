@@ -133,12 +133,12 @@ describe("fetch", () => {
 describe("pull", () => {
   it("uses the preferred mode and lets git decide for the config preference", async () => {
     await pullCurrent("/r");
-    expect(api.pull).toHaveBeenLastCalledWith("/r", null, "job-1");
+    expect(api.pull).toHaveBeenLastCalledWith("/r", null, true, "job-1");
     prefs.pullMode = "merge";
     await pullCurrent("/r");
-    expect(api.pull).toHaveBeenLastCalledWith("/r", "merge", "job-1");
+    expect(api.pull).toHaveBeenLastCalledWith("/r", "merge", true, "job-1");
     await pullCurrent("/r", "rebase");
-    expect(api.pull).toHaveBeenLastCalledWith("/r", "rebase", "job-1");
+    expect(api.pull).toHaveBeenLastCalledWith("/r", "rebase", true, "job-1");
   });
 
   it("asks for a strategy when the pull needs one and retries with it", async () => {
@@ -147,7 +147,7 @@ describe("pull", () => {
     const outcome = await pullCurrent("/r");
     expect(outcome.ok).toBe(true);
     expect(api.pull).toHaveBeenCalledTimes(2);
-    expect(api.pull).toHaveBeenLastCalledWith("/r", "rebase", "job-1");
+    expect(api.pull).toHaveBeenLastCalledWith("/r", "rebase", true, "job-1");
     expect(opsUi.error).toBeNull();
   });
 
@@ -156,6 +156,25 @@ describe("pull", () => {
     vi.mocked(askChoice).mockResolvedValue(null);
     await pullCurrent("/r");
     expect(api.pull).toHaveBeenCalledTimes(1);
+  });
+
+  it("passes the autostash preference", async () => {
+    prefs.pullAutostash = false;
+    await pullCurrent("/r", "merge");
+    expect(api.pull).toHaveBeenLastCalledWith("/r", "merge", false, "job-1");
+    prefs.pullAutostash = true;
+  });
+
+  it("opens the first conflicted file after a pull with conflicts", async () => {
+    vi.mocked(api.pull).mockResolvedValue({ status: "conflicts" });
+    const repoOps = getRepoOps("/r");
+    const open = vi.spyOn(repoOps, "openConflict").mockResolvedValue();
+    vi.mocked(ops.getOperationState).mockResolvedValue({
+      ...ops.IDLE_STATE,
+      conflictedFiles: ["a.txt", "b.txt"],
+    });
+    await pullCurrent("/r", "merge");
+    expect(open).toHaveBeenCalledWith("a.txt");
   });
 
   it("reports conflicts from a pull", async () => {

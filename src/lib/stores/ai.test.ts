@@ -138,6 +138,7 @@ describe("ai preferences", () => {
       key: "ai.error.auth",
       detail: "x",
     });
+    expect(aiErrorInfo({ kind: "aiBrokenTool", message: "p" }).key).toBe("ai.error.aiBrokenTool");
     expect(aiErrorInfo({ kind: "git", message: "y" }).key).toBe("ai.error.other");
     expect(aiErrorInfo("boom")).toEqual({ key: "ai.error.other", detail: "boom" });
   });
