@@ -393,11 +393,34 @@ pub fn find_program_in(
     let names = program_file_names(program);
     let in_dir = |dir: &Path| names.iter().map(|n| dir.join(n)).find(|c| c.is_file());
     let search = |paths: &OsString| std::env::split_paths(paths).find_map(|d| in_dir(&d));
-    process_path
+    let found = process_path
         .as_ref()
         .and_then(search)
         .or_else(|| registry_path().as_ref().and_then(search))
-        .or_else(|| extra.iter().find_map(|d| in_dir(d)))
+        .or_else(|| extra.iter().find_map(|d| in_dir(d)))?;
+    Some(prefer_native(found, program, extra))
+}
+
+/// True for a Windows batch script (`.cmd` / `.bat`).
+fn is_batch_file(path: &Path) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("cmd") || e.eq_ignore_ascii_case("bat"))
+}
+
+/// A batch shim (npm, bun) that won the `PATH` search loses to a native `<program>.exe` in a
+/// well-known install directory: the shim goes through a JavaScript runtime that may be
+/// missing or misconfigured, the native binary does not.
+fn prefer_native(found: PathBuf, program: &str, extra: &[PathBuf]) -> PathBuf {
+    if !is_batch_file(&found) {
+        return found;
+    }
+    let exe = format!("{program}.exe");
+    extra
+        .iter()
+        .map(|d| d.join(&exe))
+        .find(|c| c.is_file())
+        .unwrap_or(found)
 }
 
 /// Finds an installed command line tool: process `PATH`, the Windows registry `PATH`, then
@@ -414,6 +437,23 @@ pub fn find_program(program: &str) -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn native_exe_beats_a_batch_shim() {
+        let shim_dir = tempfile::tempdir().unwrap();
+        let native_dir = tempfile::tempdir().unwrap();
+        let shim = shim_dir.path().join("tool.cmd");
+        std::fs::write(&shim, "").unwrap();
+        let extra = vec![native_dir.path().to_path_buf()];
+        // No native binary: the shim stays.
+        assert_eq!(prefer_native(shim.clone(), "tool", &extra), shim);
+        let native = native_dir.path().join("tool.exe");
+        std::fs::write(&native, "").unwrap();
+        assert_eq!(prefer_native(shim, "tool", &extra), native);
+        // A non-batch result is never replaced.
+        let plain = shim_dir.path().join("tool");
+        assert_eq!(prefer_native(plain.clone(), "tool", &extra), plain);
+    }
 
     #[test]
     fn finds_programs_in_path_then_extra_dirs() {

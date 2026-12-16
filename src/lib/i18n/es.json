@@ -1146,6 +1146,7 @@
   "ai.error.cancelled": "Cancelado.",
   "ai.error.aiUnavailable": "La herramienta o el servidor de modelos no está disponible. Comprueba que está instalado y en marcha.",
   "ai.error.aiEmpty": "La herramienta no devolvió ningún mensaje. Inténtalo de nuevo.",
+  "ai.error.aiBrokenTool": "La herramienta se inició como un entorno JavaScript básico en lugar de ejecutarse. Reinstálala e inténtalo de nuevo; la ruta de abajo es el archivo que se ejecutó.",
   "ai.error.other": "No se pudo generar un mensaje.",
   "ai.provider.claude": "Claude Code",
   "ai.provider.codex": "OpenAI Codex CLI",

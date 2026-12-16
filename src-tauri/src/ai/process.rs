@@ -60,6 +60,28 @@ impl Drop for ScratchDir {
     }
 }
 
+/// The program's real location: symlinks resolved and, on Windows, without the verbatim prefix.
+/// Single-file executables (Bun, Deno) locate their embedded payload through their own path, so
+/// launching them through a link or alias can make them run as the bare runtime.
+pub fn real_path(program: &Path) -> PathBuf {
+    match std::fs::canonicalize(program) {
+        Ok(p) => strip_verbatim(p),
+        Err(_) => program.to_path_buf(),
+    }
+}
+
+fn strip_verbatim(path: PathBuf) -> PathBuf {
+    let s = path.to_string_lossy().into_owned();
+    if let Some(rest) = s.strip_prefix(r"\\?\UNC\") {
+        return PathBuf::from(format!(r"\\{rest}"));
+    }
+    match s.strip_prefix(r"\\?\") {
+        // Only plain drive paths; other verbatim forms must keep the prefix.
+        Some(rest) if rest.as_bytes().get(1) == Some(&b':') => PathBuf::from(rest),
+        _ => path,
+    }
+}
+
 fn reader(mut stream: impl Read + Send + 'static) -> mpsc::Receiver<Vec<u8>> {
     let (tx, rx) = mpsc::channel();
     std::thread::spawn(move || {
@@ -72,8 +94,11 @@ fn reader(mut stream: impl Read + Send + 'static) -> mpsc::Receiver<Vec<u8>> {
 
 /// Runs the tool to completion. Kills its whole process tree on timeout or cancellation.
 pub fn run(spec: &RunSpec) -> AppResult<ToolOutput> {
-    let mut cmd = Command::new(spec.program);
+    let program = real_path(spec.program);
+    let mut cmd = Command::new(&program);
     cmd.args(spec.args)
+        // A Bun-compiled tool started with this set behaves as the plain Bun runtime.
+        .env_remove("BUN_BE_BUN")
         .envs(spec.env.iter().map(|(k, v)| (k, v)))
         .current_dir(spec.cwd)
         .stdin(if spec.stdin.is_some() {
@@ -188,6 +213,28 @@ pub fn split_command_line(line: &str) -> Result<Vec<String>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn verbatim_prefix_is_stripped_only_for_drive_paths() {
+        assert_eq!(
+            strip_verbatim(PathBuf::from(r"\\?\C:\Users\x\claude.exe")),
+            PathBuf::from(r"C:\Users\x\claude.exe")
+        );
+        assert_eq!(
+            strip_verbatim(PathBuf::from(r"\\?\UNC\srv\share\a.exe")),
+            PathBuf::from(r"\\srv\share\a.exe")
+        );
+        assert_eq!(
+            strip_verbatim(PathBuf::from("/usr/bin/claude")),
+            PathBuf::from("/usr/bin/claude")
+        );
+    }
+
+    #[test]
+    fn real_path_falls_back_when_missing() {
+        let missing = Path::new("definitely-not-a-real-tool");
+        assert_eq!(real_path(missing), missing);
+    }
 
     fn no_cancel() -> AtomicBool {
         AtomicBool::new(false)
