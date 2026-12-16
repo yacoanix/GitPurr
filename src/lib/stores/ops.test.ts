@@ -33,7 +33,7 @@ import * as api from "$lib/api/ops";
 import { setLocale } from "$lib/i18n";
 import { askConfirm } from "$lib/stores/dialogs.svelte";
 import { loadGraphFor } from "$lib/stores/graph.svelte";
-import { ensureOps, getRepoOps, opsUi, resetOps } from "./ops.svelte";
+import { REFRESH_TIMEOUT_MS, ensureOps, getRepoOps, opsUi, resetOps } from "./ops.svelte";
 
 const idle = api.IDLE_STATE;
 const mergeState: api.OperationState = {
@@ -117,6 +117,34 @@ describe("run", () => {
     await getRepoOps("/r").checkout("dev");
     expect(opsUi.error?.message).toBe("plain failure");
     expect(opsUi.error?.kind).toBe("other");
+  });
+});
+
+describe("run busy state", () => {
+  it("clears busy when the refresh rejects", async () => {
+    statusRefresh.mockRejectedValueOnce(new Error("boom"));
+    const ops = getRepoOps("/r");
+    const out = await ops.run(async () => {}, { label: "x" });
+    expect(out.ok).toBe(true);
+    expect(ops.busy).toBe(false);
+    expect(ops.activity).toBeNull();
+  });
+
+  it("clears busy when the refresh never settles", async () => {
+    vi.useFakeTimers();
+    try {
+      statusRefresh.mockImplementationOnce(() => new Promise<void>(() => {}));
+      const ops = getRepoOps("/r");
+      const running = ops.run(async () => {}, { label: "x" });
+      await vi.advanceTimersByTimeAsync(REFRESH_TIMEOUT_MS + 100);
+      await running;
+      expect(ops.busy).toBe(false);
+      // A later operation is not silently skipped.
+      const next = await ops.run(async () => {}, { label: "y" });
+      expect(next.ok).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

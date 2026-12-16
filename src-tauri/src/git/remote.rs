@@ -17,6 +17,27 @@ use crate::integrations::git_auth::{self, GitAuth};
 /// Network commands are killed after this long.
 pub const NETWORK_TIMEOUT: Duration = Duration::from_secs(5 * 60);
 
+/// Appended to `GIT_SSH_COMMAND` so an unreachable SSH host fails after this many seconds
+/// instead of waiting for the network timeout. `BatchMode` is deliberately not set: it would
+/// disable passphrase prompts through `SSH_ASKPASS` (the agent keeps working either way).
+const SSH_CONNECT_COMMAND: &str = "ssh -o ConnectTimeout=20";
+
+/// `GIT_SSH_COMMAND` entry bounding the SSH connect time, unless the user already chose an SSH
+/// program (`GIT_SSH_COMMAND`, `GIT_SSH` or `core.sshCommand`). `path` is the repository, if any.
+pub fn ssh_env(path: Option<&str>) -> Option<(&'static str, &'static str)> {
+    if std::env::var_os("GIT_SSH_COMMAND").is_some() || std::env::var_os("GIT_SSH").is_some() {
+        return None;
+    }
+    let cfg = match path.and_then(|p| Repository::open(p).ok()) {
+        Some(repo) => repo.config().ok(),
+        None => git2::Config::open_default().ok(),
+    };
+    if cfg.is_some_and(|c| c.get_entry("core.sshCommand").is_ok()) {
+        return None;
+    }
+    Some(("GIT_SSH_COMMAND", SSH_CONNECT_COMMAND))
+}
+
 /// Minimum time between two progress events of the same phase.
 pub const PROGRESS_INTERVAL: Duration = Duration::from_millis(100);
 
@@ -100,6 +121,11 @@ thread_local! {
     static CANCEL: RefCell<Option<Arc<AtomicBool>>> = const { RefCell::new(None) };
 }
 
+/// The cancel flag of the network command running on this thread, if any.
+pub fn current_cancel() -> Option<Arc<AtomicBool>> {
+    CANCEL.with(|c| c.borrow().clone())
+}
+
 /// Runs `f` so that every network command it starts is killed (with `AppError::Cancelled`)
 /// once `flag` is set. Commands run on one thread, so the flag is scoped to it.
 pub fn with_cancel<T>(flag: Option<Arc<AtomicBool>>, f: impl FnOnce() -> T) -> T {
@@ -132,6 +158,7 @@ fn stream_with(
 ) -> AppResult<String> {
     let mut full_args: Vec<&str> = Vec::new();
     let mut full_env: Vec<(&str, &str)> = env.to_vec();
+    full_env.extend(ssh_env(Some(path)));
     if let Some(a) = &auth {
         full_args.extend(GitAuth::config_args());
         full_env.extend(a.env());
@@ -173,13 +200,25 @@ const AUTH_MARKERS: [&str; 10] = [
     "support for password authentication was removed",
 ];
 
+const UNREACHABLE_MARKERS: [&str; 7] = [
+    "could not resolve host",
+    "failed to connect to",
+    "connection timed out",
+    "connection refused",
+    "network is unreachable",
+    "ssh: connect to host",
+    "could not resolve hostname",
+];
+
 /// Maps stderr of a failed network command to the dedicated error kinds.
 pub(crate) fn classify(err: AppError) -> AppError {
     let AppError::Git(msg) = err else {
         return err;
     };
     let lower = msg.to_lowercase();
-    if AUTH_MARKERS.iter().any(|m| lower.contains(m)) {
+    if UNREACHABLE_MARKERS.iter().any(|m| lower.contains(m)) {
+        AppError::HostUnreachable(msg)
+    } else if AUTH_MARKERS.iter().any(|m| lower.contains(m)) {
         AppError::Auth(msg)
     } else if lower.contains("[rejected]")
         && (lower.contains("non-fast-forward")
@@ -695,6 +734,31 @@ mod tests {
             "pushRejected"
         );
         assert_eq!(git("fatal: something else").kind(), "git");
+        for m in [
+            "fatal: unable to access 'https://x/': Could not resolve host: x",
+            "fatal: unable to access 'https://x/': Failed to connect to x port 443",
+            "ssh: connect to host bitbucket.org port 22: Connection timed out",
+            "ssh: Could not resolve hostname bitbucket.org: Name or service not known",
+        ] {
+            assert_eq!(git(m).kind(), "hostUnreachable", "{m}");
+        }
+    }
+
+    #[test]
+    fn ssh_env_defers_to_a_configured_ssh_command() {
+        let fx = Fixture::new();
+        let path = fx.path_str();
+        // Environment-dependent cases are skipped when the runner already sets an ssh program.
+        if std::env::var_os("GIT_SSH_COMMAND").is_none() && std::env::var_os("GIT_SSH").is_none() {
+            let before = ssh_env(Some(path)).map(|(k, _)| k);
+            g(&fx, &["config", "core.sshCommand", "ssh -i key"]);
+            let after = ssh_env(Some(path));
+            assert!(after.is_none());
+            // Without the override (and no global one) the connect timeout is added.
+            if before.is_some() {
+                assert_eq!(before, Some("GIT_SSH_COMMAND"));
+            }
+        }
     }
 
     #[test]
