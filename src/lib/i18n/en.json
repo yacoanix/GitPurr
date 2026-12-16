@@ -553,6 +553,7 @@
   "search.none.hint": "Try another message, author or SHA.",
   "detail.expand": "Show details panel",
   "sidebar.collapse": "Hide sidebar",
+  "sidebar.expand": "Show sidebar",
   "sidebar.resize": "Resize sidebar",
   "status.sync": "{ahead} ahead, {behind} behind the upstream",
   "status.op.merge": "Merging",

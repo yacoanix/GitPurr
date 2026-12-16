@@ -553,6 +553,7 @@
   "search.none.hint": "Prueba con otro mensaje, autor o SHA.",
   "detail.expand": "Mostrar panel de detalles",
   "sidebar.collapse": "Ocultar barra lateral",
+  "sidebar.expand": "Mostrar barra lateral",
   "sidebar.resize": "Redimensionar barra lateral",
   "status.sync": "{ahead} por delante, {behind} por detrás del upstream",
   "status.op.merge": "Fusionando",
