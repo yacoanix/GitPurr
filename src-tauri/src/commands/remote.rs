@@ -112,11 +112,12 @@ pub async fn pull(
     jobs: State<'_, NetJobs>,
     path: String,
     mode: Option<PullMode>,
+    autostash: bool,
     job_id: Option<String>,
 ) -> AppResult<OpResult> {
     jobs.run(job_id, move || {
         let mut sink = emitter(app, path.clone(), "pull");
-        remote::pull(&path, mode, &mut sink)
+        remote::pull(&path, mode, autostash, &mut sink)
     })
     .await
 }

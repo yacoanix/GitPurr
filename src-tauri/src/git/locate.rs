@@ -54,6 +54,26 @@ pub fn meets_minimum(version_text: &str) -> bool {
     parse_version_tuple(version_text).is_none_or(|v| v >= MIN_GIT_VERSION)
 }
 
+type GitVersion = (u32, u32, u32);
+static VERSION_CACHE: RwLock<Option<(PathBuf, Option<GitVersion>)>> = RwLock::new(None);
+
+/// Version of the resolved git, probed once per executable path and then cached.
+pub fn current_version() -> Option<(u32, u32, u32)> {
+    let exe = current()?;
+    if let Some((p, v)) = VERSION_CACHE.read().ok().and_then(|c| c.clone())
+        && p == exe
+    {
+        return v;
+    }
+    let v = probe_version(&exe)
+        .ok()
+        .and_then(|t| parse_version_tuple(&t));
+    if let Ok(mut c) = VERSION_CACHE.write() {
+        *c = Some((exe, v));
+    }
+    v
+}
+
 fn exe_names() -> &'static [&'static str] {
     if cfg!(windows) {
         &["git.exe", "git.cmd"]

@@ -151,6 +151,11 @@ export function setFetchPrune(value: boolean): void {
   savePrefs();
 }
 
+export function setPullAutostash(value: boolean): void {
+  prefs.pullAutostash = value;
+  savePrefs();
+}
+
 export function setDiffMode(mode: DiffMode): void {
   prefs.diffMode = mode;
   savePrefs();
