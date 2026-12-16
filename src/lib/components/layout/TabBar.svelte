@@ -6,6 +6,8 @@
     closeTab,
     closeToRight,
     hideBrowser,
+    hideWelcome,
+    isWelcomeView,
     moveTab,
     repos,
     showWelcome,
@@ -20,6 +22,7 @@
   let bar = $state<HTMLDivElement>();
   let draggingId = $state<string | null>(null);
   let swallowClick = false;
+  const startActive = $derived(isWelcomeView() && !repos.browserOpen);
 
   function onContext(event: MouseEvent, id: string): void {
     const ids = repos.tabs.map((tab) => tab.id);
@@ -120,6 +123,28 @@
       </button>
     </div>
   {/each}
+  {#if startActive}
+    <div class="tab active" role="presentation" data-start-tab>
+      <button class="label" role="tab" aria-selected="true" onclick={showWelcome}>
+        <svg class="repo-icon" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+          <path d="M8 3v10M3 8h10" fill="none" stroke="currentColor" stroke-width="1.6" />
+        </svg>
+        <span class="name">{t("tabs.start")}</span>
+      </button>
+      {#if repos.tabs.length > 0}
+        <button
+          class="close"
+          onclick={hideWelcome}
+          title={t("tabs.close")}
+          aria-label={t("tabs.close")}
+        >
+          ×
+        </button>
+      {:else}
+        <span class="close-gap"></span>
+      {/if}
+    </div>
+  {/if}
   {#if repos.browserOpen}
     <div class="tab active" role="presentation">
       <button class="label" role="tab" aria-selected="true">
@@ -145,7 +170,7 @@
   {/if}
   <button
     class="add"
-    class:active={repos.welcomeOpen}
+    class:active={startActive}
     onclick={showWelcome}
     title={withHint(t("tabs.new"), "newTab")}
     aria-label={t("tabs.new")}
@@ -231,6 +256,10 @@
     text-align: left;
     white-space: nowrap;
     cursor: pointer;
+  }
+  .close-gap {
+    width: 8px;
+    flex-shrink: 0;
   }
   .repo-icon {
     flex-shrink: 0;

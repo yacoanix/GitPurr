@@ -32,6 +32,7 @@
   "welcome.remove": "Quitar de recientes",
   "welcome.drop": "Suelta una carpeta para abrirla",
   "tabs.new": "Abrir repositorio",
+  "tabs.start": "Nueva pestaña",
   "tabs.close": "Cerrar pestaña",
   "error.open": "No se pudo abrir el repositorio: {message}",
   "error.refs": "No se pudieron leer ramas y etiquetas: {message}",
