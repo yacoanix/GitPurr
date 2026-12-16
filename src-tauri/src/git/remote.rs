@@ -314,6 +314,16 @@ fn pull_configured(path: &str) -> bool {
     branch.is_some_and(|b| config.get_entry(&format!("branch.{b}.rebase")).is_ok())
 }
 
+/// `git pull --autostash` works for merge/ff pulls only from git 2.27 (rebase pulls accept it
+/// much earlier). An unknown version is trusted; an unspecified mode may resolve to a merge.
+fn autostash_allowed(
+    wanted: bool,
+    mode: Option<PullMode>,
+    version: Option<(u32, u32, u32)>,
+) -> bool {
+    wanted && (mode == Some(PullMode::Rebase) || version.is_none_or(|v| v >= (2, 27, 0)))
+}
+
 /// Pulls the current branch. Without an explicit `mode` the git configuration decides; when
 /// nothing is configured a fast-forward is attempted and a divergence is reported as
 /// `PullNeedsStrategy`.
@@ -324,6 +334,7 @@ pub fn pull(
     progress: ProgressSink,
 ) -> AppResult<OpResult> {
     let configured = mode.is_none() && pull_configured(path);
+    let autostash = autostash_allowed(autostash, mode, crate::git::locate::current_version());
     crate::git::journal::tracked(path, crate::git::journal::JournalKind::Pull, || {
         pull_with(path, mode, configured, autostash, progress)
     })
@@ -1080,6 +1091,19 @@ mod tests {
             operation_kind(work.path_str()).unwrap(),
             OperationKind::Rebase
         );
+    }
+
+    #[test]
+    fn autostash_is_skipped_on_old_git_unless_rebasing() {
+        let old = Some((2, 25, 1));
+        let new = Some((2, 27, 0));
+        assert!(!autostash_allowed(true, Some(PullMode::Merge), old));
+        assert!(!autostash_allowed(true, Some(PullMode::FfOnly), old));
+        assert!(!autostash_allowed(true, None, old));
+        assert!(autostash_allowed(true, Some(PullMode::Rebase), old));
+        assert!(autostash_allowed(true, Some(PullMode::Merge), new));
+        assert!(autostash_allowed(true, None, None));
+        assert!(!autostash_allowed(false, Some(PullMode::Rebase), new));
     }
 
     #[test]
