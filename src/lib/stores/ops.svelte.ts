@@ -139,6 +139,21 @@ export interface DropPlan {
 }
 
 /** Branch / commit operations and the operation in progress of one repository. */
+/** The post-operation refresh is abandoned after this long, so the UI never stays busy. */
+export const REFRESH_TIMEOUT_MS = 20_000;
+
+/** Waits for `promise` at most `ms`; neither a rejection nor a timeout throws. */
+export function settleWithin(promise: Promise<unknown>, ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, ms);
+    const done = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+    promise.then(done, done);
+  });
+}
+
 export class RepoOps {
   readonly path: string;
   /** An operation is running. */
@@ -253,14 +268,15 @@ export class RepoOps {
       }
       return { ok: false, conflicts: false, error };
     } finally {
-      if (network) endProgress(this.path);
       try {
-        await this.refreshAll();
+        // A refresh that rejects or never settles must not pin the busy state.
+        await settleWithin(this.refreshAll(), REFRESH_TIMEOUT_MS);
       } finally {
+        if (network) endProgress(this.path);
         endBusy();
+        this.busy = false;
+        this.activity = null;
       }
-      this.busy = false;
-      this.activity = null;
     }
   }
 
