@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { RefLabel } from "$lib/api/graph";
-import { fitPills, groupRefs, pillWidth, prBadgeWidth } from "./refs";
+import { fitPills, groupRefs, pillState, pillWidth, prBadgeWidth } from "./refs";
 import { DEFAULT_WIDTHS, MAX_WIDTH, clampWidth, loadWidths } from "./columns";
 
 const ref = (name: string, kind: RefLabel["kind"], isCurrent = false): RefLabel => ({
@@ -77,5 +77,28 @@ describe("groupRefs identifiers", () => {
     const dev = pills.find((p) => p.label === "origin/dev");
     expect(dev).toMatchObject({ localName: null, remoteRef: "origin/dev" });
     expect(pills.find((p) => p.tag)).toMatchObject({ tagName: "v1", localName: null });
+  });
+});
+
+describe("pillState", () => {
+  it("tells local-only, remote-only and in-sync pills apart", () => {
+    const pills = groupRefs([
+      ref("main", "local"),
+      ref("origin/main", "remote"),
+      ref("dev", "local"),
+      ref("origin/other", "remote"),
+      ref("v1", "tag"),
+    ]);
+    const state = (label: string) => pillState(pills.find((p) => p.label === label)!);
+    expect(state("main")).toBe("sync");
+    expect(state("dev")).toBe("local");
+    expect(state("origin/other")).toBe("remote");
+    expect(state("v1")).toBeNull();
+  });
+
+  it("reserves room for two icons only on in-sync pills", () => {
+    const [sync] = groupRefs([ref("main", "local"), ref("origin/main", "remote")]);
+    const [local] = groupRefs([ref("main", "local")]);
+    expect(pillWidth(sync)).toBe(pillWidth(local) + 18);
   });
 });
