@@ -6,11 +6,14 @@
   import {
     gitIdentity,
     gitVersion,
+    clearRepoIdentity,
     setGitPath,
+    setRepoIdentity,
     type GitIdentity,
     type GitVersion,
   } from "$lib/api/system";
-  import { recheckGit } from "$lib/stores/firstrun.svelte";
+  import { firstRun, recheckGit, saveIdentity } from "$lib/stores/firstrun.svelte";
+  import { identityChanged, identityValid } from "$lib/stores/firstrun";
   import { TEXT_ENCODING_IDS, isTextEncodingId, type TextEncodingId } from "$lib/api/encoding";
   import { repoEncoding } from "$lib/stores/encoding.svelte";
   import { prefs } from "$lib/stores/prefs.svelte";
@@ -34,6 +37,71 @@
     }
   }
 
+  let globalName = $state("");
+  let globalEmail = $state("");
+  let repoName = $state("");
+  let repoEmail = $state("");
+  let globalMsg = $state<{ ok: boolean; text: string } | null>(null);
+  let repoMsg = $state<{ ok: boolean; text: string } | null>(null);
+
+  const globalCurrent = $derived(identity?.global ?? { name: null, email: null });
+  const localCurrent = $derived(identity?.local ?? { name: null, email: null });
+  const globalCanSave = $derived(
+    identityValid(globalName, globalEmail) &&
+      identityChanged(globalName, globalEmail, globalCurrent),
+  );
+  const repoCanSave = $derived(
+    identityValid(repoName, repoEmail) && identityChanged(repoName, repoEmail, localCurrent),
+  );
+  const hasLocal = $derived(!!(localCurrent.name || localCurrent.email));
+
+  /** Reloads the identity and refills the form fields from it. */
+  async function loadIdentity(): Promise<void> {
+    try {
+      identity = await gitIdentity(tab?.id ?? null);
+    } catch {
+      identity = null;
+    }
+    globalName = identity?.global.name ?? "";
+    globalEmail = identity?.global.email ?? "";
+    repoName = identity?.local?.name ?? "";
+    repoEmail = identity?.local?.email ?? "";
+  }
+
+  async function saveGlobal(): Promise<void> {
+    globalMsg = null;
+    if (await saveIdentity(globalName, globalEmail)) {
+      globalMsg = { ok: true, text: t("settings.git.identity.saved") };
+    } else {
+      globalMsg = { ok: false, text: firstRun.error ?? "" };
+    }
+    await loadIdentity();
+  }
+
+  async function saveRepo(): Promise<void> {
+    if (!tab) return;
+    repoMsg = null;
+    try {
+      await setRepoIdentity(tab.id, repoName.trim(), repoEmail.trim());
+      repoMsg = { ok: true, text: t("settings.git.identity.saved") };
+    } catch (e) {
+      repoMsg = { ok: false, text: errorMessage(e) };
+    }
+    await loadIdentity();
+  }
+
+  async function useGlobal(): Promise<void> {
+    if (!tab) return;
+    repoMsg = null;
+    try {
+      await clearRepoIdentity(tab.id);
+      repoMsg = { ok: true, text: t("settings.git.identity.saved") };
+    } catch (e) {
+      repoMsg = { ok: false, text: errorMessage(e) };
+    }
+    await loadIdentity();
+  }
+
   async function choose(): Promise<void> {
     const picked = await open({
       multiple: false,
@@ -49,11 +117,7 @@
     } catch (e) {
       error = errorMessage(e);
     }
-    try {
-      identity = await gitIdentity(tab?.id ?? null);
-    } catch {
-      identity = null;
-    }
+    await loadIdentity();
   });
 </script>
 
@@ -86,20 +150,60 @@
 
 <h4>{t("settings.git.identity")}</h4>
 <SettingsRow label={t("settings.git.globalName")}>
-  <code>{identity?.global.name ?? none}</code>
+  <input
+    type="text"
+    bind:value={globalName}
+    placeholder={t("settings.git.identity.namePh")}
+    spellcheck="false"
+  />
 </SettingsRow>
 <SettingsRow label={t("settings.git.globalEmail")}>
-  <code>{identity?.global.email ?? none}</code>
+  <input
+    type="text"
+    bind:value={globalEmail}
+    placeholder={t("settings.git.identity.emailPh")}
+    spellcheck="false"
+  />
 </SettingsRow>
-{#if tab && identity?.local}
+<div class="actions">
+  {#if globalMsg}
+    <span class={globalMsg.ok ? "ok" : "error"}>{globalMsg.text}</span>
+  {/if}
+  <button disabled={!globalCanSave} onclick={() => void saveGlobal()}>
+    {t("settings.git.identity.save")}
+  </button>
+</div>
+<p class="hint">{t("settings.git.hint")}</p>
+{#if tab}
   <SettingsRow label={t("settings.git.repoName", { repo: tab.info.name })}>
-    <code>{identity.local.name ?? none}</code>
+    <input
+      type="text"
+      bind:value={repoName}
+      placeholder={identity?.global.name ?? none}
+      spellcheck="false"
+    />
   </SettingsRow>
   <SettingsRow label={t("settings.git.repoEmail", { repo: tab.info.name })}>
-    <code>{identity.local.email ?? none}</code>
+    <input
+      type="text"
+      bind:value={repoEmail}
+      placeholder={identity?.global.email ?? none}
+      spellcheck="false"
+    />
   </SettingsRow>
+  <div class="actions">
+    {#if repoMsg}
+      <span class={repoMsg.ok ? "ok" : "error"}>{repoMsg.text}</span>
+    {/if}
+    <button disabled={!hasLocal} onclick={() => void useGlobal()}>
+      {t("settings.git.identity.useGlobal")}
+    </button>
+    <button disabled={!repoCanSave} onclick={() => void saveRepo()}>
+      {t("settings.git.identity.save")}
+    </button>
+  </div>
+  <p class="hint">{t("settings.git.identity.repoHint", { repo: tab.info.name })}</p>
 {/if}
-<p class="hint">{t("settings.git.hint")}</p>
 
 <h4>{t("settings.encoding.title")}</h4>
 <SettingsRow label={t("settings.encoding.global")} hint={t("settings.encoding.global.hint")}>
@@ -153,6 +257,22 @@
     font-size: calc(12px * var(--ui-scale, 1));
     color: var(--text-muted);
   }
+  input[type="text"] {
+    box-sizing: border-box;
+    width: calc(240px * var(--ui-scale, 1));
+    height: calc(26px * var(--ui-scale, 1));
+    padding: 0 8px;
+    border: 1px solid var(--border-strong);
+    border-radius: 6px;
+    background: var(--surface-2);
+    color: var(--text);
+    font: inherit;
+    font-size: calc(13px * var(--ui-scale, 1));
+  }
+  input[type="text"]:focus {
+    outline: none;
+    border-color: var(--accent);
+  }
   button {
     height: 26px;
     padding: 0 10px;
@@ -171,6 +291,17 @@
     margin: 12px 0 0;
     font-size: calc(12px * var(--ui-scale, 1));
     color: var(--text-faint);
+  }
+  .actions {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+    padding: 8px 0 0;
+  }
+  .ok {
+    font-size: calc(12px * var(--ui-scale, 1));
+    color: var(--text-muted);
   }
   .error {
     font-size: calc(12px * var(--ui-scale, 1));

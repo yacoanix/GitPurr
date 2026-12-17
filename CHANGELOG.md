@@ -3,6 +3,13 @@
 All notable changes to this project are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/) and the project uses [SemVer](https://semver.org/).
 
+## [0.21.0-beta.1] - 2026-12-17
+
+### Features
+
+- **ui**: Edit the global and repository git identity in settings (#96)
+- **graph**: Make ref pill icons bigger and show local, remote and sync state (#97)
+
 ## [0.20.0-beta.1] - 2026-12-16
 
 ### Features

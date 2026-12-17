@@ -239,7 +239,11 @@ function finish(
   const behindOrigin = (name: string): number => (name === head && head === "develop" ? 2 : 0);
   for (const name of locals) {
     const sha = tips[name];
-    const hasRemote = name === "main" || name === head || openFeatures.slice(0, 1).includes(name);
+    const hasRemote =
+      name === "main" ||
+      name === head ||
+      openFeatures.slice(0, 1).includes(name) ||
+      name === "feature/diff-split";
     const ahead = behindOrigin(name);
     refs.local.push({
       name,
