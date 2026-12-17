@@ -78,6 +78,8 @@ pub fn run() {
             commands::system::git_install_plan,
             commands::system::git_install,
             commands::system::set_git_identity,
+            commands::system::set_repo_identity,
+            commands::system::clear_repo_identity,
             commands::clone::clone_repository,
             commands::clone::cancel_clone,
             commands::ai::ai_detect_providers,
