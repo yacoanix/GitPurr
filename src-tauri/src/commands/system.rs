@@ -304,6 +304,30 @@ pub async fn set_git_identity(name: String, email: String) -> AppResult<()> {
     blocking(move || write_identity(".", "--global", &name, &email)).await
 }
 
+/// Saves the identity in the given repository's local git configuration.
+#[tauri::command]
+pub async fn set_repo_identity(path: String, name: String, email: String) -> AppResult<()> {
+    blocking(move || write_identity(&path, "--local", &name, &email)).await
+}
+
+/// Removes the repository's local identity so the global one applies again.
+fn unset_local_identity(repo: &str) -> AppResult<()> {
+    // Only unset keys that exist: `git config --unset` fails (exit 5) on a missing key.
+    let current = identity(repo, "--local");
+    if current.name.is_some() {
+        run_git(repo, &["config", "--local", "--unset", "user.name"], None)?;
+    }
+    if current.email.is_some() {
+        run_git(repo, &["config", "--local", "--unset", "user.email"], None)?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn clear_repo_identity(path: String) -> AppResult<()> {
+    blocking(move || unset_local_identity(&path)).await
+}
+
 #[tauri::command]
 pub async fn git_identity(path: Option<String>) -> AppResult<GitIdentity> {
     blocking(move || {
@@ -421,6 +445,34 @@ mod tests {
         let local = identity(repo, "--local");
         assert_eq!(local.name.as_deref(), Some("Ann"));
         assert_eq!(local.email.as_deref(), Some("ann@example.com"));
+    }
+
+    #[test]
+    fn sets_then_clears_the_local_identity() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = dir.path().to_str().unwrap();
+        run_git(repo, &["init", "-q"], None).unwrap();
+        tauri::async_runtime::block_on(set_repo_identity(
+            repo.to_string(),
+            "Ann".into(),
+            "ann@example.com".into(),
+        ))
+        .unwrap();
+        assert_eq!(identity(repo, "--local").name.as_deref(), Some("Ann"));
+        tauri::async_runtime::block_on(clear_repo_identity(repo.to_string())).unwrap();
+        assert_eq!(identity(repo, "--local"), Identity::default());
+    }
+
+    #[test]
+    fn clearing_an_unset_local_identity_succeeds() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = dir.path().to_str().unwrap();
+        run_git(repo, &["init", "-q"], None).unwrap();
+        tauri::async_runtime::block_on(clear_repo_identity(repo.to_string())).unwrap();
+        // Only one of the two keys set.
+        run_git(repo, &["config", "user.name", "Solo"], None).unwrap();
+        tauri::async_runtime::block_on(clear_repo_identity(repo.to_string())).unwrap();
+        assert_eq!(identity(repo, "--local"), Identity::default());
     }
 
     #[test]

@@ -28,6 +28,15 @@ export function identityValid(name: string, email: string): boolean {
   return name.trim() !== "" && /^[^@\s]+@[^@\s]+$/.test(email.trim());
 }
 
+/** The form differs from the stored identity (trimmed comparison). */
+export function identityChanged(
+  name: string,
+  email: string,
+  current: { name: string | null; email: string | null },
+): boolean {
+  return name.trim() !== (current.name ?? "") || email.trim() !== (current.email ?? "");
+}
+
 /** git works but is older than the supported minimum: a non-blocking warning is shown. */
 export function showOutdatedWarning(check: GitCheck | null, dismissed: boolean): boolean {
   return !!check && check.available && !check.meetsMinimum && !dismissed;

@@ -56,6 +56,13 @@ export const gitCheck = () => invoke<GitCheck>("git_check");
 export const setGitIdentity = (name: string, email: string) =>
   invoke<void>("set_git_identity", { name, email });
 
+/** Saves user.name / user.email in the repository's own git config. */
+export const setRepoIdentity = (path: string, name: string, email: string) =>
+  invoke<void>("set_repo_identity", { path, name, email });
+
+/** Removes the repository's own identity so the global one applies again. */
+export const clearRepoIdentity = (path: string) => invoke<void>("clear_repo_identity", { path });
+
 /** Looks for git again (fresh PATH, known locations) without restarting the app. */
 export const gitRecheck = () => invoke<GitCheck>("git_recheck");
 

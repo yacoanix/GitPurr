@@ -3,6 +3,7 @@ import type { GitCheck } from "$lib/api/system";
 import {
   INSTALL_HINTS,
   detectOs,
+  identityChanged,
   identityValid,
   needsIdentity,
   progressText,
@@ -47,6 +48,17 @@ describe("first-run checks", () => {
     expect(identityValid("", "ann@example.com")).toBe(false);
     expect(identityValid("Ann", "nope")).toBe(false);
     expect(identityValid("Ann", "a b@c")).toBe(false);
+  });
+});
+
+describe("identityChanged", () => {
+  it("compares the trimmed form against the stored identity", () => {
+    const cur = { name: "Ann", email: "ann@example.com" };
+    expect(identityChanged(" Ann ", "ann@example.com", cur)).toBe(false);
+    expect(identityChanged("Bob", "ann@example.com", cur)).toBe(true);
+    expect(identityChanged("Ann", "b@example.com", cur)).toBe(true);
+    expect(identityChanged("Ann", "ann@example.com", { name: null, email: null })).toBe(true);
+    expect(identityChanged("", "", { name: null, email: null })).toBe(false);
   });
 });
 
