@@ -101,17 +101,31 @@ pub fn parse_https_url(url: &str) -> Option<(String, Option<String>)> {
 
 /// The account that should authenticate `url`: it must be enabled for git and live on the same
 /// host; the one named in the URL wins, then the default, then the first.
+#[cfg(test)]
 pub fn select_account<'a>(accounts: &'a [Account], url: &str) -> Option<&'a Account> {
+    select_account_preferring(accounts, url, None)
+}
+
+/// [`select_account`] for a repository: the account it is bound to (`preferred`, an id) wins
+/// over everything else, provided it is on the same host and enabled for git.
+pub fn select_account_preferring<'a>(
+    accounts: &'a [Account],
+    url: &str,
+    preferred: Option<&str>,
+) -> Option<&'a Account> {
     let (host, user) = parse_https_url(url)?;
     let candidates: Vec<&Account> = accounts
         .iter()
         .filter(|a| a.use_for_git && a.host == host)
         .collect();
-    user.as_ref()
-        .and_then(|u| {
-            candidates
-                .iter()
-                .find(|a| a.username.eq_ignore_ascii_case(u))
+    preferred
+        .and_then(|id| candidates.iter().find(|a| a.id == id))
+        .or_else(|| {
+            user.as_ref().and_then(|u| {
+                candidates
+                    .iter()
+                    .find(|a| a.username.eq_ignore_ascii_case(u))
+            })
         })
         .or_else(|| candidates.iter().find(|a| a.is_default))
         .or_else(|| candidates.first())
@@ -122,6 +136,7 @@ fn build<B: SecretBackend>(
     accounts: &[Account],
     backend: &B,
     url: &str,
+    preferred: Option<&str>,
     exe: &str,
 ) -> AppResult<Option<GitAuth>> {
     let mark = |a: &Account| {
@@ -133,6 +148,7 @@ fn build<B: SecretBackend>(
         accounts,
         backend,
         url,
+        preferred,
         exe,
         now_secs(),
         &|a, s| a.provider.implementation().refresh_oauth(a, s),
@@ -151,16 +167,18 @@ fn provider_name(account: &Account) -> &'static str {
 /// [`build`] with the clock, the provider refresh and the "needs a new sign-in" marker injected.
 /// A refresh the provider refuses (`OAuthReauth`) marks the account and fails with a message
 /// naming it; any other failure yields no credentials, so git runs as it would without us.
+#[allow(clippy::too_many_arguments)]
 fn build_with<B: SecretBackend>(
     accounts: &[Account],
     backend: &B,
     url: &str,
+    preferred: Option<&str>,
     exe: &str,
     now: u64,
     refresh: &dyn Fn(&Account, &Secret) -> AppResult<Option<Secret>>,
     mark_reauth: &dyn Fn(&Account),
 ) -> AppResult<Option<GitAuth>> {
-    let Some(account) = select_account(accounts, url) else {
+    let Some(account) = select_account_preferring(accounts, url, preferred) else {
         return Ok(None);
     };
     let Some(secret) = backend.get(&account.id).ok().flatten() else {
@@ -196,11 +214,11 @@ pub fn for_url(url: &str) -> AppResult<Option<GitAuth>> {
     bounded(
         LOOKUP_TIMEOUT,
         crate::git::remote::current_cancel().as_deref(),
-        move || for_url_unbounded(&url),
+        move || for_url_unbounded(&url, None),
     )
 }
 
-fn for_url_unbounded(url: &str) -> AppResult<Option<GitAuth>> {
+fn for_url_unbounded(url: &str, preferred: Option<&str>) -> AppResult<Option<GitAuth>> {
     if parse_https_url(url).is_none() {
         return Ok(None);
     }
@@ -214,7 +232,7 @@ fn for_url_unbounded(url: &str) -> AppResult<Option<GitAuth>> {
     let Ok(store) = store::global() else {
         return Ok(None);
     };
-    build(&store.list(), &store::KeyringBackend, url, &exe)
+    build(&store.list(), &store::KeyringBackend, url, preferred, &exe)
 }
 
 /// Credentials for a network command run in the repository at `path`. Remotes named in `args`
@@ -274,6 +292,8 @@ fn for_repo_unbounded(path: &str, args: &[&str]) -> AppResult<Option<GitAuth>> {
     let Ok(names) = repo.remotes() else {
         return Ok(None);
     };
+    // The account the user bound this repository to wins over the host default.
+    let binding = super::hosting::read_binding(&repo);
     let names: Vec<&str> = names.iter().flatten().flatten().collect();
     let mentioned: Vec<&str> = names.iter().copied().filter(|n| args.contains(n)).collect();
     let chosen = if mentioned.is_empty() {
@@ -289,7 +309,7 @@ fn for_repo_unbounded(path: &str, args: &[&str]) -> AppResult<Option<GitAuth>> {
         else {
             continue;
         };
-        if let Some(auth) = for_url_unbounded(&url)? {
+        if let Some(auth) = for_url_unbounded(&url, binding.as_deref())? {
             return Ok(Some(auth));
         }
     }
@@ -348,6 +368,7 @@ mod tests {
             is_default: default,
             auth_kind: AuthKind::Token,
             needs_reauth: false,
+            commit_identity: None,
         }
     }
 
@@ -394,6 +415,30 @@ mod tests {
     }
 
     #[test]
+    fn a_bound_account_beats_the_url_user_and_the_default() {
+        let list = vec![
+            acct(ProviderKind::Github, "github.com", "alice", false, true),
+            acct(ProviderKind::Github, "github.com", "bob", true, true),
+            acct(ProviderKind::Github, "github.com", "carol", false, true),
+            acct(ProviderKind::Github, "github.com", "dave", false, false),
+            acct(ProviderKind::Gitlab, "gitlab.com", "erin", true, true),
+        ];
+        let pick = |url: &str, bound: Option<&str>| {
+            select_account_preferring(&list, url, bound).map(|a| a.username.as_str())
+        };
+        let carol = Some("github:github.com:carol");
+        assert_eq!(pick("https://github.com/o/r", carol), Some("carol"));
+        assert_eq!(pick("https://alice@github.com/o/r", carol), Some("carol"));
+        // Not usable for this URL (other host, git disabled, unknown): the old order applies.
+        let erin = Some("gitlab:gitlab.com:erin");
+        assert_eq!(pick("https://github.com/o/r", erin), Some("bob"));
+        let dave = Some("github:github.com:dave");
+        assert_eq!(pick("https://alice@github.com/o/r", dave), Some("alice"));
+        assert_eq!(pick("https://github.com/o/r", Some("nope")), Some("bob"));
+        assert_eq!(pick("https://github.com/o/r", None), Some("bob"));
+    }
+
+    #[test]
     fn disabled_accounts_are_never_used() {
         let list = vec![acct(ProviderKind::Github, "github.com", "a", true, false)];
         assert!(select_account(&list, "https://github.com/o/r").is_none());
@@ -422,9 +467,11 @@ mod tests {
         let url = "https://gitlab.com/o/r.git";
         // Inside the margin: the new token is used and saved.
         let none = |_: &Account| {};
-        let auth = build_with(&list, &backend, url, "/bin/gp", 9_950, &refresh, &none)
-            .unwrap()
-            .unwrap();
+        let auth = build_with(
+            &list, &backend, url, None, "/bin/gp", 9_950, &refresh, &none,
+        )
+        .unwrap()
+        .unwrap();
         let env: std::collections::HashMap<_, _> = auth.env().into_iter().collect();
         assert_eq!(env[ENV_USER], "oauth2");
         assert_eq!(env[ENV_TOKEN], "fresh");
@@ -432,7 +479,7 @@ mod tests {
         // Far from expiry the stored token is used untouched, even if refreshing would fail.
         backend.set(&list[0].id, &old).unwrap();
         let refuse = |_: &Account, _: &Secret| Err(AppError::OAuthReauth("x".into()));
-        let auth = build_with(&list, &backend, url, "/bin/gp", 1, &refuse, &none)
+        let auth = build_with(&list, &backend, url, None, "/bin/gp", 1, &refuse, &none)
             .unwrap()
             .unwrap();
         let env: std::collections::HashMap<_, _> = auth.env().into_iter().collect();
@@ -457,7 +504,7 @@ mod tests {
         let mark = |a: &Account| marked.borrow_mut().push(a.id.clone());
         let url = "https://gitlab.com/o/r.git";
         let Err(AppError::OAuthReauth(message)) =
-            build_with(&list, &backend, url, "/bin/gp", 9_950, &refuse, &mark)
+            build_with(&list, &backend, url, None, "/bin/gp", 9_950, &refuse, &mark)
         else {
             panic!("expected a re-sign-in error")
         };
@@ -489,7 +536,7 @@ mod tests {
         let marked = std::cell::Cell::new(false);
         let mark = |_: &Account| marked.set(true);
         let url = "https://gitlab.com/o/r.git";
-        let result = build_with(&list, &backend, url, "/bin/gp", 9_950, &down, &mark);
+        let result = build_with(&list, &backend, url, None, "/bin/gp", 9_950, &down, &mark);
         assert!(matches!(result, Ok(None)));
         assert!(!marked.get());
     }
@@ -517,6 +564,7 @@ mod tests {
             &list,
             &backend,
             "https://github.com/o/r.git",
+            None,
             "/bin/gitpurr",
         )
         .unwrap()
@@ -533,6 +581,7 @@ mod tests {
                 &list,
                 &MemoryBackend::default(),
                 "https://github.com/o/r",
+                None,
                 "x"
             )
             .unwrap()
@@ -559,7 +608,7 @@ mod tests {
                 },
             )
             .unwrap();
-        let auth = build(&list, &backend, "https://bitbucket.org/w/r.git", "x")
+        let auth = build(&list, &backend, "https://bitbucket.org/w/r.git", None, "x")
             .unwrap()
             .unwrap();
         let env: std::collections::HashMap<_, _> = auth.env().into_iter().collect();

@@ -452,6 +452,7 @@ mod tests {
             is_default: true,
             auth_kind: AuthKind::Oauth,
             needs_reauth: false,
+            commit_identity: None,
         };
         assert_eq!(Bitbucket.git_username(&account), "x-token-auth");
         account.auth_kind = AuthKind::Token;

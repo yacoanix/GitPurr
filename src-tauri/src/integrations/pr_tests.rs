@@ -20,6 +20,7 @@ fn repo(kind: ProviderKind, path: &str) -> HostingInfo {
         web_url: format!("https://{}/{path}", kind.default_host()),
         remote: "origin".into(),
         account_id: None,
+        ambiguous: false,
     }
 }
 

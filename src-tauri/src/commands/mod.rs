@@ -9,6 +9,7 @@ pub mod diagnostics;
 pub mod diff;
 pub mod graph;
 pub mod history;
+pub mod identity;
 pub mod integrations;
 pub mod ops;
 pub mod pullrequest;

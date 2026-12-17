@@ -145,7 +145,7 @@ fn github_config(client_id: &str) -> Option<OAuthConfig> {
         authorize_url: String::new(),
         device_code_url: "https://github.com/login/device/code".into(),
         token_url: "https://github.com/login/oauth/access_token".into(),
-        scopes: "repo read:user read:org".into(),
+        scopes: "repo read:user read:org user:email".into(),
         revoke_url: GITHUB_APPS_URL.into(),
     })
 }
@@ -166,7 +166,7 @@ mod tests {
         assert_eq!(cfg.client_id, "abc");
         assert!(cfg.device_code_url.ends_with("/login/device/code"));
         assert!(cfg.token_url.ends_with("/login/oauth/access_token"));
-        assert_eq!(cfg.scopes, "repo read:user read:org");
+        assert_eq!(cfg.scopes, "repo read:user read:org user:email");
     }
 
     #[test]

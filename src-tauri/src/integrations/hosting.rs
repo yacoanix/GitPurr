@@ -124,27 +124,64 @@ pub struct HostingInfo {
     pub remote: String,
     /// Account that will be used for API calls, `None` when no account is connected for the host.
     pub account_id: Option<String>,
+    /// Several accounts live on the host and nothing says which one owns the repository: the
+    /// account above is only a guess (the default).
+    #[serde(skip)]
+    pub ambiguous: bool,
 }
 
-/// The account for an API call on `host`: same host (SSH remotes compare without port), of the
-/// provider when it is known; the default one wins, then the first.
-pub fn account_for_host<'a>(
+/// Local git config key that binds a repository to an account id.
+pub const BINDING_KEY: &str = "gitpurr.account";
+
+/// The account the user bound this repository to (local config only).
+pub fn read_binding(repo: &git2::Repository) -> Option<String> {
+    repo.config()
+        .ok()?
+        .open_level(git2::ConfigLevel::Local)
+        .ok()?
+        .get_string(BINDING_KEY)
+        .ok()
+        .map(|v| v.trim().to_string())
+        .filter(|v| !v.is_empty())
+}
+
+/// Outcome of choosing the account of a repository on a host.
+#[derive(Debug, Clone, Copy)]
+pub struct AccountPick<'a> {
+    pub account: Option<&'a Account>,
+    pub ambiguous: bool,
+}
+
+pub fn same_host(a: &str, b: &str) -> bool {
+    a == b || without_port(a) == without_port(b)
+}
+
+/// The account of a repository whose remote is on `host`: the bound one (when it still exists
+/// on that host), then the user named in an HTTP(S) URL, then the default, then the first. With
+/// several candidates and none of the first two, the pick is flagged as ambiguous.
+pub fn pick_account<'a>(
     accounts: &'a [Account],
     host: &str,
     provider: Option<ProviderKind>,
-) -> Option<&'a Account> {
+    url_user: Option<&str>,
+    binding: Option<&str>,
+) -> AccountPick<'a> {
     let matching: Vec<&Account> = accounts
         .iter()
-        .filter(|a| {
-            (a.host == host || without_port(&a.host) == without_port(host))
-                && provider.is_none_or(|p| a.provider == p)
-        })
+        .filter(|a| same_host(&a.host, host) && provider.is_none_or(|p| a.provider == p))
         .collect();
-    matching
-        .iter()
-        .find(|a| a.is_default)
+    let by_binding = binding.and_then(|id| matching.iter().find(|a| a.id == id));
+    let by_user =
+        url_user.and_then(|u| matching.iter().find(|a| a.username.eq_ignore_ascii_case(u)));
+    let decided = by_binding.or(by_user);
+    let account = decided
+        .or_else(|| matching.iter().find(|a| a.is_default))
         .or(matching.first())
-        .copied()
+        .copied();
+    AccountPick {
+        account,
+        ambiguous: decided.is_none() && matching.len() > 1,
+    }
 }
 
 /// Picks the hosting repository from `remotes` (`(name, url)`): `origin` first, then the remote
@@ -154,6 +191,7 @@ pub fn resolve(
     remotes: &[(String, String)],
     upstream_remote: Option<&str>,
     accounts: &[Account],
+    binding: Option<&str>,
 ) -> Option<HostingInfo> {
     let mut ordered: Vec<&(String, String)> = Vec::new();
     let mut push = |name: &str| {
@@ -175,7 +213,9 @@ pub fn resolve(
     ordered.into_iter().find_map(|(name, url)| {
         let loc = parse_remote_url(url)?;
         let known = provider_of_known_host(&loc.host);
-        let account = account_for_host(accounts, &loc.host, known);
+        let url_user = super::git_auth::parse_https_url(url).and_then(|(_, u)| u);
+        let pick = pick_account(accounts, &loc.host, known, url_user.as_deref(), binding);
+        let account = pick.account;
         let provider = known.or(account.map(|a| a.provider))?;
         let host = account.map_or_else(|| loc.host.clone(), |a| a.host.clone());
         Some(HostingInfo {
@@ -187,6 +227,7 @@ pub fn resolve(
             path: loc.path,
             remote: name.clone(),
             account_id: account.map(|a| a.id.clone()),
+            ambiguous: pick.ambiguous,
         })
     })
 }
@@ -201,6 +242,8 @@ pub fn anonymous_read_allowed(info: &HostingInfo) -> bool {
 pub struct RemoteSet {
     pub remotes: Vec<(String, String)>,
     pub upstream: Option<String>,
+    /// Account id the repository is bound to, see [`BINDING_KEY`].
+    pub binding: Option<String>,
 }
 
 pub fn read_remotes(path: &str) -> crate::error::AppResult<RemoteSet> {
@@ -224,7 +267,12 @@ pub fn read_remotes(path: &str) -> crate::error::AppResult<RemoteSet> {
                 .ok()
         })
         .filter(|r| r != ".");
-    Ok(RemoteSet { remotes, upstream })
+    let binding = read_binding(&repo);
+    Ok(RemoteSet {
+        remotes,
+        upstream,
+        binding,
+    })
 }
 
 #[cfg(test)]
@@ -341,6 +389,7 @@ mod tests {
             is_default: default,
             auth_kind: AuthKind::Token,
             needs_reauth: false,
+            commit_identity: None,
         }
     }
 
@@ -357,24 +406,24 @@ mod tests {
             ("up", "https://bitbucket.org/ws/up.git"),
             ("origin", "https://github.com/o/o.git"),
         ]);
-        assert_eq!(resolve(&r, Some("up"), &[]).unwrap().remote, "origin");
+        assert_eq!(resolve(&r, Some("up"), &[], None).unwrap().remote, "origin");
         let r = remotes(&[
             ("zed", "https://gitlab.com/z/z.git"),
             ("up", "https://bitbucket.org/ws/up.git"),
         ]);
-        assert_eq!(resolve(&r, Some("up"), &[]).unwrap().remote, "up");
-        assert_eq!(resolve(&r, None, &[]).unwrap().remote, "up");
+        assert_eq!(resolve(&r, Some("up"), &[], None).unwrap().remote, "up");
+        assert_eq!(resolve(&r, None, &[], None).unwrap().remote, "up");
         // origin is not a hosting URL: fall through to the next candidate.
         let r = remotes(&[("origin", "/srv/x.git"), ("b", "git@github.com:o/r.git")]);
-        assert_eq!(resolve(&r, None, &[]).unwrap().remote, "b");
-        assert!(resolve(&remotes(&[("origin", "/srv/x.git")]), None, &[]).is_none());
-        assert!(resolve(&[], None, &[]).is_none());
+        assert_eq!(resolve(&r, None, &[], None).unwrap().remote, "b");
+        assert!(resolve(&remotes(&[("origin", "/srv/x.git")]), None, &[], None).is_none());
+        assert!(resolve(&[], None, &[], None).is_none());
     }
 
     #[test]
     fn known_hosts_work_without_accounts() {
         let r = remotes(&[("origin", "git@github.com:octo/hello.git")]);
-        let info = resolve(&r, None, &[]).unwrap();
+        let info = resolve(&r, None, &[], None).unwrap();
         assert_eq!(info.provider, ProviderKind::Github);
         assert_eq!(info.web_url, "https://github.com/octo/hello");
         assert_eq!(info.owner, "octo");
@@ -385,9 +434,9 @@ mod tests {
     #[test]
     fn self_hosted_hosts_need_an_account() {
         let r = remotes(&[("origin", "ssh://git@git.corp:2222/team/app.git")]);
-        assert!(resolve(&r, None, &[]).is_none());
+        assert!(resolve(&r, None, &[], None).is_none());
         let accounts = vec![acct(ProviderKind::Gitlab, "git.corp:8443", "me", false)];
-        let info = resolve(&r, None, &accounts).unwrap();
+        let info = resolve(&r, None, &accounts, None).unwrap();
         assert_eq!(info.provider, ProviderKind::Gitlab);
         // The account host carries the web port; the SSH port does not.
         assert_eq!(info.host, "git.corp:8443");
@@ -403,29 +452,107 @@ mod tests {
             acct(ProviderKind::Gitlab, "gitlab.com", "carol", true),
         ];
         let r = remotes(&[("origin", "git@github.com:o/r.git")]);
-        let info = resolve(&r, None, &accounts).unwrap();
+        let info = resolve(&r, None, &accounts, None).unwrap();
         assert_eq!(info.account_id.as_deref(), Some("github:github.com:bob"));
         let r = remotes(&[("origin", "https://gitlab.com/g/r.git")]);
-        let info = resolve(&r, None, &accounts).unwrap();
+        let info = resolve(&r, None, &accounts, None).unwrap();
         assert_eq!(info.account_id.as_deref(), Some("gitlab:gitlab.com:carol"));
         // No account for the host of the remote: still recognised, without account.
         let r = remotes(&[("origin", "https://bitbucket.org/w/r.git")]);
-        assert_eq!(resolve(&r, None, &accounts).unwrap().account_id, None);
+        assert_eq!(resolve(&r, None, &accounts, None).unwrap().account_id, None);
+    }
+
+    fn id<'a>(p: AccountPick<'a>) -> Option<&'a str> {
+        p.account.map(|a| a.username.as_str())
+    }
+
+    #[test]
+    fn account_choice_order_is_binding_then_url_user_then_default_then_first() {
+        let accounts = vec![
+            acct(ProviderKind::Github, "github.com", "alice", false),
+            acct(ProviderKind::Github, "github.com", "bob", true),
+            acct(ProviderKind::Github, "github.com", "carol", false),
+        ];
+        let pick = |user: Option<&str>, bound: Option<&str>| {
+            pick_account(
+                &accounts,
+                "github.com",
+                Some(ProviderKind::Github),
+                user,
+                bound,
+            )
+        };
+        let carol = Some("github:github.com:carol");
+        assert_eq!(id(pick(Some("alice"), carol)), Some("carol"));
+        assert!(!pick(Some("alice"), carol).ambiguous);
+        assert_eq!(id(pick(Some("alice"), None)), Some("alice"));
+        assert!(!pick(Some("alice"), None).ambiguous);
+        // A binding to an account that no longer exists is ignored.
+        let gone = Some("github:github.com:gone");
+        assert_eq!(id(pick(None, gone)), Some("bob"));
+        assert!(pick(None, gone).ambiguous);
+        assert_eq!(id(pick(None, None)), Some("bob"));
+        // A single account is never ambiguous; neither is no account.
+        let one = &accounts[..1];
+        let p = pick_account(one, "github.com", None, None, None);
+        assert!(!p.ambiguous && p.account.is_some());
+        assert!(
+            pick_account(&[], "github.com", None, None, None)
+                .account
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn resolve_applies_the_binding_and_flags_ambiguity() {
+        let accounts = vec![
+            acct(ProviderKind::Github, "github.com", "alice", false),
+            acct(ProviderKind::Github, "github.com", "bob", true),
+        ];
+        let r = remotes(&[("origin", "git@github.com:o/r.git")]);
+        let info = resolve(&r, None, &accounts, None).unwrap();
+        assert!(info.ambiguous);
+        let bound = resolve(&r, None, &accounts, Some("github:github.com:alice")).unwrap();
+        assert_eq!(bound.account_id.as_deref(), Some("github:github.com:alice"));
+        assert!(!bound.ambiguous);
+        let r = remotes(&[("origin", "https://alice@github.com/o/r.git")]);
+        let info = resolve(&r, None, &accounts, None).unwrap();
+        assert_eq!(info.account_id.as_deref(), Some("github:github.com:alice"));
+        assert!(!info.ambiguous);
+    }
+
+    #[test]
+    fn the_binding_is_read_from_the_local_config() {
+        let fx = crate::git::test_utils::Fixture::new();
+        assert_eq!(read_binding(&fx.repo), None);
+        fx.repo
+            .config()
+            .unwrap()
+            .open_level(git2::ConfigLevel::Local)
+            .unwrap()
+            .set_str(BINDING_KEY, " github:github.com:bob ")
+            .unwrap();
+        assert_eq!(
+            read_binding(&fx.repo).as_deref(),
+            Some("github:github.com:bob")
+        );
+        let set = read_remotes(fx.path_str()).unwrap();
+        assert_eq!(set.binding.as_deref(), Some("github:github.com:bob"));
     }
 
     #[test]
     fn anonymous_reads_only_for_public_cloud_hosts_without_account() {
         let cloud = remotes(&[("origin", "https://gitlab.com/g/r.git")]);
-        let info = resolve(&cloud, None, &[]).unwrap();
+        let info = resolve(&cloud, None, &[], None).unwrap();
         assert!(anonymous_read_allowed(&info));
         // With an account connected the account is used instead.
         let accounts = vec![acct(ProviderKind::Gitlab, "gitlab.com", "carol", true)];
-        let info = resolve(&cloud, None, &accounts).unwrap();
+        let info = resolve(&cloud, None, &accounts, None).unwrap();
         assert!(!anonymous_read_allowed(&info));
         // Self-hosted instances are account-only, even when the account is for that host.
         let corp = remotes(&[("origin", "https://git.corp/team/app.git")]);
         let accounts = vec![acct(ProviderKind::Gitlab, "git.corp", "me", true)];
-        let mut info = resolve(&corp, None, &accounts).unwrap();
+        let mut info = resolve(&corp, None, &accounts, None).unwrap();
         info.account_id = None;
         assert!(!anonymous_read_allowed(&info));
     }

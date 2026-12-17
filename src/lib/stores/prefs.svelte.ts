@@ -87,6 +87,8 @@ export interface Prefs {
   ai: AiPrefs;
   /** Folders of other GitPurr installs whose "duplicate install" warning was dismissed. */
   dismissedInstalls: string[];
+  /** Repositories whose "commits use the wrong account identity" notice was dismissed. */
+  identityIgnored: string[];
 }
 
 /** Keeps the sidebar between 180 and 420 px. */
@@ -145,6 +147,7 @@ export function parsePrefs(raw: string | null | undefined, legacyTheme?: string 
     repoEncodings: {},
     ai: defaultAiPrefs(),
     dismissedInstalls: [],
+    identityIgnored: [],
   };
   try {
     const saved: unknown = JSON.parse(raw ?? "null");
@@ -193,6 +196,9 @@ export function parsePrefs(raw: string | null | undefined, legacyTheme?: string 
       if (isTextEncodingId(s.textEncoding)) prefs.textEncoding = s.textEncoding;
       prefs.repoEncodings = parseRepoEncodings(s.repoEncodings);
       prefs.ai = parseAiPrefs(s.ai);
+      if (Array.isArray(s.identityIgnored)) {
+        prefs.identityIgnored = s.identityIgnored.filter((p): p is string => typeof p === "string");
+      }
       if (Array.isArray(s.dismissedInstalls)) {
         prefs.dismissedInstalls = s.dismissedInstalls.filter(
           (p): p is string => typeof p === "string",
