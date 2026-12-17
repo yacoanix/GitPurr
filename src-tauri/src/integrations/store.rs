@@ -7,7 +7,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 
-use super::{Account, ProviderKind, Secret, UserInfo, account_id};
+use super::{Account, AccountIdentity, ProviderKind, Secret, UserInfo, account_id};
 use crate::error::{AppError, AppResult};
 use crate::recent::now_secs;
 
@@ -302,6 +302,7 @@ impl<B: SecretBackend> AccountStore<B> {
             is_default: existing.map_or(first_of_host, |i| list[i].is_default || first_of_host),
             auth_kind: secret.auth_kind(),
             needs_reauth: false,
+            commit_identity: existing.and_then(|i| list[i].commit_identity.clone()),
         };
         match existing {
             Some(i) => list[i] = account.clone(),
@@ -344,6 +345,21 @@ impl<B: SecretBackend> AccountStore<B> {
         {
             a.is_default = a.id == id;
         }
+        save(&self.file, &list)
+    }
+
+    /// Sets (or clears) the identity commits of this account's repositories should use.
+    pub fn set_commit_identity(
+        &self,
+        id: &str,
+        identity: Option<AccountIdentity>,
+    ) -> AppResult<()> {
+        let mut list = self.list();
+        let account = list
+            .iter_mut()
+            .find(|a| a.id == id)
+            .ok_or_else(|| AppError::Other(format!("unknown account: {id}")))?;
+        account.commit_identity = identity;
         save(&self.file, &list)
     }
 
@@ -787,6 +803,40 @@ pub mod tests {
         let none = |_: &Account, _: &Secret| Ok(None);
         let kept = refreshed_with(&s.backend, &a, expiring("old", 10), 100, &none).unwrap();
         assert_eq!(kept, expiring("old", 10));
+    }
+
+    #[test]
+    fn commit_identity_round_trips_survives_re_add_and_old_files_load() {
+        let dir = tempfile::tempdir().unwrap();
+        let s = store(dir.path());
+        let a = s
+            .add(ProviderKind::Github, "github.com", &user("o"), &secret("t"))
+            .unwrap();
+        assert_eq!(a.commit_identity, None);
+        let file = dir.path().join("nested").join(FILE_NAME);
+        assert!(
+            !std::fs::read_to_string(&file)
+                .unwrap()
+                .contains("commitIdentity")
+        );
+        let id = AccountIdentity {
+            name: "Ada".into(),
+            email: "ada@work.example".into(),
+        };
+        s.set_commit_identity(&a.id, Some(id.clone())).unwrap();
+        assert_eq!(s.get(&a.id).unwrap().commit_identity, Some(id.clone()));
+        let again = s
+            .add(
+                ProviderKind::Github,
+                "github.com",
+                &user("o"),
+                &secret("t2"),
+            )
+            .unwrap();
+        assert_eq!(again.commit_identity, Some(id));
+        s.set_commit_identity(&a.id, None).unwrap();
+        assert_eq!(s.get(&a.id).unwrap().commit_identity, None);
+        assert!(s.set_commit_identity("nope", None).is_err());
     }
 
     #[test]

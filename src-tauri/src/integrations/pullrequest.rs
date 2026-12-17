@@ -300,6 +300,7 @@ mod tests {
             web_url: "https://h/o/r".into(),
             remote: "origin".into(),
             account_id: None,
+            ambiguous: false,
         }
     }
 
@@ -402,6 +403,7 @@ mod tests {
             is_default: true,
             auth_kind: AuthKind::Token,
             needs_reauth: false,
+            commit_identity: None,
         };
         let secret = Secret::Token {
             token: "t".into(),

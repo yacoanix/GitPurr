@@ -365,6 +365,7 @@ mod tests {
             is_default: true,
             auth_kind: kind,
             needs_reauth: false,
+            commit_identity: None,
         }
     }
 

@@ -11,6 +11,7 @@ pub mod git_auth;
 pub mod github;
 pub mod gitlab;
 pub mod hosting;
+pub mod identity;
 pub mod localrepos;
 pub mod oauth;
 pub mod oauth_authcode;
@@ -160,6 +161,17 @@ pub struct Account {
     /// The OAuth session can no longer be refreshed: the user has to sign in again.
     #[serde(default)]
     pub needs_reauth: bool,
+    /// Name and e-mail commits to this account's repositories should be signed with.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub commit_identity: Option<AccountIdentity>,
+}
+
+/// The `user.name` / `user.email` pair an account commits with.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AccountIdentity {
+    pub name: String,
+    pub email: String,
 }
 
 /// What the "current user" endpoint tells about the token owner.

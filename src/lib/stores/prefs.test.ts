@@ -114,7 +114,16 @@ describe("prefs", () => {
       repoEncodings: {},
       ai: defaultAiPrefs(),
       dismissedInstalls: [],
+      identityIgnored: [],
     });
+  });
+
+  it("keeps only string paths of the ignored identity notices", () => {
+    expect(parsePrefs('{"identityIgnored":["/a",4,null,"/b"]}').identityIgnored).toEqual([
+      "/a",
+      "/b",
+    ]);
+    expect(parsePrefs('{"identityIgnored":"/a"}').identityIgnored).toEqual([]);
   });
 
   it("validates the clone settings", () => {

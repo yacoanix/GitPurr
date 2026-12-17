@@ -14,11 +14,13 @@
   import { PROVIDERS, REVOKE_URLS, accountsOf } from "$lib/stores/integrations";
   import AccountAvatar from "./AccountAvatar.svelte";
   import ConfirmDialog from "$lib/components/common/ConfirmDialog.svelte";
+  import AccountIdentityEditor from "./AccountIdentityEditor.svelte";
   import ConnectAccountDialog from "./ConnectAccountDialog.svelte";
   import ProviderIcon from "./ProviderIcon.svelte";
 
   let connecting = $state<ProviderId | null>(null);
   let removing = $state<Account | null>(null);
+  let editingIdentity = $state<string | null>(null);
   let error = $state<string | null>(null);
 
   onMount(() => {
@@ -88,6 +90,23 @@
                 })
               : t("integrations.authKind.token")}
           </span>
+          <span class="meta identity" data-testid="account-identity">
+            {#if account.commitIdentity}
+              {t("identity.account.line", {
+                name: account.commitIdentity.name,
+                email: account.commitIdentity.email,
+              })}
+            {:else}
+              {t("identity.account.none")}
+            {/if}
+            <button
+              class="link"
+              type="button"
+              onclick={() => (editingIdentity = editingIdentity === account.id ? null : account.id)}
+            >
+              {account.commitIdentity ? t("identity.account.edit") : t("identity.account.setup")}
+            </button>
+          </span>
           {#if account.needsReauth}
             <span class="meta reauth">{t("integrations.reauth.needed")}</span>
           {/if}
@@ -114,6 +133,9 @@
           {t("integrations.remove")}
         </button>
       </div>
+      {#if editingIdentity === account.id}
+        <AccountIdentityEditor {account} onclose={() => (editingIdentity = null)} />
+      {/if}
     {/each}
   </section>
 {/each}
@@ -255,6 +277,13 @@
   }
   .btn:hover {
     background: var(--hover);
+  }
+  .identity {
+    overflow: visible;
+    white-space: normal;
+  }
+  .identity .link {
+    margin-left: 4px;
   }
   .reauth {
     color: var(--status-deleted);
