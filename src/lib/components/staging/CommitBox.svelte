@@ -3,6 +3,7 @@
   import { t } from "$lib/i18n";
   import { getRepoCommit } from "$lib/stores/commit.svelte";
   import { getRepoStatus } from "$lib/stores/status.svelte";
+  import { getRepoIdentity } from "$lib/stores/identity.svelte";
   import { SUMMARY_WARN_LENGTH, summaryLength, summaryState } from "./commit";
   import AiGenerate from "./AiGenerate.svelte";
 
@@ -14,6 +15,7 @@
   const enabled = $derived(draft.canCommit(stagedCount));
   const state = $derived(summaryState(draft.summary));
   const length = $derived(summaryLength(draft.summary));
+  const account = $derived(getRepoIdentity(path));
 
   const label = $derived(
     draft.amend
@@ -25,6 +27,7 @@
 
   onMount(() => {
     void draft.loadIdentity();
+    void account.refresh();
   });
 
   function onKeydown(event: KeyboardEvent): void {
@@ -83,7 +86,26 @@
     {t("commit.amend")}
   </label>
 
-  {#if draft.hasIdentity && draft.identity}
+  {#if account.mismatch && account.status?.expected && draft.hasIdentity && draft.identity}
+    <p
+      class="author warn"
+      data-testid="identity-mismatch"
+      title={t("identity.commit.hint", {
+        account: account.status.accountLabel ?? "",
+        email: account.status.expected.email,
+      })}
+    >
+      {t("commit.as", { name: draft.identity.name ?? "", email: draft.identity.email ?? "" })}
+      <button
+        type="button"
+        class="fix"
+        disabled={account.busy || draft.busy}
+        onclick={() => void account.apply()}
+      >
+        {t("identity.commit.fix", { email: account.status.expected.email })}
+      </button>
+    </p>
+  {:else if draft.hasIdentity && draft.identity}
     <p class="author">
       {t("commit.as", { name: draft.identity.name ?? "", email: draft.identity.email ?? "" })}
     </p>
@@ -185,6 +207,23 @@
   }
   .author.warn {
     color: var(--status-modified);
+  }
+  .fix {
+    margin-left: 4px;
+    padding: 0 6px;
+    border: 1px solid var(--status-modified);
+    border-radius: 4px;
+    background: transparent;
+    color: var(--status-modified);
+    font: inherit;
+    cursor: pointer;
+  }
+  .fix:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--status-modified) 16%, transparent);
+  }
+  .fix:disabled {
+    opacity: 0.5;
+    cursor: default;
   }
   .error {
     padding: 8px 10px;

@@ -194,7 +194,7 @@ impl Provider for GitHub {
 
     fn token_url(&self, host: &str) -> String {
         format!(
-            "https://{host}/settings/tokens/new?scopes=repo,read:user,read:org&description=GitPurr"
+            "https://{host}/settings/tokens/new?scopes=repo,read:user,read:org,user:email&description=GitPurr"
         )
     }
 

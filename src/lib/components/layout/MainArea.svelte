@@ -8,6 +8,8 @@
   import FilePicker from "$lib/components/diff/FilePicker.svelte";
   import BlameView from "$lib/components/diff/BlameView.svelte";
   import OperationBanner from "./OperationBanner.svelte";
+  import IdentityBanner from "./IdentityBanner.svelte";
+  import { pruneIdentity } from "$lib/stores/identity.svelte";
   import { getRepoOps, pruneOps } from "$lib/stores/ops.svelte";
   import { getDetail, pruneDetails } from "$lib/stores/detail.svelte";
   import { getGraph, pruneGraphs } from "$lib/stores/graph.svelte";
@@ -29,6 +31,7 @@
     pruneSearches(open);
     pruneStatuses(open);
     pruneCommits(open);
+    pruneIdentity(open);
     pruneOps(open);
     pruneExtras(open);
     prunePullRequests(open);
@@ -60,6 +63,7 @@
     {#key tab.id}
       <div class="col">
         <OperationBanner path={tab.id} />
+        <IdentityBanner path={tab.id} />
         <div class="stack">
           <div class="layer" class:hidden={diffOpen || conflictOpen || historyMode !== null}>
             <GraphView path={tab.id} />

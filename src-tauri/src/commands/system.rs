@@ -53,7 +53,7 @@ fn config_value(repo: &str, scope: &str, key: &str) -> Option<String> {
         .filter(|v| !v.is_empty())
 }
 
-fn identity(repo: &str, scope: &str) -> Identity {
+pub(crate) fn identity(repo: &str, scope: &str) -> Identity {
     Identity {
         name: config_value(repo, scope, "user.name"),
         email: config_value(repo, scope, "user.email"),

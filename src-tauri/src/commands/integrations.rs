@@ -4,6 +4,7 @@ use tauri::State;
 
 use super::blocking;
 use crate::error::{AppError, AppResult};
+use crate::integrations::identity;
 use crate::integrations::oauth::{self, DeviceCodeInfo, OAuthSessions, SessionFlow};
 use crate::integrations::oauth_authcode;
 use crate::integrations::oauth_config::{self, OAuthFlow};
@@ -13,6 +14,29 @@ use crate::integrations::{
     Secret, normalize_host, token_page_url,
 };
 use crate::recent::now_secs;
+
+/// Gives a new account its starting commit identity (display name and best verified e-mail).
+/// Best effort: any failure just leaves the account without one.
+fn with_default_identity(account: Account, secret: &Secret) -> Account {
+    if account.commit_identity.is_some() {
+        return account;
+    }
+    let Ok(emails) = identity::fetch_account_emails(&account, secret) else {
+        return account;
+    };
+    let Some(found) = identity::default_identity(&account.display_name, &account.username, &emails)
+    else {
+        return account;
+    };
+    let _guard = write_guard();
+    match store::global().and_then(|s| s.set_commit_identity(&account.id, Some(found.clone()))) {
+        Ok(()) => Account {
+            commit_identity: Some(found),
+            ..account
+        },
+        Err(_) => account,
+    }
+}
 
 #[tauri::command]
 pub fn list_accounts() -> AppResult<Vec<Account>> {
@@ -51,8 +75,11 @@ pub async fn add_account(
             },
         };
         let user = integrations::fetch_user(provider, &host, &secret)?;
-        let _guard = write_guard();
-        store::global()?.add(provider, &host, &user, &secret)
+        let account = {
+            let _guard = write_guard();
+            store::global()?.add(provider, &host, &user, &secret)?
+        };
+        Ok(with_default_identity(account, &secret))
     })
     .await
 }
@@ -207,8 +234,11 @@ pub async fn oauth_complete(
         };
         let secret = tokens.into_secret();
         let user = integrations::fetch_user(session.provider, &session.host, &secret)?;
-        let _guard = write_guard();
-        store::global()?.add(session.provider, &session.host, &user, &secret)
+        let account = {
+            let _guard = write_guard();
+            store::global()?.add(session.provider, &session.host, &user, &secret)?
+        };
+        Ok(with_default_identity(account, &secret))
     })
     .await;
     sessions.finish(&session_id);

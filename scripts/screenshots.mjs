@@ -856,6 +856,60 @@ const scenes = [
     },
   },
   {
+    // The repository belongs to a work account but commits with the global personal e-mail.
+    name: "identity-banner",
+    en: true,
+    tabs: [REPO],
+    query: "&identity=1",
+    run: async (page) => {
+      await waitGraph(page);
+      await page.locator('[data-testid="identity-banner"]').waitFor();
+      await openWip(page);
+      await page.locator('[data-testid="identity-mismatch"]').waitFor();
+      await settle(page, 300);
+    },
+  },
+  {
+    // Two accounts on github.com and nothing says which one owns the repository.
+    name: "identity-ambiguous",
+    en: true,
+    tabs: [REPO],
+    query: "&identity=ambiguous",
+    run: async (page) => {
+      await waitGraph(page);
+      await page.locator('[data-testid="identity-ambiguous"]').waitFor();
+      await settle(page, 300);
+    },
+  },
+  {
+    // Settings > Git: account of the repository, account identity picker and the hidden-warnings line.
+    name: "identity-git-settings",
+    en: true,
+    tabs: [REPO],
+    query: "&identity=1",
+    prefs: { identityIgnored: [REPO] },
+    run: async (page) => {
+      await waitGraph(page);
+      await openSettings(page, "git");
+      await page.locator('[data-testid="identity-ignored"]').scrollIntoViewIfNeeded();
+      await settle(page, 300);
+    },
+  },
+  {
+    // Account row with its commit identity and the inline editor open.
+    name: "identity-integrations",
+    en: true,
+    tabs: [REPO],
+    query: "&identity=1",
+    run: async (page) => {
+      await waitGraph(page);
+      await openSettings(page, "integrations");
+      await page.locator('[data-testid="account-identity"] .link').nth(1).click();
+      await page.locator(".editor .chip").first().waitFor();
+      await settle(page, 300);
+    },
+  },
+  {
     // Another GitPurr install exists on the machine (Windows warning banner).
     name: "duplicate-install-banner",
     en: true,

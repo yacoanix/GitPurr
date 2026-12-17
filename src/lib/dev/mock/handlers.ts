@@ -32,6 +32,11 @@ export interface Scenario {
   enc: boolean;
   /** `?wip=untracked` leaves only new untracked files in the working tree. */
   untrackedOnly: boolean;
+  /**
+   * `?identity=1`: the default repository is bound to a work account but commits with the
+   * personal e-mail. `?identity=ambiguous`: two accounts on the host and the repo is unbound.
+   */
+  identity: "none" | "mismatch" | "ambiguous";
 
   /** Whether fetch, pull and push finish at once or stay pending until cancelled. */
   net: NetScenario;
@@ -328,7 +333,15 @@ type Handler = (args: Args) => unknown;
 const str = (v: unknown): string => (typeof v === "string" ? v : "");
 const num = (v: unknown, fallback: number): number => (typeof v === "number" ? v : fallback);
 
+const WORK_IDENTITY = { name: "Ada Lovelace", email: "ada@work.example" };
+const GLOBAL_IDENTITY = { name: "Ada Lovelace", email: "ada@example.dev" };
+
 export function createHandlers(state: MockState): Record<string, Handler> {
+  /** Set once "use the account identity" was applied to the mocked repository. */
+  let identityFixed = false;
+  /** Account the mocked repository is bound to (the mismatch scenario starts bound). */
+  let boundAccount: string | null = state.scenario.identity === "mismatch" ? "gh-2" : null;
+  const effectiveIdentity = () => (identityFixed ? WORK_IDENTITY : GLOBAL_IDENTITY);
   const src = (a: Args): Source => {
     const source = sourceFor_(str(a.path ?? a.repoPath));
     if (state.scenario.enc) source.wip.addEncodingFixture();
@@ -392,8 +405,68 @@ export function createHandlers(state: MockState): Record<string, Handler> {
       local: null,
     }),
     set_git_identity: () => null,
-    set_repo_identity: () => null,
-    clear_repo_identity: () => null,
+    set_repo_identity: () => {
+      identityFixed = true;
+      return null;
+    },
+    set_account_identity: () => null,
+    account_emails: () => [
+      { email: "ada@work.example", primary: true, verified: true, noreply: false },
+      { email: "ada@example.dev", primary: false, verified: true, noreply: false },
+      {
+        email: "4821+ada-work@users.noreply.github.com",
+        primary: false,
+        verified: true,
+        noreply: true,
+      },
+    ],
+    repo_account: () => boundAccount,
+    set_repo_account: (a) => {
+      boundAccount = typeof a.accountId === "string" ? a.accountId : null;
+      return null;
+    },
+    fill_missing_identities: () => 0,
+    repo_identity_status: (a) => {
+      const effective = effectiveIdentity();
+      const local = identityFixed ? WORK_IDENTITY : { name: null, email: null };
+      const base = {
+        accountId: null,
+        accountLabel: null,
+        expected: null,
+        effective,
+        local,
+        matches: true,
+        ambiguous: false,
+        bound: null,
+        candidates: [] as unknown[],
+      };
+      if (state.scenario.identity === "none" || str(a.path) !== "/mock/gitpurr") return base;
+      const candidates = [
+        {
+          accountId: "gh-1",
+          username: "ada",
+          label: "@ada · github.com",
+          identity: GLOBAL_IDENTITY,
+        },
+        {
+          accountId: "gh-2",
+          username: "ada-work",
+          label: "@ada-work · github.com",
+          identity: WORK_IDENTITY,
+        },
+      ];
+      const owner = candidates.find((c) => c.accountId === boundAccount);
+      if (!owner) return { ...base, ambiguous: true, candidates };
+      return {
+        ...base,
+        accountId: owner.accountId,
+        accountLabel: owner.label,
+        expected: owner.identity,
+        matches: effective.email === owner.identity.email,
+        bound: owner.accountId,
+        candidates,
+      };
+    },
     git_install_plan: () => ({ method: "winget", command: null }),
     default_clone_folder: () => "C:/Users/ada/Projects",
     list_local_clones: () => [],
@@ -441,7 +514,26 @@ export function createHandlers(state: MockState): Record<string, Handler> {
         isDefault: true,
         authKind: "oauth",
         needsReauth: false,
+        commitIdentity: GLOBAL_IDENTITY,
       },
+      ...(state.scenario.identity !== "none"
+        ? [
+            {
+              id: "gh-2",
+              provider: "github",
+              host: "github.com",
+              username: "ada-work",
+              displayName: "Ada Lovelace",
+              avatarUrl: null,
+              createdAt: 1_699_500_000,
+              useForGit: true,
+              isDefault: false,
+              authKind: "token",
+              needsReauth: false,
+              commitIdentity: WORK_IDENTITY,
+            },
+          ]
+        : []),
       {
         id: "bb-1",
         provider: "bitbucket",
@@ -523,7 +615,7 @@ export function createHandlers(state: MockState): Record<string, Handler> {
         : { kind: "none", conflictedFiles: [], head: null, onto: null },
     get_undo_info: () => ({ undo: null, redo: null, dirty: false }),
     get_last_commit_message: () => null,
-    get_commit_template_info: () => ({ name: "Ada Lovelace", email: "ada@example.dev" }),
+    get_commit_template_info: () => effectiveIdentity(),
     get_tag_details: (a) => ({
       name: str(a.name),
       annotated: true,

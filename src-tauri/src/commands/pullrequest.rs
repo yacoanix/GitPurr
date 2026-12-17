@@ -18,12 +18,13 @@ fn accounts() -> Vec<Account> {
 }
 
 /// Hosting repository of the repository at `path`, `None` when no remote is recognised.
-fn hosting_of(path: &str) -> AppResult<Option<HostingInfo>> {
+pub(crate) fn hosting_of(path: &str) -> AppResult<Option<HostingInfo>> {
     let set = hosting::read_remotes(path)?;
     Ok(hosting::resolve(
         &set.remotes,
         set.upstream.as_deref(),
         &accounts(),
+        set.binding.as_deref(),
     ))
 }
 

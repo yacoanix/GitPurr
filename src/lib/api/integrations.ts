@@ -20,6 +20,22 @@ export interface Account {
   authKind: AuthKind;
   /** The OAuth session cannot be refreshed: the user has to sign in again. */
   needsReauth: boolean;
+  /** Name and e-mail commits to this account's repositories should use. */
+  commitIdentity?: AccountIdentity;
+}
+
+export interface AccountIdentity {
+  name: string;
+  email: string;
+}
+
+/** An e-mail address an account could sign commits with. */
+export interface AccountEmail {
+  email: string;
+  primary: boolean;
+  verified: boolean;
+  /** The provider's privacy address (`...@users.noreply.<host>`). */
+  noreply: boolean;
 }
 
 export interface RepoSummary {
@@ -155,3 +171,14 @@ export const oauthComplete = (sessionId: string) =>
 
 /** Stops a sign-in; the pending `oauthComplete` fails with a `cancelled` error. */
 export const oauthCancel = (sessionId: string) => invoke<boolean>("oauth_cancel", { sessionId });
+
+/** E-mail addresses of the account, best first (what the token may read). */
+export const accountEmails = (accountId: string) =>
+  invoke<AccountEmail[]>("account_emails", { accountId });
+
+/** Saves the commit identity of an account; `null` clears it. */
+export const setAccountIdentity = (accountId: string, identity: AccountIdentity | null) =>
+  invoke<void>("set_account_identity", { accountId, identity });
+
+/** Gives the accounts without a commit identity their default one; returns how many. */
+export const fillMissingIdentities = () => invoke<number>("fill_missing_identities");

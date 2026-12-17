@@ -15,6 +15,8 @@
   import { firstRun, recheckGit, saveIdentity } from "$lib/stores/firstrun.svelte";
   import { identityChanged, identityValid } from "$lib/stores/firstrun";
   import { TEXT_ENCODING_IDS, isTextEncodingId, type TextEncodingId } from "$lib/api/encoding";
+  import { accounts, loadAccounts } from "$lib/stores/accounts.svelte";
+  import { getRepoIdentity, refreshIdentityEverywhere } from "$lib/stores/identity.svelte";
   import { repoEncoding } from "$lib/stores/encoding.svelte";
   import { prefs } from "$lib/stores/prefs.svelte";
   import { activeTab } from "$lib/stores/repos.svelte";
@@ -53,6 +55,9 @@
   const repoCanSave = $derived(
     identityValid(repoName, repoEmail) && identityChanged(repoName, repoEmail, localCurrent),
   );
+  const repoIdentity = $derived(tab ? getRepoIdentity(tab.id) : null);
+  const candidates = $derived(repoIdentity?.status?.candidates ?? []);
+  const accountsWithIdentity = $derived(accounts.list.filter((a) => a.commitIdentity));
   const hasLocal = $derived(!!(localCurrent.name || localCurrent.email));
 
   /** Reloads the identity and refills the form fields from it. */
@@ -62,6 +67,8 @@
     } catch {
       identity = null;
     }
+    void refreshIdentityEverywhere();
+    void repoIdentity?.refresh();
     globalName = identity?.global.name ?? "";
     globalEmail = identity?.global.email ?? "";
     repoName = identity?.local?.name ?? "";
@@ -102,6 +109,23 @@
     await loadIdentity();
   }
 
+  async function bindAccount(id: string): Promise<void> {
+    repoMsg = null;
+    if (await repoIdentity?.bind(id || null)) {
+      repoMsg = { ok: true, text: t("settings.git.identity.saved") };
+    } else if (repoIdentity?.error) {
+      repoMsg = { ok: false, text: repoIdentity.error };
+    }
+  }
+
+  /** Fills the repository fields with an account's identity; the user still saves. */
+  function fromAccount(id: string): void {
+    const picked = accounts.list.find((a) => a.id === id)?.commitIdentity;
+    if (!picked) return;
+    repoName = picked.name;
+    repoEmail = picked.email;
+  }
+
   async function choose(): Promise<void> {
     const picked = await open({
       multiple: false,
@@ -118,6 +142,7 @@
       error = errorMessage(e);
     }
     await loadIdentity();
+    if (!accounts.loaded) void loadAccounts().catch(() => undefined);
   });
 </script>
 
@@ -175,6 +200,40 @@
 </div>
 <p class="hint">{t("settings.git.hint")}</p>
 {#if tab}
+  {#if candidates.length > 0}
+    <SettingsRow label={t("settings.git.repoAccount")} hint={t("settings.git.repoAccount.hint")}>
+      <select
+        value={repoIdentity?.status?.bound ?? ""}
+        disabled={repoIdentity?.busy}
+        onchange={(e) => void bindAccount(e.currentTarget.value)}
+      >
+        <option value="">{t("settings.git.repoAccount.auto")}</option>
+        {#each candidates as c (c.accountId)}
+          <option value={c.accountId}>{c.label}</option>
+        {/each}
+      </select>
+    </SettingsRow>
+  {/if}
+  {#if repoIdentity?.ignored}
+    <p class="hint ignored" data-testid="identity-ignored">
+      {t("settings.git.identityHidden")}
+      <button onclick={() => repoIdentity?.unignore()}>
+        {t("settings.git.identityHidden.show")}
+      </button>
+    </p>
+  {/if}
+  {#if accountsWithIdentity.length > 0}
+    <SettingsRow label={t("settings.git.fromAccount")}>
+      <select value="" onchange={(e) => fromAccount(e.currentTarget.value)}>
+        <option value="">{t("settings.git.fromAccount.pick")}</option>
+        {#each accountsWithIdentity as a (a.id)}
+          <option value={a.id}>
+            {a.commitIdentity?.name} &lt;{a.commitIdentity?.email}&gt; — @{a.username}
+          </option>
+        {/each}
+      </select>
+    </SettingsRow>
+  {/if}
   <SettingsRow label={t("settings.git.repoName", { repo: tab.info.name })}>
     <input
       type="text"

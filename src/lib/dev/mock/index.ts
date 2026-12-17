@@ -8,6 +8,11 @@ export const MOCK_MARKER = "GITPURR_MOCK_LAYER_7f3a91";
 const WRITES =
   /^(stage_|unstage_|discard_|apply_patch|commit|checkout|create_|delete_|rename_|merge|rebase|cherry_pick|revert|reset|stash_|push|pull|fetch)/;
 
+function identityFrom(value: string | null): Scenario["identity"] {
+  if (value === "1") return "mismatch";
+  return value === "ambiguous" ? "ambiguous" : "none";
+}
+
 function scenarioFromUrl(search: string): Scenario {
   const q = new URLSearchParams(search);
   const git = q.get("git");
@@ -25,6 +30,7 @@ function scenarioFromUrl(search: string): Scenario {
     op: q.get("op") === "merge" ? "merge" : "none",
     enc: q.get("enc") === "1",
     untrackedOnly: q.get("wip") === "untracked",
+    identity: identityFrom(q.get("identity")),
   };
 }
 
