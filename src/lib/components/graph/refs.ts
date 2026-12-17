@@ -21,6 +21,17 @@ export interface RefPill {
   title: string;
 }
 
+/** Where a branch pill lives: only here, only on the remote, or both at this commit. */
+export type PillState = "local" | "remote" | "sync" | null;
+
+/** Sync state of a pill (null for tags, stashes and HEAD). */
+export function pillState(pill: RefPill): PillState {
+  if (pill.local && pill.remote) return "sync";
+  if (pill.local) return "local";
+  if (pill.remote) return "remote";
+  return null;
+}
+
 /** Merges `main` + `origin/main` into one pill and keeps the rest as is. */
 export function groupRefs(refs: RefLabel[]): RefPill[] {
   const pills: RefPill[] = [];
@@ -95,14 +106,16 @@ export function groupRefs(refs: RefLabel[]): RefPill[] {
 }
 
 const CHAR_WIDTH = 6.6;
-const PILL_CHROME = 38;
+const PILL_CHROME = 40;
+const ICON_WIDTH = 18;
 const GAP = 4;
 const CHIP_WIDTH = 34;
 
 /** Estimated rendered width of a pill; `extra` is room for additions such as a PR badge. */
 export function pillWidth(pill: RefPill, extra = 0): number {
+  // PILL_CHROME covers one icon; a merged local+remote pill shows two.
   const icons = pill.local && pill.remote ? 1 : 0;
-  return pill.label.length * CHAR_WIDTH + PILL_CHROME + icons * 16 + extra;
+  return pill.label.length * CHAR_WIDTH + PILL_CHROME + icons * ICON_WIDTH + extra;
 }
 
 /** Estimated width of the `PR #n` badge of a pill (text, padding and margin). */
