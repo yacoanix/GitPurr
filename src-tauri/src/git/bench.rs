@@ -362,3 +362,127 @@ fn bench_graph_phases() {
         }
     }
 }
+
+/// 50 local branches at the root commit whose upstreams sit `COMMITS` commits ahead: the shape
+/// of a long-neglected clone right after a fetch. Compares the former libgit2 loop (one history
+/// walk per branch) with `list_refs`.
+///
+/// ```text
+/// cargo test --release bench_far_behind -- --ignored --nocapture
+/// ```
+#[test]
+#[ignore]
+fn bench_far_behind_upstreams() {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+    const COMMITS: usize = 5_000;
+    const BRANCHES: usize = 50;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().to_str().unwrap().to_string();
+    let git = |args: &[&str]| {
+        let out = Command::new("git")
+            .current_dir(&path)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{args:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    };
+    git(&["init", "-q", "-b", "main"]);
+    let mut stream = String::new();
+    for i in 0..COMMITS {
+        stream.push_str(&format!(
+            "commit refs/heads/main\nmark :{}\ncommitter T <t@x> {} +0000\ndata 1\nx\n",
+            i + 1,
+            1_600_000_000 + i
+        ));
+        if i > 0 {
+            stream.push_str(&format!("from :{i}\n"));
+        }
+        stream.push('\n');
+    }
+    let mut child = Command::new("git")
+        .current_dir(&path)
+        .args(["fast-import", "--quiet"])
+        .stdin(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(stream.as_bytes())
+        .unwrap();
+    assert!(child.wait().unwrap().success());
+    git(&["remote", "add", "origin", "https://example.com/x.git"]);
+    let root = String::from_utf8(
+        Command::new("git")
+            .current_dir(&path)
+            .args(["rev-list", "--max-parents=0", "main"])
+            .output()
+            .unwrap()
+            .stdout,
+    )
+    .unwrap()
+    .trim()
+    .to_string();
+    let tip = String::from_utf8(
+        Command::new("git")
+            .current_dir(&path)
+            .args(["rev-parse", "main"])
+            .output()
+            .unwrap()
+            .stdout,
+    )
+    .unwrap()
+    .trim()
+    .to_string();
+    for b in 0..BRANCHES {
+        git(&["update-ref", &format!("refs/heads/b{b}"), &root]);
+        git(&["update-ref", &format!("refs/remotes/origin/b{b}"), &tip]);
+        git(&["config", &format!("branch.b{b}.remote"), "origin"]);
+        git(&[
+            "config",
+            &format!("branch.b{b}.merge"),
+            &format!("refs/heads/b{b}"),
+        ]);
+    }
+    let repo = git2::Repository::open(&path).unwrap();
+    time("old: libgit2 graph_ahead_behind x branches", || {
+        for b in 0..BRANCHES {
+            let l = repo.refname_to_id(&format!("refs/heads/b{b}")).unwrap();
+            let r = repo
+                .refname_to_id(&format!("refs/remotes/origin/b{b}"))
+                .unwrap();
+            repo.graph_ahead_behind(l, r).unwrap();
+        }
+    });
+    time("new: list_refs (cold, no commit-graph)", || {
+        refs::list_refs(&path).unwrap()
+    });
+    time("new: list_refs (cached)", || {
+        refs::list_refs(&path).unwrap()
+    });
+    git(&["commit-graph", "write", "--reachable"]);
+    println!("-- with a commit-graph --");
+    time("old: libgit2 graph_ahead_behind x branches", || {
+        for b in 0..BRANCHES {
+            let l = repo.refname_to_id(&format!("refs/heads/b{b}")).unwrap();
+            let r = repo
+                .refname_to_id(&format!("refs/remotes/origin/b{b}"))
+                .unwrap();
+            repo.graph_ahead_behind(l, r).unwrap();
+        }
+    });
+    // A different spelling of the path misses the in-process cache.
+    let other = format!("{path}/");
+    time("new: list_refs (cold, git for-each-ref)", || {
+        refs::list_refs(&other).unwrap()
+    });
+    time("graph: build_graph_filtered", || {
+        build_graph_filtered(&path, &GraphFilter::default()).unwrap()
+    });
+}
