@@ -24,6 +24,8 @@ export interface NetProgress {
   phase: ProgressPhase | null;
   /** 0..100 over the whole operation; never goes back. */
   percent: number;
+  /** Git finished; the app is reloading graph, refs and status. */
+  refreshing: boolean;
 }
 
 interface ProgressState {
@@ -34,7 +36,7 @@ export const progressState: ProgressState = $state({ byPath: {} });
 
 /** Marks a network operation as started (indeterminate until the first event). */
 export function beginProgress(path: string, op: NetworkOp): void {
-  progressState.byPath[path] = { op, phase: null, percent: 0 };
+  progressState.byPath[path] = { op, phase: null, percent: 0, refreshing: false };
 }
 
 /** Applies a backend progress event; events for operations that are not running are dropped. */
@@ -43,6 +45,12 @@ export function applyProgress(event: ProgressEvent): void {
   if (!current || current.op !== event.op) return;
   current.phase = event.phase;
   current.percent = Math.max(current.percent, overallPercent(event.phase, event.percent));
+}
+
+/** The network phase is over: the bar turns indeterminate while the app reloads its data. */
+export function markRefreshing(path: string): void {
+  const current = progressState.byPath[path];
+  if (current) current.refreshing = true;
 }
 
 export function endProgress(path: string): void {

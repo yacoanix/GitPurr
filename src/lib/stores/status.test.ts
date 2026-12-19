@@ -20,6 +20,7 @@ vi.mock("$lib/api/repo", () => ({
 const graph = { meta: { total: 1 } as object | null };
 vi.mock("$lib/stores/graph.svelte", () => ({
   getGraph: vi.fn(() => graph),
+  graphReloadsHeld: vi.fn(() => false),
   loadGraphFor: vi.fn(async () => {}),
 }));
 vi.mock("$lib/stores/repos.svelte", () => ({ repos: { error: null as string | null } }));

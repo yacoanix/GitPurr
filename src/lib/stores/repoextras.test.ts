@@ -30,7 +30,11 @@ vi.mock("$lib/api/ops", async (importOriginal) => {
 vi.mock("$lib/api/repo", () => ({
   errorMessage: (e: unknown) => (e instanceof Error ? e.message : String(e)),
 }));
-vi.mock("$lib/stores/graph.svelte", () => ({ loadGraphFor: vi.fn(async () => {}) }));
+vi.mock("$lib/stores/graph.svelte", () => ({
+  loadGraphFor: vi.fn(async () => {}),
+  holdGraphReloads: vi.fn(),
+  releaseGraphReloads: vi.fn(),
+}));
 vi.mock("$lib/stores/status.svelte", () => ({
   getRepoStatus: vi.fn(() => ({ refresh: vi.fn(async () => {}) })),
 }));

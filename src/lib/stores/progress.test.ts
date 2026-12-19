@@ -3,6 +3,7 @@ import {
   applyProgress,
   beginProgress,
   endProgress,
+  markRefreshing,
   overallPercent,
   progressFor,
   resetProgress,
@@ -27,10 +28,23 @@ describe("overallPercent", () => {
 describe("progress state", () => {
   it("starts indeterminate and follows events", () => {
     beginProgress("/r", "fetch");
-    expect(progressFor("/r")).toEqual({ op: "fetch", phase: null, percent: 0 });
+    expect(progressFor("/r")).toEqual({
+      op: "fetch",
+      phase: null,
+      percent: 0,
+      refreshing: false,
+    });
     applyProgress({ path: "/r", op: "fetch", phase: "receiving", percent: 50 });
     expect(progressFor("/r")?.phase).toBe("receiving");
     expect(progressFor("/r")?.percent).toBe(overallPercent("receiving", 50));
+  });
+
+  it("turns indeterminate once the reload starts", () => {
+    beginProgress("/r", "fetch");
+    markRefreshing("/r");
+    expect(progressFor("/r")?.refreshing).toBe(true);
+    markRefreshing("/none");
+    expect(progressFor("/none")).toBeNull();
   });
 
   it("never moves backwards when a later phase restarts at 0%", () => {

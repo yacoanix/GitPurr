@@ -24,9 +24,9 @@ import { getExtras } from "$lib/stores/extras.svelte";
 import type { RepoChangedEvent } from "$lib/api/status";
 import { t, type MessageKey } from "$lib/i18n";
 import { askConfirm } from "$lib/stores/dialogs.svelte";
-import { loadGraphFor } from "$lib/stores/graph.svelte";
-import { beginBusy } from "$lib/stores/busy.svelte";
-import { beginProgress, endProgress } from "$lib/stores/progress.svelte";
+import { holdGraphReloads, loadGraphFor, releaseGraphReloads } from "$lib/stores/graph.svelte";
+import { BUSY_SHOW_DELAY_MS, beginBusy } from "$lib/stores/busy.svelte";
+import { beginProgress, endProgress, markRefreshing } from "$lib/stores/progress.svelte";
 import { getRepoStatus } from "$lib/stores/status.svelte";
 import { getOrCreate } from "$lib/stores/registry.svelte";
 
@@ -244,7 +244,9 @@ export class RepoOps {
     if (network) beginProgress(this.path, options.activity as NetworkOp);
     opsUi.error = null;
     const jobId = options.jobId;
-    const endBusy = beginBusy(t("busy.running", { op: options.label }), {
+    // The watcher fires while git rewrites refs; the refresh below covers it in one pass.
+    holdGraphReloads(this.path);
+    let endBusy = beginBusy(t("busy.running", { op: options.label }), {
       repo: this.path,
       cancel: jobId
         ? () => void remoteApi.cancelOperation(jobId).catch(() => undefined)
@@ -271,11 +273,19 @@ export class RepoOps {
       return { ok: false, conflicts: false, error };
     } finally {
       try {
+        // Git is done: say so, instead of leaving the old label up while the data reloads.
+        if (network) markRefreshing(this.path);
+        endBusy();
+        endBusy = beginBusy(t("busy.refreshing"), {
+          repo: this.path,
+          now: Date.now() - BUSY_SHOW_DELAY_MS,
+        });
         // A refresh that rejects or never settles must not pin the busy state.
         await settleWithin(this.refreshAll(), REFRESH_TIMEOUT_MS);
       } finally {
         if (network) endProgress(this.path);
         endBusy();
+        releaseGraphReloads(this.path);
         this.busy = false;
         this.activity = null;
       }
