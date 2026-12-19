@@ -1,5 +1,6 @@
 {
   "app.name": "GitPurr",
+  "splash.loading": "Cargando…",
   "toolbar.fetch": "Fetch",
   "toolbar.pull": "Pull",
   "toolbar.push": "Push",

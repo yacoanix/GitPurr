@@ -56,6 +56,16 @@ pub fn run() {
                 integrations::store::init(dir);
             }
             commands::diagnostics::log_startup();
+            // The window starts hidden and the frontend shows it once the splash is painted;
+            // this makes sure it can never stay invisible if that call never arrives.
+            if let Some(window) = app.get_webview_window("main") {
+                std::thread::spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_secs(3));
+                    if !window.is_visible().unwrap_or(true) {
+                        let _ = window.show();
+                    }
+                });
+            }
             Ok(())
         })
         .plugin(tauri_plugin_opener::init())
