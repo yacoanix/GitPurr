@@ -31,12 +31,14 @@
       html {
         --gp-bg: #121024;
         --gp-text: #a8a6b8;
+        --gp-title: #f4f3fb;
         --gp-accent: #00d8ff;
         --gp-ring: #443f7a;
       }
       html[data-theme="light"] {
         --gp-bg: #f5f4fb;
         --gp-text: #5c5a72;
+        --gp-title: #121024;
         --gp-accent: #0099cc;
         --gp-ring: #b8b3d6;
       }
@@ -54,7 +56,7 @@
         flex-direction: column;
         align-items: center;
         justify-content: center;
-        gap: 20px;
+        gap: 14px;
         background: var(--gp-bg);
         color: var(--gp-text);
         font-family:
@@ -67,39 +69,62 @@
         font-size: 14px;
       }
       #gp-splash img {
-        width: 112px;
-        height: 112px;
+        width: 128px;
+        height: 128px;
+        margin-bottom: 4px;
+        filter: drop-shadow(0 0 28px color-mix(in srgb, var(--gp-accent) 30%, transparent));
         animation: gp-splash-breathe 2.2s ease-in-out infinite;
       }
-      #gp-splash .gp-ring {
-        width: 22px;
-        height: 22px;
-        box-sizing: border-box;
-        border: 2px solid var(--gp-ring);
-        border-top-color: var(--gp-accent);
-        border-radius: 50%;
-        animation: gp-splash-spin 0.8s linear infinite;
+      #gp-splash .gp-name {
+        margin: 0;
+        font-size: 20px;
+        font-weight: 500;
+        letter-spacing: 0.01em;
+        color: var(--gp-title);
+      }
+      #gp-splash .gp-bar {
+        position: relative;
+        width: 140px;
+        height: 3px;
+        margin-top: 8px;
+        overflow: hidden;
+        border-radius: 3px;
+        background: var(--gp-ring);
+      }
+      #gp-splash .gp-bar::after {
+        content: "";
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        left: 0;
+        width: 40%;
+        border-radius: 3px;
+        background: linear-gradient(90deg, transparent, var(--gp-accent), transparent);
+        animation: gp-splash-slide 1.4s ease-in-out infinite;
       }
       #gp-splash p {
         margin: 0;
       }
       @keyframes gp-splash-breathe {
         50% {
-          transform: scale(1.06);
-          opacity: 0.85;
+          transform: scale(1.05);
+          opacity: 0.88;
         }
       }
-      @keyframes gp-splash-spin {
+      @keyframes gp-splash-slide {
+        from {
+          transform: translateX(-100%);
+        }
         to {
-          transform: rotate(360deg);
+          transform: translateX(350%);
         }
       }
       @media (prefers-reduced-motion: reduce) {
         #gp-splash img {
           animation: none;
         }
-        #gp-splash .gp-ring {
-          animation-duration: 2.4s;
+        #gp-splash .gp-bar::after {
+          animation-duration: 4s;
         }
       }
     </style>
@@ -108,7 +133,8 @@
   <body data-sveltekit-preload-data="hover">
     <div id="gp-splash" role="status">
       <img src="%sveltekit.assets%/logo.svg" alt="" />
-      <div class="gp-ring"></div>
+      <p class="gp-name">GitPurr</p>
+      <div class="gp-bar"></div>
       <p id="gp-splash-text">Loading…</p>
     </div>
     <script>
