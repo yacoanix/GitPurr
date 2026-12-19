@@ -5,9 +5,142 @@
     <link rel="icon" href="%sveltekit.assets%/favicon.png" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>GitPurr</title>
+    <script>
+      // Runs before the first paint: applies the saved theme and language to the splash.
+      (function () {
+        var root = document.documentElement;
+        try {
+          var saved = JSON.parse(localStorage.getItem("gitpurr.prefs") || "null") || {};
+          var theme = saved.theme || localStorage.getItem("gitpurr.theme") || "dark";
+          if (theme === "custom") {
+            theme = saved.customTheme && saved.customTheme.base === "light" ? "light" : "dark";
+          } else if (theme === "system") {
+            var m = window.matchMedia && matchMedia("(prefers-color-scheme: dark)");
+            theme = m && !m.matches ? "light" : "dark";
+          }
+          root.setAttribute("data-theme", theme === "light" ? "light" : "dark");
+          var lang = saved.locale || (navigator.language || "en").slice(0, 2);
+          if (lang === "es") {
+            root.lang = "es";
+            window.__gpLoading = "Cargando…";
+          }
+        } catch (e) {}
+      })();
+    </script>
+    <style>
+      html {
+        --gp-bg: #121024;
+        --gp-text: #a8a6b8;
+        --gp-title: #f4f3fb;
+        --gp-accent: #00d8ff;
+        --gp-ring: #443f7a;
+      }
+      html[data-theme="light"] {
+        --gp-bg: #f5f4fb;
+        --gp-text: #5c5a72;
+        --gp-title: #121024;
+        --gp-accent: #0099cc;
+        --gp-ring: #b8b3d6;
+      }
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        background: var(--gp-bg);
+      }
+      #gp-splash {
+        position: fixed;
+        inset: 0;
+        z-index: 9999;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 14px;
+        background: var(--gp-bg);
+        color: var(--gp-text);
+        font-family:
+          Inter,
+          system-ui,
+          -apple-system,
+          "Segoe UI",
+          Roboto,
+          sans-serif;
+        font-size: 14px;
+      }
+      #gp-splash img {
+        width: 128px;
+        height: 128px;
+        margin-bottom: 4px;
+        filter: drop-shadow(0 0 28px color-mix(in srgb, var(--gp-accent) 30%, transparent));
+        animation: gp-splash-breathe 2.2s ease-in-out infinite;
+      }
+      #gp-splash .gp-name {
+        margin: 0;
+        font-size: 20px;
+        font-weight: 500;
+        letter-spacing: 0.01em;
+        color: var(--gp-title);
+      }
+      #gp-splash .gp-bar {
+        position: relative;
+        width: 140px;
+        height: 3px;
+        margin-top: 8px;
+        overflow: hidden;
+        border-radius: 3px;
+        background: var(--gp-ring);
+      }
+      #gp-splash .gp-bar::after {
+        content: "";
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        left: 0;
+        width: 40%;
+        border-radius: 3px;
+        background: linear-gradient(90deg, transparent, var(--gp-accent), transparent);
+        animation: gp-splash-slide 1.4s ease-in-out infinite;
+      }
+      #gp-splash p {
+        margin: 0;
+      }
+      @keyframes gp-splash-breathe {
+        50% {
+          transform: scale(1.05);
+          opacity: 0.88;
+        }
+      }
+      @keyframes gp-splash-slide {
+        from {
+          transform: translateX(-100%);
+        }
+        to {
+          transform: translateX(350%);
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        #gp-splash img {
+          animation: none;
+        }
+        #gp-splash .gp-bar::after {
+          animation-duration: 4s;
+        }
+      }
+    </style>
     %sveltekit.head%
   </head>
   <body data-sveltekit-preload-data="hover">
+    <div id="gp-splash" role="status">
+      <img src="%sveltekit.assets%/logo.svg" alt="" />
+      <p class="gp-name">GitPurr</p>
+      <div class="gp-bar"></div>
+      <p id="gp-splash-text">Loading…</p>
+    </div>
+    <script>
+      if (window.__gpLoading)
+        document.getElementById("gp-splash-text").textContent = window.__gpLoading;
+    </script>
     <div style="display: contents">%sveltekit.body%</div>
   </body>
 </html>
