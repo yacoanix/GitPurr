@@ -18,6 +18,7 @@ const BASE_NAME: &str = "gitpurr";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Level {
+    Debug,
     Info,
     Warn,
     Error,
@@ -26,6 +27,7 @@ pub enum Level {
 impl Level {
     fn label(self) -> &'static str {
         match self {
+            Level::Debug => "DEBUG",
             Level::Info => "INFO",
             Level::Warn => "WARN",
             Level::Error => "ERROR",
@@ -307,6 +309,32 @@ pub fn log(level: Level, message: &str) {
         .map_or(0, |d| d.as_secs());
     let entry = format_entry(now, level, message);
     log.lock().unwrap_or_else(|e| e.into_inner()).write(&entry);
+}
+
+/// Written only when the `GITPURR_DEBUG` environment variable is set.
+pub fn debug(message: &str) {
+    static ENABLED: OnceLock<bool> = OnceLock::new();
+    if *ENABLED.get_or_init(|| std::env::var_os("GITPURR_DEBUG").is_some()) {
+        log(Level::Debug, message);
+    }
+}
+
+/// Operations slower than this are logged at info level even without `GITPURR_DEBUG`.
+const SLOW_MS: u128 = 750;
+
+/// Runs `f` and logs how long it took (`label` names the operation, `target` the repository).
+/// Debug level normally; info level when it was slow, so field reports show the culprit.
+pub fn timed<T>(label: &str, target: &str, f: impl FnOnce() -> T) -> T {
+    let start = std::time::Instant::now();
+    let out = f();
+    let ms = start.elapsed().as_millis();
+    let line = format!("timing {label} {ms} ms ({target})");
+    if ms >= SLOW_MS {
+        info(&line);
+    } else {
+        debug(&line);
+    }
+    out
 }
 
 pub fn info(message: &str) {

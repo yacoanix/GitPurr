@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 
 use tauri::{AppHandle, Manager};
 
+use super::blocking;
 use crate::error::{AppError, AppResult};
 use crate::git::refs::{self, RefsInfo};
 use crate::git::repo::{self, RepoInfo};
@@ -18,45 +19,54 @@ pub(super) fn recent_file(app: &AppHandle) -> AppResult<PathBuf> {
 }
 
 #[tauri::command]
-pub fn open_repository(app: AppHandle, path: String) -> AppResult<RepoInfo> {
-    let info = repo::open_repo(&path)?;
-    // Recording recents must never make opening fail.
-    if let Ok(file) = recent_file(&app) {
+pub async fn open_repository(app: AppHandle, path: String) -> AppResult<RepoInfo> {
+    blocking(move || {
+        let info = repo::open_repo(&path)?;
+        // Recording recents must never make opening fail.
+        if let Ok(file) = recent_file(&app) {
+            let mut list = recent::load(&file);
+            recent::add(
+                &mut list,
+                RecentRepo {
+                    path: info.path.clone(),
+                    name: info.name.clone(),
+                    last_opened: recent::now_secs(),
+                },
+            );
+            let _ = recent::save(&file, &list);
+        }
+        Ok(info)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn get_recent_repos(app: AppHandle) -> AppResult<Vec<RecentRepo>> {
+    blocking(move || {
+        let file = recent_file(&app)?;
         let mut list = recent::load(&file);
-        recent::add(
-            &mut list,
-            RecentRepo {
-                path: info.path.clone(),
-                name: info.name.clone(),
-                last_opened: recent::now_secs(),
-            },
-        );
-        let _ = recent::save(&file, &list);
-    }
-    Ok(info)
+        let before = list.len();
+        list.retain(|r| Path::new(&r.path).is_dir());
+        if list.len() != before {
+            let _ = recent::save(&file, &list);
+        }
+        Ok(list)
+    })
+    .await
 }
 
 #[tauri::command]
-pub fn get_recent_repos(app: AppHandle) -> AppResult<Vec<RecentRepo>> {
-    let file = recent_file(&app)?;
-    let mut list = recent::load(&file);
-    let before = list.len();
-    list.retain(|r| Path::new(&r.path).is_dir());
-    if list.len() != before {
-        let _ = recent::save(&file, &list);
-    }
-    Ok(list)
+pub async fn remove_recent_repo(app: AppHandle, path: String) -> AppResult<()> {
+    blocking(move || {
+        let file = recent_file(&app)?;
+        let mut list = recent::load(&file);
+        recent::remove(&mut list, &path);
+        recent::save(&file, &list)
+    })
+    .await
 }
 
 #[tauri::command]
-pub fn remove_recent_repo(app: AppHandle, path: String) -> AppResult<()> {
-    let file = recent_file(&app)?;
-    let mut list = recent::load(&file);
-    recent::remove(&mut list, &path);
-    recent::save(&file, &list)
-}
-
-#[tauri::command]
-pub fn list_refs(path: String) -> AppResult<RefsInfo> {
-    refs::list_refs(&path)
+pub async fn list_refs(path: String) -> AppResult<RefsInfo> {
+    blocking(move || refs::list_refs(&path)).await
 }
