@@ -670,10 +670,13 @@ struct Plan {
     stash_entries: Vec<(Oid, Oid)>,
 }
 
-fn plan(path: &str, filter: &GraphFilter) -> AppResult<Plan> {
+fn plan(path: &str, filter: &GraphFilter, known: Option<u64>) -> AppResult<Plan> {
     // Taken before reading anything else: a ref moving during the build then makes the
     // next reload see a different fingerprint and rebuild.
-    let fingerprint = fingerprint(path, filter)?;
+    let fingerprint = match known {
+        Some(fp) => fp,
+        None => fingerprint(path, filter)?,
+    };
     let mut repo = Repository::open(path)?;
     let Collected { tips, mut labels } = collect_refs(&repo, filter)?;
     let commit_filter = filter.filters_commits();
@@ -732,7 +735,7 @@ fn plan(path: &str, filter: &GraphFilter) -> AppResult<Plan> {
 }
 
 /// True when the repository has a commit-graph file git can use.
-fn has_commit_graph(repo: &Repository) -> bool {
+pub(crate) fn has_commit_graph(repo: &Repository) -> bool {
     let info = repo.commondir().join("objects").join("info");
     info.join("commit-graph").is_file()
         || info
@@ -805,7 +808,18 @@ fn insert_stashes(
 }
 
 /// Builds the graph for the repository at `path`, showing only what `filter` allows.
+#[cfg(test)]
 pub fn build_graph_filtered(path: &str, filter: &GraphFilter) -> AppResult<Graph> {
+    build_graph_with_fingerprint(path, filter, None)
+}
+
+/// [`build_graph_filtered`] reusing a fingerprint the caller just computed (taken before any
+/// history is read), so the refs are not hashed twice per load.
+pub fn build_graph_with_fingerprint(
+    path: &str,
+    filter: &GraphFilter,
+    known: Option<u64>,
+) -> AppResult<Graph> {
     let Plan {
         repo,
         fingerprint,
@@ -813,7 +827,7 @@ pub fn build_graph_filtered(path: &str, filter: &GraphFilter) -> AppResult<Graph
         mut labels,
         stash_base,
         stash_entries,
-    } = plan(path, filter)?;
+    } = plan(path, filter, known)?;
     let commit_filter = filter.filters_commits();
 
     let cli_order = if has_commit_graph(&repo) {
@@ -923,7 +937,7 @@ pub fn build_graph_preview(
         stash_base,
         stash_entries,
         ..
-    } = plan(path, filter)?;
+    } = plan(path, filter, None)?;
     // One extra commit closes the band of the last row.
     let Ok(walked) = walk_cli(path, &roots, Some(limit + 1)) else {
         return Ok(None);
@@ -973,7 +987,7 @@ pub fn build_graph_preview(
 /// for it to matter, so the next load can use it. `git commit-graph write` only adds files
 /// under `objects/info`; failures are ignored.
 pub fn ensure_commit_graph(path: &str, commits: usize) {
-    const MIN_COMMITS: usize = 20_000;
+    const MIN_COMMITS: usize = 2_000;
     static RUNNING: Mutex<Vec<String>> = Mutex::new(Vec::new());
     if commits < MIN_COMMITS {
         return;
@@ -994,6 +1008,37 @@ pub fn ensure_commit_graph(path: &str, commits: usize) {
     let path = path.to_string();
     std::thread::spawn(move || {
         let _ = cli::run_git(&path, &["commit-graph", "write", "--reachable"], None);
+        if let Ok(mut running) = RUNNING.lock() {
+            running.retain(|p| p != &path);
+        }
+    });
+}
+
+/// Brings an existing commit-graph up to date in the background after new commits arrived
+/// (fetch, pull): an incremental, `--split` write that only covers the new commits. Without a
+/// commit-graph nothing happens here; [`ensure_commit_graph`] creates the first one.
+pub fn refresh_commit_graph(path: &str) {
+    static RUNNING: Mutex<Vec<String>> = Mutex::new(Vec::new());
+    match Repository::open(path) {
+        Ok(repo) if has_commit_graph(&repo) => {}
+        _ => return,
+    }
+    {
+        let Ok(mut running) = RUNNING.lock() else {
+            return;
+        };
+        if running.iter().any(|p| p == path) {
+            return;
+        }
+        running.push(path.to_string());
+    }
+    let path = path.to_string();
+    std::thread::spawn(move || {
+        let _ = cli::run_git(
+            &path,
+            &["commit-graph", "write", "--reachable", "--split"],
+            None,
+        );
         if let Ok(mut running) = RUNNING.lock() {
             running.retain(|p| p != &path);
         }

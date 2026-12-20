@@ -156,8 +156,34 @@ export class RepoGraph {
     return promise;
   }
 
-  /** (Re)computes the graph in the backend and swaps in the first page. */
-  async load(): Promise<void> {
+  private running: Promise<void> | null = null;
+  private dirty = false;
+
+  /**
+   * (Re)computes the graph in the backend and swaps in the first page. Single-flight: a call
+   * made while a load runs does not start another full rebuild, it asks for exactly one more
+   * run after the current one and resolves when that trailing run is done.
+   */
+  load(): Promise<void> {
+    if (this.running) {
+      this.dirty = true;
+      return this.running;
+    }
+    const run = (async () => {
+      try {
+        do {
+          this.dirty = false;
+          await this.loadOnce();
+        } while (this.dirty);
+      } finally {
+        this.running = null;
+      }
+    })();
+    this.running = run;
+    return run;
+  }
+
+  private async loadOnce(): Promise<void> {
     const generation = ++this.generation;
     this.inflight.clear();
     this.queue = [];
@@ -291,6 +317,25 @@ export function ensureGraph(path: string): void {
 /** Recomputes the graph and the sidebar refs. */
 export async function loadGraphFor(path: string): Promise<void> {
   await Promise.all([getGraph(path).load(), refreshRefs(path)]);
+}
+
+// Repositories whose watcher-driven reloads are suspended because an operation is running
+// (its own refresh runs when it ends).
+// eslint-disable-next-line svelte/prefer-svelte-reactivity
+const heldReloads = new Map<string, number>();
+
+export function holdGraphReloads(path: string): void {
+  heldReloads.set(path, (heldReloads.get(path) ?? 0) + 1);
+}
+
+export function releaseGraphReloads(path: string): void {
+  const left = (heldReloads.get(path) ?? 0) - 1;
+  if (left > 0) heldReloads.set(path, left);
+  else heldReloads.delete(path);
+}
+
+export function graphReloadsHeld(path: string): boolean {
+  return heldReloads.has(path);
 }
 
 /** Drops state of repositories that are no longer open. */

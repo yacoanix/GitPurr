@@ -1,11 +1,14 @@
 //! Listing branches, remote branches, tags and stashes.
 
 use std::cmp::Ordering;
+use std::collections::HashMap;
+use std::sync::{Mutex, OnceLock};
 
 use git2::{BranchType, Oid, Repository};
 use serde::Serialize;
 
 use crate::error::AppResult;
+use crate::git::cli;
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -87,8 +90,70 @@ fn natural_cmp(a: &str, b: &str) -> Ordering {
     }
 }
 
-fn local_branches(repo: &Repository) -> AppResult<Vec<LocalBranch>> {
-    let mut out = Vec::new();
+/// Ahead/behind counts already computed, keyed by repository, branch tip and upstream tip.
+/// Commits are immutable, so an entry never goes stale; it only saves the history walk when
+/// refs are re-read (every fetch, watcher event or tab switch).
+type CountKey = (String, Oid, Oid);
+
+fn count_cache() -> &'static Mutex<HashMap<CountKey, (u32, u32)>> {
+    static CACHE: OnceLock<Mutex<HashMap<CountKey, (u32, u32)>>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+/// Entries kept before the cache is emptied (a few dozen bytes each).
+const CACHE_LIMIT: usize = 20_000;
+
+/// Parses a `%(upstream:track,nobracket)` value: `ahead 2, behind 1`, `behind 3`, `ahead 1`,
+/// `gone` or empty (in sync). `None` when it is not a shape we understand.
+fn parse_track(track: &str) -> Option<(u32, u32)> {
+    let track = track.trim();
+    if track.is_empty() || track == "gone" {
+        return Some((0, 0));
+    }
+    let (mut ahead, mut behind) = (0, 0);
+    for part in track.split(',') {
+        let mut words = part.split_whitespace();
+        let (word, count) = (words.next()?, words.next()?.parse().ok()?);
+        match word {
+            "ahead" => ahead = count,
+            "behind" => behind = count,
+            _ => return None,
+        }
+    }
+    Some((ahead, behind))
+}
+
+/// Ahead/behind of every local branch that has an upstream, from one `git for-each-ref` call.
+/// Git uses the commit-graph when there is one, and a single process replaces one history walk
+/// per branch. `None` when git fails or prints something unexpected.
+fn tracking_counts_cli(path: &str) -> Option<HashMap<String, (u32, u32)>> {
+    let out = cli::run_git_env(
+        path,
+        &[
+            "for-each-ref",
+            "--format=%(refname:lstrip=2)%09%(upstream:track,nobracket)",
+            "refs/heads",
+        ],
+        None,
+        &[("LC_ALL", "C"), ("LANGUAGE", "C")],
+    )
+    .ok()?;
+    let mut map = HashMap::new();
+    for line in out.lines() {
+        let (name, track) = line.split_once('\t').unwrap_or((line, ""));
+        map.insert(name.to_string(), parse_track(track)?);
+    }
+    Some(map)
+}
+
+fn local_branches(repo: &Repository, path: &str) -> AppResult<Vec<LocalBranch>> {
+    struct Pending {
+        name: String,
+        oid: Oid,
+        is_head: bool,
+        upstream: Option<(String, Oid)>,
+    }
+    let mut pending = Vec::new();
     for entry in repo.branches(Some(BranchType::Local))? {
         let (branch, _) = entry?;
         let Some(name) = branch.name()?.map(str::to_string) else {
@@ -97,25 +162,84 @@ fn local_branches(repo: &Repository) -> AppResult<Vec<LocalBranch>> {
         let Some(oid) = branch.get().target() else {
             continue;
         };
-        let (mut upstream_name, mut ahead, mut behind) = (None, 0, 0);
-        if let Ok(upstream) = branch.upstream() {
-            upstream_name = upstream.name()?.map(str::to_string);
-            if let Some(up_oid) = upstream.get().target()
-                && let Ok((a, b)) = repo.graph_ahead_behind(oid, up_oid)
-            {
-                ahead = a as u32;
-                behind = b as u32;
-            }
-        }
-        out.push(LocalBranch {
+        let upstream = match branch.upstream() {
+            Ok(up) => match (up.name()?.map(str::to_string), up.get().target()) {
+                (Some(n), Some(t)) => Some((n, t)),
+                _ => None,
+            },
+            Err(_) => None,
+        };
+        pending.push(Pending {
             name,
-            sha: oid.to_string(),
+            oid,
             is_head: branch.is_head(),
-            upstream: upstream_name,
-            ahead,
-            behind,
+            upstream,
         });
     }
+
+    let key_of = |p: &Pending, up: Oid| (path.to_string(), p.oid, up);
+    let mut counts: HashMap<String, (u32, u32)> = HashMap::new();
+    let mut missing = false;
+    {
+        let cache = count_cache().lock().unwrap_or_else(|e| e.into_inner());
+        for p in &pending {
+            if let Some((_, up)) = &p.upstream {
+                match cache.get(&key_of(p, *up)) {
+                    Some(c) => {
+                        counts.insert(p.name.clone(), *c);
+                    }
+                    None if p.oid == *up => {
+                        counts.insert(p.name.clone(), (0, 0));
+                    }
+                    None => missing = true,
+                }
+            }
+        }
+    }
+    if missing {
+        // One git process per call only pays off with a commit-graph (generation numbers);
+        // without one libgit2's per-branch walk is as fast and avoids the process spawn.
+        let cli_counts = crate::git::graph::has_commit_graph(repo)
+            .then(|| tracking_counts_cli(path))
+            .flatten();
+        let mut cache = count_cache().lock().unwrap_or_else(|e| e.into_inner());
+        if cache.len() > CACHE_LIMIT {
+            cache.clear();
+        }
+        for p in &pending {
+            let Some((_, up)) = &p.upstream else { continue };
+            if counts.contains_key(&p.name) {
+                continue;
+            }
+            let found = cli_counts
+                .as_ref()
+                .and_then(|m| m.get(&p.name).copied())
+                .or_else(|| {
+                    repo.graph_ahead_behind(p.oid, *up)
+                        .ok()
+                        .map(|(a, b)| (a as u32, b as u32))
+                });
+            if let Some(c) = found {
+                cache.insert(key_of(p, *up), c);
+                counts.insert(p.name.clone(), c);
+            }
+        }
+    }
+
+    let mut out: Vec<LocalBranch> = pending
+        .into_iter()
+        .map(|p| {
+            let (ahead, behind) = counts.get(&p.name).copied().unwrap_or((0, 0));
+            LocalBranch {
+                sha: p.oid.to_string(),
+                is_head: p.is_head,
+                upstream: p.upstream.map(|(n, _)| n),
+                name: p.name,
+                ahead,
+                behind,
+            }
+        })
+        .collect();
     out.sort_by(|a, b| natural_cmp(&a.name, &b.name));
     Ok(out)
 }
@@ -191,12 +315,14 @@ fn stashes(repo: &mut Repository) -> AppResult<Vec<Stash>> {
 
 /// Reads all refs of the repository at `path`.
 pub fn list_refs(path: &str) -> AppResult<RefsInfo> {
-    let mut repo = Repository::open(path)?;
-    Ok(RefsInfo {
-        local: local_branches(&repo)?,
-        remotes: remote_branches(&repo)?,
-        tags: tags(&repo)?,
-        stashes: stashes(&mut repo)?,
+    crate::diag::timed("list_refs", path, || {
+        let mut repo = Repository::open(path)?;
+        Ok(RefsInfo {
+            local: local_branches(&repo, path)?,
+            remotes: remote_branches(&repo)?,
+            tags: tags(&repo)?,
+            stashes: stashes(&mut repo)?,
+        })
     })
 }
 
@@ -288,6 +414,53 @@ mod tests {
         let refs = list_refs(fx.path_str()).unwrap();
         let main = refs.local.iter().find(|b| b.name == "main").unwrap();
         assert_eq!((main.ahead, main.behind), (2, 1));
+    }
+
+    #[test]
+    fn parses_track_values() {
+        assert_eq!(parse_track(""), Some((0, 0)));
+        assert_eq!(parse_track("gone"), Some((0, 0)));
+        assert_eq!(parse_track("ahead 2"), Some((2, 0)));
+        assert_eq!(parse_track("behind 13"), Some((0, 13)));
+        assert_eq!(parse_track("ahead 2, behind 1"), Some((2, 1)));
+        assert_eq!(parse_track("voraus 2"), None);
+    }
+
+    #[test]
+    fn many_branches_far_behind_upstream() {
+        let fx = Fixture::new();
+        let base = fx.commit("a.txt", "0", "base");
+        let mut cfg = fx.repo.config().unwrap();
+        fx.repo
+            .remote("origin", "https://example.com/x.git")
+            .unwrap();
+        for i in 0..3 {
+            fx.branch(&format!("b{i}"), base);
+            cfg.set_str(&format!("branch.b{i}.remote"), "origin")
+                .unwrap();
+            cfg.set_str(&format!("branch.b{i}.merge"), &format!("refs/heads/b{i}"))
+                .unwrap();
+        }
+        // The remote moves 5 commits ahead of every local branch.
+        let mut tip = base;
+        for i in 0..5 {
+            tip = fx.commit("a.txt", &format!("n{i}"), "remote work");
+        }
+        for i in 0..3 {
+            fx.remote_ref("origin", &format!("b{i}"), tip);
+        }
+        let refs = list_refs(fx.path_str()).unwrap();
+        for i in 0..3 {
+            let b = refs
+                .local
+                .iter()
+                .find(|b| b.name == format!("b{i}"))
+                .unwrap();
+            assert_eq!((b.ahead, b.behind), (0, 5), "branch b{i}");
+        }
+        // A second read is served from the cache with the same answer.
+        let again = list_refs(fx.path_str()).unwrap();
+        assert_eq!(refs, again);
     }
 
     #[test]

@@ -180,8 +180,35 @@ async function loadRefs(id: string, report: boolean): Promise<void> {
   }
 }
 
-/** Reloads refs (and HEAD info) of a tab. */
-export async function refreshRefs(id: string): Promise<void> {
+// eslint-disable-next-line svelte/prefer-svelte-reactivity
+const refsRuns = new Map<string, { promise: Promise<void>; dirty: boolean }>();
+
+/**
+ * Reloads refs (and HEAD info) of a tab. Single-flight per tab: calls made while a reload runs
+ * collapse into one trailing reload instead of stacking backend work.
+ */
+export function refreshRefs(id: string): Promise<void> {
+  const running = refsRuns.get(id);
+  if (running) {
+    running.dirty = true;
+    return running.promise;
+  }
+  const entry = { promise: Promise.resolve(), dirty: false };
+  entry.promise = (async () => {
+    try {
+      do {
+        entry.dirty = false;
+        await refreshRefsOnce(id);
+      } while (entry.dirty);
+    } finally {
+      refsRuns.delete(id);
+    }
+  })();
+  refsRuns.set(id, entry);
+  return entry.promise;
+}
+
+async function refreshRefsOnce(id: string): Promise<void> {
   const tab = repos.tabs.find((tb) => tb.id === id);
   if (!tab) return;
   try {

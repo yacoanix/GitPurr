@@ -52,7 +52,9 @@ const READ_COMMANDS: [&str; 16] = [
 ];
 
 /// Subcommands that use the network but never write the index.
-const NETWORK_COMMANDS: [&str; 4] = ["fetch", "push", "ls-remote", "clone"];
+/// `commit-graph` only adds cache files under `objects/info` (atomically), so it is not serialized
+/// either: a background rewrite must never hold up the UI's write operations.
+const NETWORK_COMMANDS: [&str; 5] = ["fetch", "push", "ls-remote", "clone", "commit-graph"];
 
 /// The subcommand of `args`, skipping global options such as `-c key=value`.
 fn subcommand<'a>(args: &[&'a str]) -> Option<&'a str> {

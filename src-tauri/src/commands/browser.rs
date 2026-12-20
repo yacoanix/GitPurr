@@ -26,13 +26,16 @@ pub fn default_clone_folder() -> AppResult<String> {
 
 /// Creates `path` (and its parents) when missing and returns it: clones need an existing parent.
 #[tauri::command]
-pub fn ensure_directory(path: String) -> AppResult<String> {
-    let dir = Path::new(path.trim());
-    if path.trim().is_empty() {
-        return Err(AppError::Other("the folder is empty".into()));
-    }
-    std::fs::create_dir_all(dir)?;
-    Ok(dir.to_string_lossy().into_owned())
+pub async fn ensure_directory(path: String) -> AppResult<String> {
+    blocking(move || {
+        let dir = Path::new(path.trim());
+        if path.trim().is_empty() {
+            return Err(AppError::Other("the folder is empty".into()));
+        }
+        std::fs::create_dir_all(dir)?;
+        Ok(dir.to_string_lossy().into_owned())
+    })
+    .await
 }
 
 /// Local repositories (recents and those inside `folder`) with the hosting repositories their
@@ -60,8 +63,10 @@ mod tests {
     fn ensure_directory_creates_nested_folders() {
         let tmp = tempfile::TempDir::new().unwrap();
         let target = tmp.path().join("a").join("b");
-        let made = ensure_directory(target.to_string_lossy().into_owned()).unwrap();
+        let made =
+            tauri::async_runtime::block_on(ensure_directory(target.to_string_lossy().into_owned()))
+                .unwrap();
         assert!(Path::new(&made).is_dir());
-        assert!(ensure_directory("  ".into()).is_err());
+        assert!(tauri::async_runtime::block_on(ensure_directory("  ".into())).is_err());
     }
 }

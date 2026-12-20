@@ -23,17 +23,26 @@ pub async fn load_graph(
     let filter = filter.unwrap_or_default();
     let cached = cache.peek(&path);
     let (key, graph) = tauri::async_runtime::spawn_blocking(move || {
-        // Refs, HEAD, stashes and filter unchanged: the cached graph is still exact
-        // (commit objects are immutable), so skip the full history walk.
-        if let Some(graph) = cached
-            && graph::fingerprint(&path, &filter).ok() == Some(graph.fingerprint())
-        {
-            return Ok::<_, AppError>((path, graph));
-        }
-        let graph = Arc::new(graph::build_graph_filtered(&path, &filter)?);
-        // Big repository without a commit-graph: write one so the next load is much faster.
-        graph::ensure_commit_graph(&path, graph.ids().len());
-        Ok((path, graph))
+        let label = path.clone();
+        crate::diag::timed("load_graph", &label, move || {
+            let fingerprint = graph::fingerprint(&path, &filter).ok();
+            // Refs, HEAD, stashes and filter unchanged: the cached graph is still exact
+            // (commit objects are immutable), so skip the full history walk.
+            if let Some(graph) = cached
+                && fingerprint.is_some()
+                && fingerprint == Some(graph.fingerprint())
+            {
+                return Ok::<_, AppError>((path, graph));
+            }
+            let graph = Arc::new(graph::build_graph_with_fingerprint(
+                &path,
+                &filter,
+                fingerprint,
+            )?);
+            // Big repository without a commit-graph: write one so the next load is much faster.
+            graph::ensure_commit_graph(&path, graph.ids().len());
+            Ok((path, graph))
+        })
     })
     .await
     .map_err(join_error)??;
@@ -74,12 +83,13 @@ pub async fn get_graph_rows(
 
 /// Row index of the commit whose id starts with `sha`.
 #[tauri::command]
-pub fn find_commit_row(
+pub async fn find_commit_row(
     cache: State<'_, GraphCache>,
     path: String,
     sha: String,
 ) -> AppResult<Option<u32>> {
-    Ok(cache.get(&path)?.find_row(&sha))
+    let graph = cache.get(&path)?;
+    blocking(move || Ok(graph.find_row(&sha))).await
 }
 
 /// Full id of the commit a sha prefix, branch or tag name points to (`None` when unknown).
