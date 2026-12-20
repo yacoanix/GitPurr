@@ -13,6 +13,9 @@
   import Toast from "$lib/components/common/Toast.svelte";
   import DialogHost from "$lib/components/common/DialogHost.svelte";
   import DropOverlay from "$lib/components/common/DropOverlay.svelte";
+  import Splash from "$lib/components/common/Splash.svelte";
+  import { awaitStartup, SPLASH_FADE_MS } from "$lib/stores/startup";
+  import { showAppWindow } from "$lib/api/window";
   import {
     dismissError,
     openLaunchPaths,
@@ -41,13 +44,27 @@
   // keep showing the graph selection) gives its space to the diff.
   const historyOpen = $derived(tab ? getHistory(tab.id).mode === "history" : false);
 
+  // The splash covers the app until the theme, git checks and restored tabs are in place.
+  let ready = $state(false);
+  let splashVisible = $state(true);
+
   onMount(() => {
     const stopErrorForwarding = installErrorForwarding();
     initTheme();
     setLocale(prefs.locale ?? i18n.locale);
-    void runStartupChecks();
-    void checkOtherInstalls();
-    void restoreTabs().then(openLaunchPaths);
+    // The Svelte splash is painted now: drop the static one from app.html, show the window.
+    requestAnimationFrame(() => {
+      document.getElementById("gp-splash")?.remove();
+      void showAppWindow();
+    });
+    void awaitStartup([
+      runStartupChecks(),
+      checkOtherInstalls(),
+      restoreTabs().then(openLaunchPaths),
+    ]).then(() => {
+      ready = true;
+      setTimeout(() => (splashVisible = false), SPLASH_FADE_MS);
+    });
     const stopEvents = initRepoEvents();
     const cancelUpdateCheck = scheduleStartupCheck(import.meta.env.DEV);
     let unlistenPaths: (() => void) | undefined;
@@ -72,24 +89,27 @@
 
 <svelte:window onkeydown={handleKeydown} />
 
-<div class="app">
-  <Toolbar />
-  <TabBar />
-  {#if !firstRun.blocking && showOutdatedWarning(firstRun.check, firstRun.outdatedDismissed)}
-    <GitOutdatedBanner />
-  {/if}
-  <div class="body">
-    {#if !welcome}<Sidebar />{/if}
-    <MainArea />
-    {#if !welcome && !historyOpen}<DetailPanel />{/if}
+{#if ready}
+  <div class="app">
+    <Toolbar />
+    <TabBar />
+    {#if !firstRun.blocking && showOutdatedWarning(firstRun.check, firstRun.outdatedDismissed)}
+      <GitOutdatedBanner />
+    {/if}
+    <div class="body">
+      {#if !welcome}<Sidebar />{/if}
+      <MainArea />
+      {#if !welcome && !historyOpen}<DetailPanel />{/if}
+    </div>
+    <DuplicateInstallBanner />
+    <UpdateBanner />
+    <StatusBar />
   </div>
-  <DuplicateInstallBanner />
-  <UpdateBanner />
-  <StatusBar />
-</div>
-<Toast message={repos.error} ondismiss={dismissError} />
-<DropOverlay />
-<DialogHost />
+  <Toast message={repos.error} ondismiss={dismissError} />
+  <DropOverlay />
+  <DialogHost />
+{/if}
+{#if splashVisible}<Splash leaving={ready} />{/if}
 
 <style>
   :global(html, body) {

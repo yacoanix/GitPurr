@@ -39,8 +39,8 @@ fn with_default_identity(account: Account, secret: &Secret) -> Account {
 }
 
 #[tauri::command]
-pub fn list_accounts() -> AppResult<Vec<Account>> {
-    Ok(store::global()?.list())
+pub async fn list_accounts() -> AppResult<Vec<Account>> {
+    blocking(|| Ok(store::global()?.list())).await
 }
 
 /// Validates the token against the provider and saves the account. For Bitbucket `username` is
@@ -85,21 +85,30 @@ pub async fn add_account(
 }
 
 #[tauri::command]
-pub fn remove_account(id: String) -> AppResult<()> {
-    let _guard = write_guard();
-    store::global()?.remove(&id)
+pub async fn remove_account(id: String) -> AppResult<()> {
+    blocking(move || {
+        let _guard = write_guard();
+        store::global()?.remove(&id)
+    })
+    .await
 }
 
 #[tauri::command]
-pub fn set_default_account(id: String) -> AppResult<()> {
-    let _guard = write_guard();
-    store::global()?.set_default(&id)
+pub async fn set_default_account(id: String) -> AppResult<()> {
+    blocking(move || {
+        let _guard = write_guard();
+        store::global()?.set_default(&id)
+    })
+    .await
 }
 
 #[tauri::command]
-pub fn set_use_for_git(id: String, value: bool) -> AppResult<()> {
-    let _guard = write_guard();
-    store::global()?.set_use_for_git(&id, value)
+pub async fn set_use_for_git(id: String, value: bool) -> AppResult<()> {
+    blocking(move || {
+        let _guard = write_guard();
+        store::global()?.set_use_for_git(&id, value)
+    })
+    .await
 }
 
 /// Repositories of an account; `scope` defaults to everything visible, `query` filters by name,

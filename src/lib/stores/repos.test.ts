@@ -171,6 +171,17 @@ describe("repos store", () => {
     expect(activeTab()?.refs).toEqual(refs);
     expect(activeTab()?.info.head).toBe("dev");
   });
+
+  it("coalesces overlapping refreshRefs calls into one trailing reload", async () => {
+    await openRepo("/a");
+    vi.mocked(api.openRepository).mockClear();
+    vi.mocked(api.listRefs).mockClear();
+    vi.mocked(api.openRepository).mockResolvedValue(info("/a"));
+    vi.mocked(api.listRefs).mockResolvedValue(emptyRefs);
+    await Promise.all([refreshRefs("/a"), refreshRefs("/a"), refreshRefs("/a")]);
+    expect(api.openRepository).toHaveBeenCalledTimes(2);
+    expect(api.listRefs).toHaveBeenCalledTimes(2);
+  });
 });
 
 describe("graph cache", () => {

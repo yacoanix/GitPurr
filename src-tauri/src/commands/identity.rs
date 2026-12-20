@@ -27,13 +27,16 @@ pub async fn account_emails(account_id: String) -> AppResult<Vec<AccountEmail>> 
 
 /// Saves (or, with `None`, clears) the identity commits of the account's repositories should use.
 #[tauri::command]
-pub fn set_account_identity(
+pub async fn set_account_identity(
     account_id: String,
     identity: Option<AccountIdentity>,
 ) -> AppResult<()> {
-    let identity = identity.map(ident::validate_identity).transpose()?;
-    let _guard = write_guard();
-    store::global()?.set_commit_identity(&account_id, identity)
+    blocking(move || {
+        let identity = identity.map(ident::validate_identity).transpose()?;
+        let _guard = write_guard();
+        store::global()?.set_commit_identity(&account_id, identity)
+    })
+    .await
 }
 
 /// An account a repository could belong to.

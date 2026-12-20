@@ -20,7 +20,7 @@ async fn blocking<T: Send + 'static>(
 
 #[tauri::command]
 pub async fn get_status(path: String) -> AppResult<WorkingStatus> {
-    blocking(move || status::get_status(&path)).await
+    blocking(move || crate::diag::timed("get_status", &path, || status::get_status(&path))).await
 }
 
 #[tauri::command]

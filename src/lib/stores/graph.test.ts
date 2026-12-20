@@ -20,8 +20,11 @@ import {
   PAGE_SIZE,
   ensureGraph,
   getGraph,
+  graphReloadsHeld,
+  holdGraphReloads,
   loadGraphFor,
   pruneGraphs,
+  releaseGraphReloads,
   resetGraphs,
 } from "./graph.svelte";
 
@@ -202,6 +205,29 @@ describe("graph store", () => {
     expect(api.loadGraph).toHaveBeenCalledTimes(1);
     await loadGraphFor("/r");
     expect(refreshRefs).toHaveBeenCalledWith("/r");
+  });
+
+  it("is single-flight: overlapping loads collapse into one trailing run", async () => {
+    let finish: (m: GraphMeta) => void = () => {};
+    vi.mocked(api.loadGraph).mockReturnValueOnce(new Promise((resolve) => (finish = resolve)));
+    const g = getGraph("/r");
+    const first = g.load();
+    const second = g.load();
+    const third = g.load();
+    expect(api.loadGraph).toHaveBeenCalledTimes(1);
+    finish(meta);
+    await Promise.all([first, second, third]);
+    expect(api.loadGraph).toHaveBeenCalledTimes(2);
+    expect(g.loading).toBe(false);
+  });
+
+  it("holds watcher reloads while an operation runs", () => {
+    holdGraphReloads("/r");
+    holdGraphReloads("/r");
+    releaseGraphReloads("/r");
+    expect(graphReloadsHeld("/r")).toBe(true);
+    releaseGraphReloads("/r");
+    expect(graphReloadsHeld("/r")).toBe(false);
   });
 
   it("limits concurrent page requests and drops pages scrolled past", async () => {

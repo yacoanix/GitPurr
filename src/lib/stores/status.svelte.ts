@@ -19,7 +19,7 @@ import {
 import { errorKind } from "$lib/components/common/clone";
 import { t, type MessageKey } from "$lib/i18n";
 import { askConfirm } from "$lib/stores/dialogs.svelte";
-import { getGraph, loadGraphFor } from "$lib/stores/graph.svelte";
+import { getGraph, graphReloadsHeld, loadGraphFor } from "$lib/stores/graph.svelte";
 import { beginBusy } from "$lib/stores/busy.svelte";
 import { encodingFor } from "$lib/stores/encoding.svelte";
 import { diffContextLines, prefs } from "$lib/stores/prefs.svelte";
@@ -233,6 +233,8 @@ export class RepoStatus {
   scheduleGraphReload(delay = GRAPH_DEBOUNCE_MS): void {
     clearTimeout(this.graphTimer);
     this.graphTimer = setTimeout(() => {
+      // An operation in progress reloads everything itself when it ends.
+      if (graphReloadsHeld(this.path)) return;
       if (getGraph(this.path).meta) void loadGraphFor(this.path);
     }, delay);
   }

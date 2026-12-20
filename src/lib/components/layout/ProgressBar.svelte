@@ -7,8 +7,16 @@
   }
   let { progress }: Props = $props();
 
-  const indeterminate = $derived(progress !== null && progress.phase === null);
-  const label = $derived(progress?.phase ? t(`progress.${progress.phase}`) : t("progress.working"));
+  const indeterminate = $derived(
+    progress !== null && (progress.refreshing || progress.phase === null),
+  );
+  const label = $derived(
+    progress?.refreshing
+      ? t("progress.refreshing")
+      : progress?.phase
+        ? t(`progress.${progress.phase}`)
+        : t("progress.working"),
+  );
 </script>
 
 {#if progress}

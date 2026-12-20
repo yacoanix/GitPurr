@@ -130,20 +130,23 @@ function persist(): void {
 
 /** Opens `path` (or activates its tab). Throws on failure; no UI feedback. */
 async function open(path: string): Promise<RepoTab> {
-  const info = await openRepository(path);
+  return register(await openRepository(path)).tab;
+}
+
+/** Adds (or refreshes) the tab of an opened repository. `refs` settles when its refs are loaded. */
+function register(info: RepoInfo): { tab: RepoTab; refs: Promise<void> } {
   // Start (or keep) the file watcher; auto-refresh is best-effort.
   void watchRepo(info.path).catch(() => {});
   const existing = repos.tabs.find((tab) => tab.id === info.path);
   if (existing) {
     existing.info = info;
     activate(existing.id);
-    return existing;
+    return { tab: existing, refs: Promise.resolve() };
   }
   repos.tabs.push({ id: info.path, info, refs: null, remotes: [] });
   const tab = repos.tabs[repos.tabs.length - 1];
   activate(tab.id);
-  void loadRefs(tab.id, false);
-  return tab;
+  return { tab, refs: loadRefs(tab.id, false) };
 }
 
 /** Opens a repository, reporting failures through `repos.error`. Returns the tab or `null`. */
@@ -177,8 +180,35 @@ async function loadRefs(id: string, report: boolean): Promise<void> {
   }
 }
 
-/** Reloads refs (and HEAD info) of a tab. */
-export async function refreshRefs(id: string): Promise<void> {
+// eslint-disable-next-line svelte/prefer-svelte-reactivity
+const refsRuns = new Map<string, { promise: Promise<void>; dirty: boolean }>();
+
+/**
+ * Reloads refs (and HEAD info) of a tab. Single-flight per tab: calls made while a reload runs
+ * collapse into one trailing reload instead of stacking backend work.
+ */
+export function refreshRefs(id: string): Promise<void> {
+  const running = refsRuns.get(id);
+  if (running) {
+    running.dirty = true;
+    return running.promise;
+  }
+  const entry = { promise: Promise.resolve(), dirty: false };
+  entry.promise = (async () => {
+    try {
+      do {
+        entry.dirty = false;
+        await refreshRefsOnce(id);
+      } while (entry.dirty);
+    } finally {
+      refsRuns.delete(id);
+    }
+  })();
+  refsRuns.set(id, entry);
+  return entry.promise;
+}
+
+async function refreshRefsOnce(id: string): Promise<void> {
   const tab = repos.tabs.find((tb) => tb.id === id);
   if (!tab) return;
   try {
@@ -204,7 +234,11 @@ export function closeTab(id: string): void {
   persist();
 }
 
-/** Reopens the tabs saved in localStorage, silently skipping those that fail. */
+/**
+ * Reopens the tabs saved in localStorage, silently skipping those that fail. Repositories are
+ * opened in parallel but the tabs keep their saved order; resolves once the refs of the active
+ * tab are loaded (the others keep loading in the background).
+ */
 export async function restoreTabs(): Promise<void> {
   if (!prefs.openLastTabs) return;
   let saved: { paths?: unknown; active?: unknown };
@@ -214,15 +248,17 @@ export async function restoreTabs(): Promise<void> {
     return;
   }
   if (!Array.isArray(saved.paths)) return;
-  for (const path of saved.paths) {
-    if (typeof path !== "string") continue;
-    try {
-      await open(path);
-    } catch {
-      // Repository moved or deleted since last run.
-    }
+  const paths = saved.paths.filter((path): path is string => typeof path === "string");
+  const opened = await Promise.allSettled(paths.map((path) => openRepository(path)));
+  const refs: Record<string, Promise<void>> = {};
+  for (const result of opened) {
+    // Repository moved or deleted since last run: skipped.
+    if (result.status !== "fulfilled") continue;
+    refs[result.value.path] = register(result.value).refs;
   }
   if (typeof saved.active === "string") activate(saved.active);
+  const active = repos.activeId ? refs[repos.activeId] : undefined;
+  if (active) await active;
 }
 
 /** Test helper: resets all state. */

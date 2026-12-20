@@ -101,7 +101,11 @@ pub async fn fetch(
 ) -> AppResult<()> {
     jobs.run(job_id, move || {
         let mut sink = emitter(app, path.clone(), "fetch");
-        remote::fetch(&path, remote.as_deref(), prune, &mut sink)
+        let result = remote::fetch(&path, remote.as_deref(), prune, &mut sink);
+        if result.is_ok() {
+            crate::git::graph::refresh_commit_graph(&path);
+        }
+        result
     })
     .await
 }
@@ -117,7 +121,11 @@ pub async fn pull(
 ) -> AppResult<OpResult> {
     jobs.run(job_id, move || {
         let mut sink = emitter(app, path.clone(), "pull");
-        remote::pull(&path, mode, autostash, &mut sink)
+        let result = remote::pull(&path, mode, autostash, &mut sink);
+        if result.is_ok() {
+            crate::git::graph::refresh_commit_graph(&path);
+        }
+        result
     })
     .await
 }

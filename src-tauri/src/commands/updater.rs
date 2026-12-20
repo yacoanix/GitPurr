@@ -39,12 +39,16 @@ pub fn dir_is_writable(dir: &Path) -> bool {
 /// Whether installing an update needs administrator rights: Windows only, when the folder
 /// holding the running executable is not writable by the current user.
 #[tauri::command]
-pub fn update_needs_elevation() -> bool {
+pub async fn update_needs_elevation() -> bool {
     #[cfg(windows)]
     {
-        install::current_dir()
-            .map(|dir| !dir_is_writable(&dir))
-            .unwrap_or(false)
+        tauri::async_runtime::spawn_blocking(|| {
+            install::current_dir()
+                .map(|dir| !dir_is_writable(&dir))
+                .unwrap_or(false)
+        })
+        .await
+        .unwrap_or(false)
     }
     #[cfg(not(windows))]
     {
@@ -69,19 +73,23 @@ pub struct OtherInstall {
 
 /// Other GitPurr installs registered on this machine (Windows only; empty elsewhere).
 #[tauri::command]
-pub fn find_other_installs() -> Vec<OtherInstall> {
-    let Some(dir) = install::current_dir() else {
-        return Vec::new();
-    };
-    let entries = install::read_entries();
-    install::other_installs(&dir, &entries)
-        .into_iter()
-        .map(|e| OtherInstall {
-            path: e.location.display().to_string(),
-            version: e.version.clone(),
-            mode: e.mode,
-        })
-        .collect()
+pub async fn find_other_installs() -> Vec<OtherInstall> {
+    tauri::async_runtime::spawn_blocking(|| {
+        let Some(dir) = install::current_dir() else {
+            return Vec::new();
+        };
+        let entries = install::read_entries();
+        install::other_installs(&dir, &entries)
+            .into_iter()
+            .map(|e| OtherInstall {
+                path: e.location.display().to_string(),
+                version: e.version.clone(),
+                mode: e.mode,
+            })
+            .collect()
+    })
+    .await
+    .unwrap_or_default()
 }
 
 /// Runs the uninstaller of the other install at `path` silently (UAC prompt for per-machine).
@@ -259,7 +267,7 @@ mod tests {
     #[cfg(not(windows))]
     #[test]
     fn updates_are_never_elevated_off_windows() {
-        assert!(!update_needs_elevation());
-        assert!(find_other_installs().is_empty());
+        assert!(!tauri::async_runtime::block_on(update_needs_elevation()));
+        assert!(tauri::async_runtime::block_on(find_other_installs()).is_empty());
     }
 }

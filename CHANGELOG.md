@@ -3,6 +3,16 @@
 All notable changes to this project are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/) and the project uses [SemVer](https://semver.org/).
 
+## [0.23.0-beta.1] - 2026-12-20
+
+### Features
+
+- **ui**: Show splash screen until startup data is loaded (#101)
+
+### Bug Fixes
+
+- **remotes**: Stop the UI freezing while a fetch reloads the repository (#102)
+
 ## [0.22.0-beta.1] - 2026-12-17
 
 ### Features
