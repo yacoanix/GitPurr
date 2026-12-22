@@ -3,7 +3,7 @@ import { errorMessage } from "$lib/api/repo";
 import { setRepoIdentity } from "$lib/api/system";
 import { getRepoCommit } from "$lib/stores/commit.svelte";
 import { identityAmbiguous, identityMismatch } from "$lib/stores/identity";
-import { prefs } from "$lib/stores/prefs.svelte";
+import { prefs, savePrefs } from "$lib/stores/prefs.svelte";
 import { getOrCreate } from "$lib/stores/registry.svelte";
 
 /** Account identity check of one repository. */
@@ -84,12 +84,14 @@ export class RepoIdentity {
   /** Warns about this repository again. */
   unignore(): void {
     prefs.identityIgnored = prefs.identityIgnored.filter((p) => p !== this.path);
+    savePrefs();
   }
 
   /** Stops warning about this repository. */
   ignore(): void {
     if (!prefs.identityIgnored.includes(this.path)) {
       prefs.identityIgnored = [...prefs.identityIgnored, this.path];
+      savePrefs();
     }
   }
 }

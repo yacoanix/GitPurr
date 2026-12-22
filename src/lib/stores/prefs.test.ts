@@ -126,6 +126,11 @@ describe("prefs", () => {
     expect(parsePrefs('{"identityIgnored":"/a"}').identityIgnored).toEqual([]);
   });
 
+  it("keeps the ignored identity notices across a save and reload", () => {
+    const saved = JSON.stringify({ ...parsePrefs(null), identityIgnored: ["/a", 4] });
+    expect(parsePrefs(saved).identityIgnored).toEqual(["/a"]);
+  });
+
   it("validates the clone settings", () => {
     const p = parsePrefs('{"cloneFolder":"  /home/me/code ","cloneProtocol":"ssh"}');
     expect(p.cloneFolder).toBe("/home/me/code");
