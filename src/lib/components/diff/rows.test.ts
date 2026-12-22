@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { DiffLine, Hunk } from "$lib/api/diff";
+import type { DiffLine, Hunk } from "#lib/api/diff.ts";
 import { fileRows, pairLines, splitRows, unifiedRows } from "./rows";
 
 const l = (kind: DiffLine["kind"], content: string): DiffLine => ({

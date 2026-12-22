@@ -1,10 +1,14 @@
 <script lang="ts">
   import { tick } from "svelte";
-  import type { TodoAction } from "$lib/api/ops";
-  import { t, type MessageKey } from "$lib/i18n";
-  import { REBASE_ACTIONS, closeRebaseEditor, type RebaseEditor } from "$lib/stores/rebase.svelte";
-  import { getRepoOps } from "$lib/stores/ops.svelte";
-  import { startRebase } from "$lib/stores/rewrite";
+  import type { TodoAction } from "#lib/api/ops.ts";
+  import { t, type MessageKey } from "#lib/i18n/index.ts";
+  import {
+    REBASE_ACTIONS,
+    closeRebaseEditor,
+    type RebaseEditor,
+  } from "#lib/stores/rebase.svelte.ts";
+  import { getRepoOps } from "#lib/stores/ops.svelte.ts";
+  import { startRebase } from "#lib/stores/rewrite.ts";
 
   interface Props {
     path: string;

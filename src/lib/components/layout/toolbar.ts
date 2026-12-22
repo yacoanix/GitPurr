@@ -1,8 +1,8 @@
-import type { MenuItem } from "$lib/components/common/menu";
-import type { RefsInfo } from "$lib/api/repo";
-import { t } from "$lib/i18n";
-import { shortcutHint } from "$lib/stores/shortcuts";
-import type { PullPref } from "$lib/stores/prefs.svelte";
+import type { MenuItem } from "#lib/components/common/menu.ts";
+import type { RefsInfo } from "#lib/api/repo.ts";
+import { t } from "#lib/i18n/index.ts";
+import { shortcutHint } from "#lib/stores/shortcuts.ts";
+import type { PullPref } from "#lib/stores/prefs.svelte.ts";
 
 export interface HeadBadges {
   /** Commits the current branch is ahead of its upstream. */

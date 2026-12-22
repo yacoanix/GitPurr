@@ -1,4 +1,4 @@
-import type { GraphLine, GraphRow } from "$lib/api/graph";
+import type { GraphLine, GraphRow } from "#lib/api/graph.ts";
 
 /**
  * Lane layout, ported from `compute_layout` in `src-tauri/src/git/graph.rs` so the mocked graph

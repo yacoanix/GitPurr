@@ -1,8 +1,8 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { t } from "$lib/i18n";
-  import { firstRun, saveIdentity, skipIdentity } from "$lib/stores/firstrun.svelte";
-  import { identityValid } from "$lib/stores/firstrun";
+  import { t } from "#lib/i18n/index.ts";
+  import { firstRun, saveIdentity, skipIdentity } from "#lib/stores/firstrun.svelte.ts";
+  import { identityValid } from "#lib/stores/firstrun.ts";
 
   let name = $state(firstRun.check?.identity.name ?? "");
   let email = $state(firstRun.check?.identity.email ?? "");

@@ -1,20 +1,20 @@
 <script lang="ts">
-  import { t, type MessageKey } from "$lib/i18n";
-  import { IDLE_UNDO } from "$lib/api/ops";
-  import logo from "$lib/assets/logo.svg";
-  import type { MenuItem } from "$lib/components/common/menu";
-  import { activeTab, isWelcomeView, repos, showBrowser } from "$lib/stores/repos.svelte";
-  import { createBranchFromHead, runToolbarAction } from "$lib/stores/menuactions";
-  import { openMenu } from "$lib/stores/menu.svelte";
-  import { lastFetched } from "$lib/stores/network.svelte";
-  import { getHistory } from "$lib/stores/history.svelte";
-  import { getRepoOps } from "$lib/stores/ops.svelte";
-  import { prefs } from "$lib/stores/prefs.svelte";
-  import { progressFor } from "$lib/stores/progress.svelte";
-  import { openClone, openNewRepo } from "$lib/stores/repodialogs.svelte";
-  import { openSettings, openShortcuts } from "$lib/stores/settings.svelte";
-  import { toggleDetail, toggleSidebar } from "$lib/stores/layout";
-  import { withHint } from "$lib/stores/shortcuts";
+  import { t, type MessageKey } from "#lib/i18n/index.ts";
+  import { IDLE_UNDO } from "#lib/api/ops.ts";
+  import logo from "#lib/assets/logo.svg";
+  import type { MenuItem } from "#lib/components/common/menu.ts";
+  import { activeTab, isWelcomeView, repos, showBrowser } from "#lib/stores/repos.svelte.ts";
+  import { createBranchFromHead, runToolbarAction } from "#lib/stores/menuactions.ts";
+  import { openMenu } from "#lib/stores/menu.svelte.ts";
+  import { lastFetched } from "#lib/stores/network.svelte.ts";
+  import { getHistory } from "#lib/stores/history.svelte.ts";
+  import { getRepoOps } from "#lib/stores/ops.svelte.ts";
+  import { prefs } from "#lib/stores/prefs.svelte.ts";
+  import { progressFor } from "#lib/stores/progress.svelte.ts";
+  import { openClone, openNewRepo } from "#lib/stores/repodialogs.svelte.ts";
+  import { openSettings, openShortcuts } from "#lib/stores/settings.svelte.ts";
+  import { toggleDetail, toggleSidebar } from "#lib/stores/layout.ts";
+  import { withHint } from "#lib/stores/shortcuts.ts";
   import ProgressBar from "./ProgressBar.svelte";
   import SplitButton from "./SplitButton.svelte";
   import {

@@ -1,4 +1,4 @@
-import * as api from "$lib/api/ops";
+import * as api from "#lib/api/ops.ts";
 import {
   IDLE_STATE,
   IDLE_UNDO,
@@ -12,23 +12,23 @@ import {
   type ResetMode,
   type TodoEntry,
   type UndoInfo,
-} from "$lib/api/ops";
-import * as remoteApi from "$lib/api/remote";
-import type { NetworkOp } from "$lib/api/remote";
-import { errorMessage } from "$lib/api/repo";
-import * as stashApi from "$lib/api/stash";
-import * as submoduleApi from "$lib/api/submodule";
-import * as worktreeApi from "$lib/api/worktree";
-import type { WorktreeBranch } from "$lib/api/worktree";
-import { getExtras } from "$lib/stores/extras.svelte";
-import type { RepoChangedEvent } from "$lib/api/status";
-import { t, type MessageKey } from "$lib/i18n";
-import { askConfirm } from "$lib/stores/dialogs.svelte";
-import { holdGraphReloads, loadGraphFor, releaseGraphReloads } from "$lib/stores/graph.svelte";
-import { BUSY_SHOW_DELAY_MS, beginBusy } from "$lib/stores/busy.svelte";
-import { beginProgress, endProgress, markRefreshing } from "$lib/stores/progress.svelte";
-import { getRepoStatus } from "$lib/stores/status.svelte";
-import { getOrCreate } from "$lib/stores/registry.svelte";
+} from "#lib/api/ops.ts";
+import * as remoteApi from "#lib/api/remote.ts";
+import type { NetworkOp } from "#lib/api/remote.ts";
+import { errorMessage } from "#lib/api/repo.ts";
+import * as stashApi from "#lib/api/stash.ts";
+import * as submoduleApi from "#lib/api/submodule.ts";
+import * as worktreeApi from "#lib/api/worktree.ts";
+import type { WorktreeBranch } from "#lib/api/worktree.ts";
+import { getExtras } from "#lib/stores/extras.svelte.ts";
+import type { RepoChangedEvent } from "#lib/api/status.ts";
+import { t, type MessageKey } from "#lib/i18n/index.ts";
+import { askConfirm } from "#lib/stores/dialogs.svelte.ts";
+import { holdGraphReloads, loadGraphFor, releaseGraphReloads } from "#lib/stores/graph.svelte.ts";
+import { BUSY_SHOW_DELAY_MS, beginBusy } from "#lib/stores/busy.svelte.ts";
+import { beginProgress, endProgress, markRefreshing } from "#lib/stores/progress.svelte.ts";
+import { getRepoStatus } from "#lib/stores/status.svelte.ts";
+import { getOrCreate } from "#lib/stores/registry.svelte.ts";
 
 /** Wait after the last watcher event before re-reading the operation state. */
 export const STATE_DEBOUNCE_MS = 200;

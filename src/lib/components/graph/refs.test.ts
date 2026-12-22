@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { RefLabel } from "$lib/api/graph";
+import type { RefLabel } from "#lib/api/graph.ts";
 import { fitPills, groupRefs, pillState, pillWidth, prBadgeWidth } from "./refs";
 import { DEFAULT_WIDTHS, MAX_WIDTH, clampWidth, loadWidths } from "./columns";
 

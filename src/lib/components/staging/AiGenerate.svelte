@@ -1,8 +1,8 @@
 <script lang="ts">
-  import { t } from "$lib/i18n";
-  import { providerNameKey } from "$lib/stores/ai";
-  import { getRepoAi } from "$lib/stores/ai.svelte";
-  import { openSettings } from "$lib/stores/settings.svelte";
+  import { t } from "#lib/i18n/index.ts";
+  import { providerNameKey } from "#lib/stores/ai.ts";
+  import { getRepoAi } from "#lib/stores/ai.svelte.ts";
+  import { openSettings } from "#lib/stores/settings.svelte.ts";
 
   let { path }: { path: string } = $props();
 

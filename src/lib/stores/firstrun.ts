@@ -1,4 +1,4 @@
-import type { GitCheck } from "$lib/api/system";
+import type { GitCheck } from "#lib/api/system.ts";
 
 export type OsKind = "windows" | "mac" | "linux";
 

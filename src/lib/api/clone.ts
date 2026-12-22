@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-import type { ProgressPhase } from "$lib/api/remote";
+import type { ProgressPhase } from "#lib/api/remote.ts";
 
 export interface CloneOptions {
   url: string;

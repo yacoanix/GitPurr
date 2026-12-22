@@ -1,4 +1,4 @@
-import type { RefLabel } from "$lib/api/graph";
+import type { RefLabel } from "#lib/api/graph.ts";
 
 /** One pill in the ref column; a local branch and its remote share a pill. */
 export interface RefPill {

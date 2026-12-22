@@ -1,4 +1,4 @@
-import type { MenuItem } from "$lib/components/common/menu";
+import type { MenuItem } from "#lib/components/common/menu.ts";
 
 export interface OpenMenu {
   x: number;

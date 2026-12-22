@@ -1,10 +1,19 @@
-import { errorMessage } from "$lib/api/repo";
-import { getRebasePlan, getRewriteScope, type QuickAction, type RewriteScope } from "$lib/api/ops";
-import { t } from "$lib/i18n";
-import { askConfirm, askPrompt } from "$lib/stores/dialogs.svelte";
-import { getRepoOps, warn } from "$lib/stores/ops.svelte";
-import { prefs } from "$lib/stores/prefs.svelte";
-import { closeRebaseEditor, showRebaseEditor, type RebaseEditor } from "$lib/stores/rebase.svelte";
+import { errorMessage } from "#lib/api/repo.ts";
+import {
+  getRebasePlan,
+  getRewriteScope,
+  type QuickAction,
+  type RewriteScope,
+} from "#lib/api/ops.ts";
+import { t } from "#lib/i18n/index.ts";
+import { askConfirm, askPrompt } from "#lib/stores/dialogs.svelte.ts";
+import { getRepoOps, warn } from "#lib/stores/ops.svelte.ts";
+import { prefs } from "#lib/stores/prefs.svelte.ts";
+import {
+  closeRebaseEditor,
+  showRebaseEditor,
+  type RebaseEditor,
+} from "#lib/stores/rebase.svelte.ts";
 
 /** Splits a commit message into its summary line and the rest. */
 export function splitMessage(message: string): { summary: string; body: string } {

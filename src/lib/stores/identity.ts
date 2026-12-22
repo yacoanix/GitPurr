@@ -1,4 +1,4 @@
-import type { RepoIdentityStatus } from "$lib/api/identity";
+import type { RepoIdentityStatus } from "#lib/api/identity.ts";
 
 /** Whether the repository commits as someone else than its account expects (and was not ignored). */
 export function identityMismatch(

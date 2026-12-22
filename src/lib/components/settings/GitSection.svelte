@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { t } from "$lib/i18n";
-  import { errorMessage } from "$lib/api/repo";
+  import { t } from "#lib/i18n/index.ts";
+  import { errorMessage } from "#lib/api/repo.ts";
   import { open } from "@tauri-apps/plugin-dialog";
   import {
     gitIdentity,
@@ -11,16 +11,16 @@
     setRepoIdentity,
     type GitIdentity,
     type GitVersion,
-  } from "$lib/api/system";
-  import { firstRun, recheckGit, saveIdentity } from "$lib/stores/firstrun.svelte";
-  import { identityChanged, identityValid } from "$lib/stores/firstrun";
-  import { TEXT_ENCODING_IDS, isTextEncodingId, type TextEncodingId } from "$lib/api/encoding";
-  import { accounts, loadAccounts } from "$lib/stores/accounts.svelte";
-  import { getRepoIdentity, refreshIdentityEverywhere } from "$lib/stores/identity.svelte";
-  import { repoEncoding } from "$lib/stores/encoding.svelte";
-  import { prefs } from "$lib/stores/prefs.svelte";
-  import { activeTab } from "$lib/stores/repos.svelte";
-  import { setRepoEncoding, setTextEncoding } from "$lib/stores/settings.svelte";
+  } from "#lib/api/system.ts";
+  import { firstRun, recheckGit, saveIdentity } from "#lib/stores/firstrun.svelte.ts";
+  import { identityChanged, identityValid } from "#lib/stores/firstrun.ts";
+  import { TEXT_ENCODING_IDS, isTextEncodingId, type TextEncodingId } from "#lib/api/encoding.ts";
+  import { accounts, loadAccounts } from "#lib/stores/accounts.svelte.ts";
+  import { getRepoIdentity, refreshIdentityEverywhere } from "#lib/stores/identity.svelte.ts";
+  import { repoEncoding } from "#lib/stores/encoding.svelte.ts";
+  import { prefs } from "#lib/stores/prefs.svelte.ts";
+  import { activeTab } from "#lib/stores/repos.svelte.ts";
+  import { setRepoEncoding, setTextEncoding } from "#lib/stores/settings.svelte.ts";
   import SettingsRow from "./SettingsRow.svelte";
 
   let version = $state<GitVersion | null>(null);

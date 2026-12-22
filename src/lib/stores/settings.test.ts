@@ -2,13 +2,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const setTheme = vi.fn();
 const applyAppearance = vi.fn();
-vi.mock("$lib/themes/theme.svelte", () => ({
+vi.mock("#lib/themes/theme.svelte.ts", () => ({
   setTheme: (t: string) => setTheme(t),
   applyAppearance: () => applyAppearance(),
 }));
 
-import { i18n } from "$lib/i18n";
-import { rowMetrics } from "$lib/components/graph/rowheight.svelte";
+import { i18n } from "#lib/i18n/index.ts";
+import { rowMetrics } from "#lib/components/graph/rowheight.svelte.ts";
 import { parsePrefs, prefs } from "./prefs.svelte";
 import {
   closeSettings,

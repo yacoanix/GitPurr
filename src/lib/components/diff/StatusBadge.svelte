@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { t } from "$lib/i18n";
-  import type { FileStatus } from "$lib/api/diff";
+  import { t } from "#lib/i18n/index.ts";
+  import type { FileStatus } from "#lib/api/diff.ts";
 
   let { status }: { status: FileStatus } = $props();
 

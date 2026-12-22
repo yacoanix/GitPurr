@@ -1,9 +1,9 @@
 <script lang="ts">
-  import { t, i18n } from "$lib/i18n";
-  import { accounts } from "$lib/stores/accounts.svelte";
-  import { localPathOf } from "$lib/stores/repobrowser.svelte";
-  import { updatedLabel, type BrowsedRepo } from "$lib/stores/repobrowser";
-  import { openInBrowser } from "$lib/stores/repoactions";
+  import { t, i18n } from "#lib/i18n/index.ts";
+  import { accounts } from "#lib/stores/accounts.svelte.ts";
+  import { localPathOf } from "#lib/stores/repobrowser.svelte.ts";
+  import { updatedLabel, type BrowsedRepo } from "#lib/stores/repobrowser.ts";
+  import { openInBrowser } from "#lib/stores/repoactions.ts";
   import RepoActions from "./RepoActions.svelte";
 
   let { repo }: { repo: BrowsedRepo } = $props();

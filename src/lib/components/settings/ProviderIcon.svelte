@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { ProviderId } from "$lib/api/integrations";
+  import type { ProviderId } from "#lib/api/integrations.ts";
 
   let { provider, size = 28 }: { provider: ProviderId; size?: number } = $props();
 

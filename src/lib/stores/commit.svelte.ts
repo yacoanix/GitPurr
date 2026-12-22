@@ -1,16 +1,16 @@
-import { errorMessage } from "$lib/api/repo";
+import { errorMessage } from "#lib/api/repo.ts";
 import {
   commit,
   getCommitTemplateInfo,
   getLastCommitMessage,
   type CommitIdentity,
-} from "$lib/api/status";
-import { canCommit, composeMessage } from "$lib/components/staging/commit";
-import { t } from "$lib/i18n";
-import { beginBusy } from "$lib/stores/busy.svelte";
-import { getGraph, loadGraphFor } from "$lib/stores/graph.svelte";
-import { getRepoStatus } from "$lib/stores/status.svelte";
-import { getOrCreate } from "$lib/stores/registry.svelte";
+} from "#lib/api/status.ts";
+import { canCommit, composeMessage } from "#lib/components/staging/commit.ts";
+import { t } from "#lib/i18n/index.ts";
+import { beginBusy } from "#lib/stores/busy.svelte.ts";
+import { getGraph, loadGraphFor } from "#lib/stores/graph.svelte.ts";
+import { getRepoStatus } from "#lib/stores/status.svelte.ts";
+import { getOrCreate } from "#lib/stores/registry.svelte.ts";
 
 const DRAFT_PREFIX = "gitpurr.draft.";
 

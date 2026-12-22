@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { RepoIdentityStatus } from "$lib/api/identity";
+import type { RepoIdentityStatus } from "#lib/api/identity.ts";
 import { formatIdentity, identityAmbiguous, identityMismatch } from "./identity";
 
 const status = (over: Partial<RepoIdentityStatus> = {}): RepoIdentityStatus => ({

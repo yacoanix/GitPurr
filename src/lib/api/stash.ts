@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
-import type { TextEncodingArg } from "$lib/api/encoding";
-import type { FileChange, FileDiff } from "$lib/api/diff";
-import type { OpResult } from "$lib/api/ops";
+import type { TextEncodingArg } from "#lib/api/encoding.ts";
+import type { FileChange, FileDiff } from "#lib/api/diff.ts";
+import type { OpResult } from "#lib/api/ops.ts";
 
 export const stashSave = (
   path: string,

@@ -1,13 +1,13 @@
 <script lang="ts">
-  import Loading from "$lib/components/common/Loading.svelte";
+  import Loading from "#lib/components/common/Loading.svelte";
   import { onDestroy, onMount } from "svelte";
   import { open } from "@tauri-apps/plugin-dialog";
-  import { t, type MessageKey } from "$lib/i18n";
-  import { cancelClone, type CloneOptions } from "$lib/api/clone";
-  import { errorMessage } from "$lib/api/repo";
-  import { closeClone } from "$lib/stores/repodialogs.svelte";
-  import { openRepo } from "$lib/stores/repos.svelte";
-  import { prefs } from "$lib/stores/prefs.svelte";
+  import { t, type MessageKey } from "#lib/i18n/index.ts";
+  import { cancelClone, type CloneOptions } from "#lib/api/clone.ts";
+  import { errorMessage } from "#lib/api/repo.ts";
+  import { closeClone } from "#lib/stores/repodialogs.svelte.ts";
+  import { openRepo } from "#lib/stores/repos.svelte.ts";
+  import { prefs } from "#lib/stores/prefs.svelte.ts";
   import { newCloneId, runClone } from "./clonejob";
   import {
     CLONE_PARENT_KEY,
@@ -21,8 +21,8 @@
     parseDepth,
     saveParent,
   } from "./clone";
-  import { listAccountRepos, type RepoSummary } from "$lib/api/integrations";
-  import { accounts, loadAccounts } from "$lib/stores/accounts.svelte";
+  import { listAccountRepos, type RepoSummary } from "#lib/api/integrations.ts";
+  import { accounts, loadAccounts } from "#lib/stores/accounts.svelte.ts";
   import {
     REPO_SEARCH_DELAY_MS,
     accountOptionLabel,
@@ -30,7 +30,7 @@
     mergeRepos,
     repoCloneUrl,
     type CloneProtocol,
-  } from "$lib/stores/integrations";
+  } from "#lib/stores/integrations.ts";
 
   type Mode = "url" | "account";
   let mode = $state<Mode>("url");

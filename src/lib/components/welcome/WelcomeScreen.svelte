@@ -1,12 +1,12 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import logo from "$lib/assets/logo.svg";
-  import { t } from "$lib/i18n";
-  import { getRecentRepos, removeRecentRepo, type RecentRepo } from "$lib/api/repo";
-  import { openRepo, showBrowser } from "$lib/stores/repos.svelte";
-  import { pickAndOpenRepo } from "$lib/stores/appactions";
-  import { withHint } from "$lib/stores/shortcuts";
-  import { openClone, openNewRepo } from "$lib/stores/repodialogs.svelte";
+  import logo from "#lib/assets/logo.svg";
+  import { t } from "#lib/i18n/index.ts";
+  import { getRecentRepos, removeRecentRepo, type RecentRepo } from "#lib/api/repo.ts";
+  import { openRepo, showBrowser } from "#lib/stores/repos.svelte.ts";
+  import { pickAndOpenRepo } from "#lib/stores/appactions.ts";
+  import { withHint } from "#lib/stores/shortcuts.ts";
+  import { openClone, openNewRepo } from "#lib/stores/repodialogs.svelte.ts";
 
   let recents = $state<RecentRepo[]>([]);
 

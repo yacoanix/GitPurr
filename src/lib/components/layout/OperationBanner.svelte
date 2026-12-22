@@ -1,7 +1,7 @@
 <script lang="ts">
-  import { t } from "$lib/i18n";
-  import { askConfirm } from "$lib/stores/dialogs.svelte";
-  import { getRepoOps } from "$lib/stores/ops.svelte";
+  import { t } from "#lib/i18n/index.ts";
+  import { askConfirm } from "#lib/stores/dialogs.svelte.ts";
+  import { getRepoOps } from "#lib/stores/ops.svelte.ts";
 
   let { path }: { path: string } = $props();
 

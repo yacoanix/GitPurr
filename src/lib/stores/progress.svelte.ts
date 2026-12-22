@@ -1,4 +1,4 @@
-import type { NetworkOp, ProgressEvent, ProgressPhase } from "$lib/api/remote";
+import type { NetworkOp, ProgressEvent, ProgressPhase } from "#lib/api/remote.ts";
 
 /** Share of the whole bar each git phase covers (they run roughly in this order). */
 const RANGES: Record<ProgressPhase, [number, number]> = {

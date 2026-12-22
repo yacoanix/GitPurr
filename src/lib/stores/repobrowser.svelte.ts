@@ -8,26 +8,26 @@ import {
   type Namespace,
   type RepoSummary,
   type RepoSort,
-} from "$lib/api/integrations";
-import { cancelClone } from "$lib/api/clone";
-import { errorMessage } from "$lib/api/repo";
-import { t } from "$lib/i18n";
+} from "#lib/api/integrations.ts";
+import { cancelClone } from "#lib/api/clone.ts";
+import { errorMessage } from "#lib/api/repo.ts";
+import { t } from "#lib/i18n/index.ts";
 import {
   cloneErrorMessage,
   deriveFolderName,
   errorKind,
   joinPath,
-} from "$lib/components/common/clone";
-import { newCloneId, runClone } from "$lib/components/common/clonejob";
-import { accounts, loadAccounts } from "$lib/stores/accounts.svelte";
+} from "#lib/components/common/clone.ts";
+import { newCloneId, runClone } from "#lib/components/common/clonejob.ts";
+import { accounts, loadAccounts } from "#lib/stores/accounts.svelte.ts";
 import {
   REPO_SEARCH_DELAY_MS,
   integrationErrorKey,
   mergeRepos,
   repoCloneUrl,
-} from "$lib/stores/integrations";
-import { prefs } from "$lib/stores/prefs.svelte";
-import { openRepo } from "$lib/stores/repos.svelte";
+} from "#lib/stores/integrations.ts";
+import { prefs } from "#lib/stores/prefs.svelte.ts";
+import { openRepo } from "#lib/stores/repos.svelte.ts";
 import {
   ALL_ACCOUNTS,
   NO_FILTERS,
@@ -44,7 +44,7 @@ import {
   type BrowsedRepo,
   type RepoFilters,
   type Source,
-} from "$lib/stores/repobrowser";
+} from "#lib/stores/repobrowser.ts";
 
 /** The pages of one source read so far (also the session cache). */
 interface SourcePages {

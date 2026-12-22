@@ -1,19 +1,19 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { FileDiff } from "$lib/api/diff";
-import type { BlameResult, HistoryEntry, HistoryPage } from "$lib/api/history";
+import type { FileDiff } from "#lib/api/diff.ts";
+import type { BlameResult, HistoryEntry, HistoryPage } from "#lib/api/history.ts";
 
-vi.mock("$lib/api/diff", () => ({ getFileDiff: vi.fn() }));
-vi.mock("$lib/api/history", () => ({
+vi.mock("#lib/api/diff.ts", () => ({ getFileDiff: vi.fn() }));
+vi.mock("#lib/api/history.ts", () => ({
   getFileHistory: vi.fn(),
   getBlame: vi.fn(),
   listRepoFiles: vi.fn(),
 }));
-vi.mock("$lib/api/repo", () => ({
+vi.mock("#lib/api/repo.ts", () => ({
   errorMessage: (e: unknown) => (e instanceof Error ? e.message : String(e)),
 }));
 
-import * as diffApi from "$lib/api/diff";
-import * as api from "$lib/api/history";
+import * as diffApi from "#lib/api/diff.ts";
+import * as api from "#lib/api/history.ts";
 import {
   diffCounts,
   getHistory,

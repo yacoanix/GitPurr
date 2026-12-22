@@ -1,10 +1,10 @@
 <script lang="ts">
   import { onMount, untrack } from "svelte";
-  import { t } from "$lib/i18n";
-  import { getCommitDetail } from "$lib/api/diff";
-  import { hostingDefaultBranch } from "$lib/api/pullrequests";
-  import { createPr } from "$lib/stores/prdialogs.svelte";
-  import { getPullRequests } from "$lib/stores/pullrequests.svelte";
+  import { t } from "#lib/i18n/index.ts";
+  import { getCommitDetail } from "#lib/api/diff.ts";
+  import { hostingDefaultBranch } from "#lib/api/pullrequests.ts";
+  import { createPr } from "#lib/stores/prdialogs.svelte.ts";
+  import { getPullRequests } from "#lib/stores/pullrequests.svelte.ts";
   import {
     createReady,
     isPushed,
@@ -12,9 +12,9 @@
     pickTarget,
     suggestTitle,
     targetOptions,
-  } from "$lib/stores/pullrequests";
-  import { repos } from "$lib/stores/repos.svelte";
-  import { openSettings } from "$lib/stores/settings.svelte";
+  } from "#lib/stores/pullrequests.ts";
+  import { repos } from "#lib/stores/repos.svelte.ts";
+  import { openSettings } from "#lib/stores/settings.svelte.ts";
 
   interface Props {
     path: string;

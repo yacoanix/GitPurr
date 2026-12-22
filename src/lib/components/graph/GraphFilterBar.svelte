@@ -1,16 +1,16 @@
 <script lang="ts">
-  import { t } from "$lib/i18n";
-  import type { RefScope } from "$lib/api/graph";
-  import { getFilter } from "$lib/stores/graphfilter.svelte";
-  import { activeParts, isFilterActive } from "$lib/stores/graphfilter";
+  import { t } from "#lib/i18n/index.ts";
+  import type { RefScope } from "#lib/api/graph.ts";
+  import { getFilter } from "#lib/stores/graphfilter.svelte.ts";
+  import { activeParts, isFilterActive } from "#lib/stores/graphfilter.ts";
   import {
     changeScope,
     changeText,
     resetFilter,
     toggleHideRemotes,
-  } from "$lib/stores/graphfilteractions";
-  import { promptGoTo, runGoToHead } from "$lib/stores/goto";
-  import { withHint } from "$lib/stores/shortcuts";
+  } from "#lib/stores/graphfilteractions.ts";
+  import { promptGoTo, runGoToHead } from "#lib/stores/goto.ts";
+  import { withHint } from "#lib/stores/shortcuts.ts";
 
   let { path }: { path: string } = $props();
 

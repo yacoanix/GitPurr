@@ -6,10 +6,10 @@ import type {
   RepoScope,
   RepoSort,
   RepoSummary,
-} from "$lib/api/integrations";
-import type { MessageKey } from "$lib/i18n";
-import { formatDate } from "$lib/components/graph/format";
-import { errorKind } from "$lib/components/common/clone";
+} from "#lib/api/integrations.ts";
+import type { MessageKey } from "#lib/i18n/index.ts";
+import { formatDate } from "#lib/components/graph/format.ts";
+import { errorKind } from "#lib/components/common/clone.ts";
 
 /** Pseudo account id of the entry that merges every account. */
 export const ALL_ACCOUNTS = "all";

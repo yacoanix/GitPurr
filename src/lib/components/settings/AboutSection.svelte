@@ -1,15 +1,15 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import logo from "$lib/assets/logo.svg";
-  import { i18n, t } from "$lib/i18n";
-  import { appInfo, type AppInfo } from "$lib/api/app";
-  import { errorMessage } from "$lib/api/repo";
-  import { gitVersion, openExternal, type GitVersion } from "$lib/api/system";
-  import { diagnosticsReport, openLogFolder } from "$lib/api/diagnostics";
-  import { warn } from "$lib/stores/ops.svelte";
-  import { prefs } from "$lib/stores/prefs.svelte";
-  import { repos } from "$lib/stores/repos.svelte";
-  import { checkUpdates, updater } from "$lib/stores/updater.svelte";
+  import logo from "#lib/assets/logo.svg";
+  import { i18n, t } from "#lib/i18n/index.ts";
+  import { appInfo, type AppInfo } from "#lib/api/app.ts";
+  import { errorMessage } from "#lib/api/repo.ts";
+  import { gitVersion, openExternal, type GitVersion } from "#lib/api/system.ts";
+  import { diagnosticsReport, openLogFolder } from "#lib/api/diagnostics.ts";
+  import { warn } from "#lib/stores/ops.svelte.ts";
+  import { prefs } from "#lib/stores/prefs.svelte.ts";
+  import { repos } from "#lib/stores/repos.svelte.ts";
+  import { checkUpdates, updater } from "#lib/stores/updater.svelte.ts";
 
   const REPO_URL = "https://github.com/yacoanix/GitPurr";
   const SPONSOR_URL = "https://github.com/sponsors/yacoanix";

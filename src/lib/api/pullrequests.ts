@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import type { ProviderId } from "$lib/api/integrations";
+import type { ProviderId } from "#lib/api/integrations.ts";
 
 /** Hosting repository of an open repository. */
 export interface HostingInfo {

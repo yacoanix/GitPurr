@@ -1,12 +1,12 @@
 <script lang="ts">
-  import Loading from "$lib/components/common/Loading.svelte";
-  import { i18n, t } from "$lib/i18n";
-  import { formatAbsolute, formatDate } from "$lib/components/graph/format";
-  import { getGraph } from "$lib/stores/graph.svelte";
-  import { getHistory } from "$lib/stores/history.svelte";
-  import { notify } from "$lib/stores/ops.svelte";
-  import { prefs } from "$lib/stores/prefs.svelte";
-  import { isTypingTarget, withHint } from "$lib/stores/shortcuts";
+  import Loading from "#lib/components/common/Loading.svelte";
+  import { i18n, t } from "#lib/i18n/index.ts";
+  import { formatAbsolute, formatDate } from "#lib/components/graph/format.ts";
+  import { getGraph } from "#lib/stores/graph.svelte.ts";
+  import { getHistory } from "#lib/stores/history.svelte.ts";
+  import { notify } from "#lib/stores/ops.svelte.ts";
+  import { prefs } from "#lib/stores/prefs.svelte.ts";
+  import { isTypingTarget, withHint } from "#lib/stores/shortcuts.ts";
   import DiffView from "./DiffView.svelte";
   import StatusBadge from "./StatusBadge.svelte";
 

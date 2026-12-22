@@ -1,6 +1,6 @@
-import type { TextEncodingArg, TextEncodingId } from "$lib/api/encoding";
-import { encodingArg } from "$lib/stores/encoding";
-import { prefs } from "$lib/stores/prefs.svelte";
+import type { TextEncodingArg, TextEncodingId } from "#lib/api/encoding.ts";
+import { encodingArg } from "#lib/stores/encoding.ts";
+import { prefs } from "#lib/stores/prefs.svelte.ts";
 
 /** View-only encodings picked in the diff header; never persisted. */
 const overrides: Record<string, TextEncodingId> = $state({});

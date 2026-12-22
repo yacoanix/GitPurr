@@ -1,8 +1,8 @@
 <script lang="ts">
-  import Loading from "$lib/components/common/Loading.svelte";
+  import Loading from "#lib/components/common/Loading.svelte";
   import { onMount } from "svelte";
-  import { t } from "$lib/i18n";
-  import { getHistory } from "$lib/stores/history.svelte";
+  import { t } from "#lib/i18n/index.ts";
+  import { getHistory } from "#lib/stores/history.svelte.ts";
   import { highlightRuns, rankFiles, type FileMatch } from "./fuzzy";
   import { splitPath } from "./tree";
 

@@ -1,7 +1,7 @@
 <script lang="ts">
-  import { t } from "$lib/i18n";
-  import ConfirmDialog from "$lib/components/common/ConfirmDialog.svelte";
-  import { getRepoOps } from "$lib/stores/ops.svelte";
+  import { t } from "#lib/i18n/index.ts";
+  import ConfirmDialog from "#lib/components/common/ConfirmDialog.svelte";
+  import { getRepoOps } from "#lib/stores/ops.svelte.ts";
   import { tick, untrack } from "svelte";
   import { highlightLine } from "./highlight";
   import {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { translate, type MessageKey } from "$lib/i18n/core";
+import { translate, type MessageKey } from "#lib/i18n/core.ts";
 import { formatAbsolute, formatDate } from "./format";
 
 const NOW = Date.UTC(2026, 5, 15, 12, 0, 0);

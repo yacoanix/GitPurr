@@ -1,12 +1,12 @@
 <script lang="ts">
-  import { i18n, t } from "$lib/i18n";
-  import type { CommitRow } from "$lib/api/graph";
+  import { i18n, t } from "#lib/i18n/index.ts";
+  import type { CommitRow } from "#lib/api/graph.ts";
   import { rowMetrics } from "./rowheight.svelte";
-  import { prefs } from "$lib/stores/prefs.svelte";
+  import { prefs } from "#lib/stores/prefs.svelte.ts";
   import { formatAbsolute, formatDate } from "./format";
-  import { consumeDragClick } from "$lib/stores/dnd.svelte";
-  import { showContextMenu } from "$lib/stores/menuactions";
-  import { getGraph } from "$lib/stores/graph.svelte";
+  import { consumeDragClick } from "#lib/stores/dnd.svelte.ts";
+  import { showContextMenu } from "#lib/stores/menuactions.ts";
+  import { getGraph } from "#lib/stores/graph.svelte.ts";
   import RefPills from "./RefPills.svelte";
 
   interface Props {

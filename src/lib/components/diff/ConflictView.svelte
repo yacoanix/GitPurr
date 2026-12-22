@@ -1,8 +1,8 @@
 <script lang="ts">
-  import Loading from "$lib/components/common/Loading.svelte";
-  import { t } from "$lib/i18n";
-  import { getRepoOps } from "$lib/stores/ops.svelte";
-  import ConfirmDialog from "$lib/components/common/ConfirmDialog.svelte";
+  import Loading from "#lib/components/common/Loading.svelte";
+  import { t } from "#lib/i18n/index.ts";
+  import { getRepoOps } from "#lib/stores/ops.svelte.ts";
+  import ConfirmDialog from "#lib/components/common/ConfirmDialog.svelte";
   import { conflictLines, type ConflictLine } from "./conflict";
   import MergeTool from "./MergeTool.svelte";
   import { countConflicts } from "./merge";

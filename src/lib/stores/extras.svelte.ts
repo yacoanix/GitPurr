@@ -1,6 +1,6 @@
-import { listSubmodules, type SubmoduleInfo } from "$lib/api/submodule";
-import { listWorktrees, type WorktreeInfo } from "$lib/api/worktree";
-import { getOrCreate } from "$lib/stores/registry.svelte";
+import { listSubmodules, type SubmoduleInfo } from "#lib/api/submodule.ts";
+import { listWorktrees, type WorktreeInfo } from "#lib/api/worktree.ts";
+import { getOrCreate } from "#lib/stores/registry.svelte.ts";
 
 /** Wait after the last event before re-reading submodules and worktrees. */
 export const EXTRAS_DEBOUNCE_MS = 300;

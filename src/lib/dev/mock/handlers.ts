@@ -1,8 +1,8 @@
-import type { CommitDetail, CommitBrief, FileChange, FileDiff, FileStatus } from "$lib/api/diff";
-import type { CommitRow, GraphMeta } from "$lib/api/graph";
-import type { HistoryEntry, HistoryPage } from "$lib/api/history";
-import type { RefsInfo } from "$lib/api/repo";
-import type { GitCheck, GitVersion } from "$lib/api/system";
+import type { CommitDetail, CommitBrief, FileChange, FileDiff, FileStatus } from "#lib/api/diff.ts";
+import type { CommitRow, GraphMeta } from "#lib/api/graph.ts";
+import type { HistoryEntry, HistoryPage } from "#lib/api/history.ts";
+import type { RefsInfo } from "#lib/api/repo.ts";
+import type { GitCheck, GitVersion } from "#lib/api/system.ts";
 import { mockCancel, mockGenerate, mockProviders, type AiScenario } from "./ai";
 import { changeOf, makeDiff, sourceFor } from "./diffs";
 import { HUGE_TOTAL, hugeIndex, hugeRow, hugeSha } from "./huge";

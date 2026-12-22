@@ -1,4 +1,4 @@
-import type { GraphFilter } from "$lib/api/graph";
+import type { GraphFilter } from "#lib/api/graph.ts";
 import { DEFAULT_FILTER, FILTERS_KEY, isFilterActive, parseFilters } from "./graphfilter";
 
 function read(): string | null {

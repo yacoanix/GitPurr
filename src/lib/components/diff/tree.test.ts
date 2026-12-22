@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { FileChange } from "$lib/api/diff";
+import type { FileChange } from "#lib/api/diff.ts";
 import { buildTree, capList, flattenTree, neighborIndex, splitPath } from "./tree";
 
 describe("neighborIndex", () => {

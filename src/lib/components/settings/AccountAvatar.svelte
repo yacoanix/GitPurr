@@ -1,6 +1,6 @@
 <script lang="ts">
-  import type { Account } from "$lib/api/integrations";
-  import Avatar from "$lib/components/common/Avatar.svelte";
+  import type { Account } from "#lib/api/integrations.ts";
+  import Avatar from "#lib/components/common/Avatar.svelte";
 
   let { account, size = 32 }: { account: Account; size?: number } = $props();
   let failed = $state(false);

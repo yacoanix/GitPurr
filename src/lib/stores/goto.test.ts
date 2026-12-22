@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("$lib/api/graph", () => ({
+vi.mock("#lib/api/graph.ts", () => ({
   resolveCommit: vi.fn(),
   loadGraph: vi.fn(),
   loadGraphPreview: vi.fn(async () => null),
@@ -8,13 +8,13 @@ vi.mock("$lib/api/graph", () => ({
   findCommitRow: vi.fn(),
   unloadGraph: vi.fn(),
 }));
-vi.mock("$lib/api/repo", () => ({
+vi.mock("#lib/api/repo.ts", () => ({
   errorMessage: (e: unknown) => String(e),
 }));
-vi.mock("$lib/stores/repos.svelte", () => ({ refreshRefs: vi.fn(async () => {}) }));
-vi.mock("$lib/stores/ops.svelte", () => ({ warn: vi.fn() }));
+vi.mock("#lib/stores/repos.svelte.ts", () => ({ refreshRefs: vi.fn(async () => {}) }));
+vi.mock("#lib/stores/ops.svelte.ts", () => ({ warn: vi.fn() }));
 
-import * as api from "$lib/api/graph";
+import * as api from "#lib/api/graph.ts";
 import { getGraph, resetGraphs } from "./graph.svelte";
 import { goToCommit, goToHead } from "./goto";
 

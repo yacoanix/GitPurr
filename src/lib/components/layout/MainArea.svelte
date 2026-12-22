@@ -1,25 +1,25 @@
 <script lang="ts">
-  import WelcomeScreen from "$lib/components/welcome/WelcomeScreen.svelte";
-  import RepositoriesView from "$lib/components/remotes/RepositoriesView.svelte";
-  import GraphView from "$lib/components/graph/GraphView.svelte";
-  import DiffView from "$lib/components/diff/DiffView.svelte";
-  import ConflictView from "$lib/components/diff/ConflictView.svelte";
-  import HistoryView from "$lib/components/diff/HistoryView.svelte";
-  import FilePicker from "$lib/components/diff/FilePicker.svelte";
-  import BlameView from "$lib/components/diff/BlameView.svelte";
+  import WelcomeScreen from "#lib/components/welcome/WelcomeScreen.svelte";
+  import RepositoriesView from "#lib/components/remotes/RepositoriesView.svelte";
+  import GraphView from "#lib/components/graph/GraphView.svelte";
+  import DiffView from "#lib/components/diff/DiffView.svelte";
+  import ConflictView from "#lib/components/diff/ConflictView.svelte";
+  import HistoryView from "#lib/components/diff/HistoryView.svelte";
+  import FilePicker from "#lib/components/diff/FilePicker.svelte";
+  import BlameView from "#lib/components/diff/BlameView.svelte";
   import OperationBanner from "./OperationBanner.svelte";
   import IdentityBanner from "./IdentityBanner.svelte";
-  import { pruneIdentity } from "$lib/stores/identity.svelte";
-  import { getRepoOps, pruneOps } from "$lib/stores/ops.svelte";
-  import { getDetail, pruneDetails } from "$lib/stores/detail.svelte";
-  import { getGraph, pruneGraphs } from "$lib/stores/graph.svelte";
-  import { getHistory, pruneHistories } from "$lib/stores/history.svelte";
-  import { pruneCommits } from "$lib/stores/commit.svelte";
-  import { pruneExtras } from "$lib/stores/extras.svelte";
-  import { prunePullRequests } from "$lib/stores/pullrequests.svelte";
-  import { getRepoStatus, pruneStatuses } from "$lib/stores/status.svelte";
-  import { pruneSearches } from "$lib/stores/search.svelte";
-  import { activeTab, repos } from "$lib/stores/repos.svelte";
+  import { pruneIdentity } from "#lib/stores/identity.svelte.ts";
+  import { getRepoOps, pruneOps } from "#lib/stores/ops.svelte.ts";
+  import { getDetail, pruneDetails } from "#lib/stores/detail.svelte.ts";
+  import { getGraph, pruneGraphs } from "#lib/stores/graph.svelte.ts";
+  import { getHistory, pruneHistories } from "#lib/stores/history.svelte.ts";
+  import { pruneCommits } from "#lib/stores/commit.svelte.ts";
+  import { pruneExtras } from "#lib/stores/extras.svelte.ts";
+  import { prunePullRequests } from "#lib/stores/pullrequests.svelte.ts";
+  import { getRepoStatus, pruneStatuses } from "#lib/stores/status.svelte.ts";
+  import { pruneSearches } from "#lib/stores/search.svelte.ts";
+  import { activeTab, repos } from "#lib/stores/repos.svelte.ts";
 
   const tab = $derived(activeTab());
 

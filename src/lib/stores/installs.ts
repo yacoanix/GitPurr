@@ -1,4 +1,4 @@
-import type { OtherInstall } from "$lib/api/updater";
+import type { OtherInstall } from "#lib/api/updater.ts";
 
 /** Comparable form of a Windows folder: backslashes, no trailing separator, lowercase. */
 export function installKey(path: string): string {

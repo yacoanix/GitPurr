@@ -1,14 +1,14 @@
-import { merge as mergeApi } from "$lib/api/ops";
-import * as api from "$lib/api/remote";
-import type { ForceMode, PullMode } from "$lib/api/remote";
-import { t } from "$lib/i18n";
-import { askChoice, askConfirm } from "$lib/stores/dialogs.svelte";
-import { loadAccounts } from "$lib/stores/accounts.svelte";
-import { dialogForError } from "$lib/stores/neterrors";
-import { getRepoOps, type RunOutcome } from "$lib/stores/ops.svelte";
-import { prefs, type PullPref } from "$lib/stores/prefs.svelte";
-import { repos } from "$lib/stores/repos.svelte";
-import { pullRequestsAfterFetch } from "$lib/stores/pullrequests.svelte";
+import { merge as mergeApi } from "#lib/api/ops.ts";
+import * as api from "#lib/api/remote.ts";
+import type { ForceMode, PullMode } from "#lib/api/remote.ts";
+import { t } from "#lib/i18n/index.ts";
+import { askChoice, askConfirm } from "#lib/stores/dialogs.svelte.ts";
+import { loadAccounts } from "#lib/stores/accounts.svelte.ts";
+import { dialogForError } from "#lib/stores/neterrors.ts";
+import { getRepoOps, type RunOutcome } from "#lib/stores/ops.svelte.ts";
+import { prefs, type PullPref } from "#lib/stores/prefs.svelte.ts";
+import { repos } from "#lib/stores/repos.svelte.ts";
+import { pullRequestsAfterFetch } from "#lib/stores/pullrequests.svelte.ts";
 
 /** When each repository was last fetched successfully (ms since epoch, this session). */
 export const lastFetched: Record<string, number> = $state({});

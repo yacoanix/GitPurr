@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("$lib/api/ops", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("$lib/api/ops")>();
+vi.mock("#lib/api/ops.ts", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("#lib/api/ops.ts")>();
   return {
     ...actual,
     checkoutBranch: vi.fn(),
@@ -19,24 +19,24 @@ vi.mock("$lib/api/ops", async (importOriginal) => {
     quickRewrite: vi.fn(),
   };
 });
-vi.mock("$lib/api/repo", () => ({
+vi.mock("#lib/api/repo.ts", () => ({
   errorMessage: (e: unknown) => (e instanceof Error ? e.message : String(e)),
 }));
-vi.mock("$lib/stores/graph.svelte", () => ({
+vi.mock("#lib/stores/graph.svelte.ts", () => ({
   loadGraphFor: vi.fn(async () => {}),
   holdGraphReloads: vi.fn(),
   releaseGraphReloads: vi.fn(),
 }));
 const statusRefresh = vi.fn(async () => {});
-vi.mock("$lib/stores/status.svelte", () => ({
+vi.mock("#lib/stores/status.svelte.ts", () => ({
   getRepoStatus: vi.fn(() => ({ refresh: statusRefresh })),
 }));
-vi.mock("$lib/stores/dialogs.svelte", () => ({ askConfirm: vi.fn() }));
+vi.mock("#lib/stores/dialogs.svelte.ts", () => ({ askConfirm: vi.fn() }));
 
-import * as api from "$lib/api/ops";
-import { setLocale } from "$lib/i18n";
-import { askConfirm } from "$lib/stores/dialogs.svelte";
-import { loadGraphFor } from "$lib/stores/graph.svelte";
+import * as api from "#lib/api/ops.ts";
+import { setLocale } from "#lib/i18n/index.ts";
+import { askConfirm } from "#lib/stores/dialogs.svelte.ts";
+import { loadGraphFor } from "#lib/stores/graph.svelte.ts";
 import { REFRESH_TIMEOUT_MS, ensureOps, getRepoOps, opsUi, resetOps } from "./ops.svelte";
 
 const idle = api.IDLE_STATE;

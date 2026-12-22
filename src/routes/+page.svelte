@@ -1,42 +1,42 @@
 <script lang="ts">
-  import "$lib/themes/dark.css";
-  import "$lib/themes/light.css";
+  import "#lib/themes/dark.css";
+  import "#lib/themes/light.css";
   import { onMount } from "svelte";
-  import { initTheme } from "$lib/themes/theme.svelte";
-  import { i18n, setLocale } from "$lib/i18n";
-  import { prefs } from "$lib/stores/prefs.svelte";
-  import Toolbar from "$lib/components/layout/Toolbar.svelte";
-  import Sidebar from "$lib/components/layout/Sidebar.svelte";
-  import MainArea from "$lib/components/layout/MainArea.svelte";
-  import DetailPanel from "$lib/components/layout/DetailPanel.svelte";
-  import TabBar from "$lib/components/layout/TabBar.svelte";
-  import Toast from "$lib/components/common/Toast.svelte";
-  import DialogHost from "$lib/components/common/DialogHost.svelte";
-  import DropOverlay from "$lib/components/common/DropOverlay.svelte";
-  import Splash from "$lib/components/common/Splash.svelte";
-  import { awaitStartup, SPLASH_FADE_MS } from "$lib/stores/startup";
-  import { showAppWindow } from "$lib/api/window";
+  import { initTheme } from "#lib/themes/theme.svelte.ts";
+  import { i18n, setLocale } from "#lib/i18n/index.ts";
+  import { prefs } from "#lib/stores/prefs.svelte.ts";
+  import Toolbar from "#lib/components/layout/Toolbar.svelte";
+  import Sidebar from "#lib/components/layout/Sidebar.svelte";
+  import MainArea from "#lib/components/layout/MainArea.svelte";
+  import DetailPanel from "#lib/components/layout/DetailPanel.svelte";
+  import TabBar from "#lib/components/layout/TabBar.svelte";
+  import Toast from "#lib/components/common/Toast.svelte";
+  import DialogHost from "#lib/components/common/DialogHost.svelte";
+  import DropOverlay from "#lib/components/common/DropOverlay.svelte";
+  import Splash from "#lib/components/common/Splash.svelte";
+  import { awaitStartup, SPLASH_FADE_MS } from "#lib/stores/startup.ts";
+  import { showAppWindow } from "#lib/api/window.ts";
   import {
     dismissError,
     openLaunchPaths,
     openPaths,
     repos,
     restoreTabs,
-  } from "$lib/stores/repos.svelte";
-  import { onOpenPaths } from "$lib/api/repo";
-  import { initRepoEvents } from "$lib/stores/watch";
-  import StatusBar from "$lib/components/layout/StatusBar.svelte";
-  import UpdateBanner from "$lib/components/common/UpdateBanner.svelte";
-  import GitOutdatedBanner from "$lib/components/common/GitOutdatedBanner.svelte";
-  import { firstRun, runStartupChecks } from "$lib/stores/firstrun.svelte";
-  import { showOutdatedWarning } from "$lib/stores/firstrun";
-  import DuplicateInstallBanner from "$lib/components/common/DuplicateInstallBanner.svelte";
-  import { checkOtherInstalls } from "$lib/stores/installs.svelte";
-  import { scheduleStartupCheck } from "$lib/stores/updater.svelte";
-  import { handleKeydown } from "$lib/stores/appactions";
-  import { activeTab, isWelcomeView } from "$lib/stores/repos.svelte";
-  import { getHistory } from "$lib/stores/history.svelte";
-  import { installErrorForwarding } from "$lib/diagnostics";
+  } from "#lib/stores/repos.svelte.ts";
+  import { onOpenPaths } from "#lib/api/repo.ts";
+  import { initRepoEvents } from "#lib/stores/watch.ts";
+  import StatusBar from "#lib/components/layout/StatusBar.svelte";
+  import UpdateBanner from "#lib/components/common/UpdateBanner.svelte";
+  import GitOutdatedBanner from "#lib/components/common/GitOutdatedBanner.svelte";
+  import { firstRun, runStartupChecks } from "#lib/stores/firstrun.svelte.ts";
+  import { showOutdatedWarning } from "#lib/stores/firstrun.ts";
+  import DuplicateInstallBanner from "#lib/components/common/DuplicateInstallBanner.svelte";
+  import { checkOtherInstalls } from "#lib/stores/installs.svelte.ts";
+  import { scheduleStartupCheck } from "#lib/stores/updater.svelte.ts";
+  import { handleKeydown } from "#lib/stores/appactions.ts";
+  import { activeTab, isWelcomeView } from "#lib/stores/repos.svelte.ts";
+  import { getHistory } from "#lib/stores/history.svelte.ts";
+  import { installErrorForwarding } from "#lib/diagnostics.ts";
 
   const welcome = $derived(isWelcomeView());
   const tab = $derived(activeTab());
