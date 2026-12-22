@@ -3,6 +3,16 @@
 All notable changes to this project are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/) and the project uses [SemVer](https://semver.org/).
 
+## [0.23.1-beta.1] - 2026-12-22
+
+### Bug Fixes
+
+- **ui**: Remember ignored commit identity notices across restarts (#105)
+
+### Maintenance
+
+- **deps**: Migrate to SvelteKit 3 (#106)
+
 ## [0.23.0-beta.1] - 2026-12-20
 
 ### Features
