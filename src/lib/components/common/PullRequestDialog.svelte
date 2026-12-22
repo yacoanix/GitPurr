@@ -1,13 +1,13 @@
 <script lang="ts">
-  import { i18n, t } from "$lib/i18n";
-  import type { PullRequest } from "$lib/api/pullrequests";
+  import { i18n, t } from "#lib/i18n/index.ts";
+  import type { PullRequest } from "#lib/api/pullrequests.ts";
   import UserAvatar from "./UserAvatar.svelte";
-  import { formatDate } from "$lib/components/graph/format";
-  import { checkoutPr, copyLink, openInBrowser } from "$lib/stores/prdialogs.svelte";
-  import { getRepoOps } from "$lib/stores/ops.svelte";
-  import { getPullRequests } from "$lib/stores/pullrequests.svelte";
-  import { isoToUnix, nounKey } from "$lib/stores/pullrequests";
-  import { prefs } from "$lib/stores/prefs.svelte";
+  import { formatDate } from "#lib/components/graph/format.ts";
+  import { checkoutPr, copyLink, openInBrowser } from "#lib/stores/prdialogs.svelte.ts";
+  import { getRepoOps } from "#lib/stores/ops.svelte.ts";
+  import { getPullRequests } from "#lib/stores/pullrequests.svelte.ts";
+  import { isoToUnix, nounKey } from "#lib/stores/pullrequests.ts";
+  import { prefs } from "#lib/stores/prefs.svelte.ts";
 
   interface Props {
     path: string;

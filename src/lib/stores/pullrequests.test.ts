@@ -1,12 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("$lib/api/pullrequests", () => ({
+vi.mock("#lib/api/pullrequests.ts", () => ({
   repoHostingInfo: vi.fn(),
   listPullRequests: vi.fn(),
 }));
 
-import * as api from "$lib/api/pullrequests";
-import type { HostingInfo, PullRequest } from "$lib/api/pullrequests";
+import * as api from "#lib/api/pullrequests.ts";
+import type { HostingInfo, PullRequest } from "#lib/api/pullrequests.ts";
 import {
   bySourceBranch,
   branchOnRemote,

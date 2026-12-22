@@ -1,6 +1,6 @@
 <script lang="ts">
   import ContextMenu from "./ContextMenu.svelte";
-  import { closeMenu, menuState } from "$lib/stores/menu.svelte";
+  import { closeMenu, menuState } from "#lib/stores/menu.svelte.ts";
 </script>
 
 {#if menuState.current}

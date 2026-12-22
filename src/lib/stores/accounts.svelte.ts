@@ -10,8 +10,8 @@ import {
   type Account,
   type AccountIdentity,
   type ProviderId,
-} from "$lib/api/integrations";
-import { refreshIdentityEverywhere } from "$lib/stores/identity.svelte";
+} from "#lib/api/integrations.ts";
+import { refreshIdentityEverywhere } from "#lib/stores/identity.svelte.ts";
 
 interface AccountsState {
   list: Account[];

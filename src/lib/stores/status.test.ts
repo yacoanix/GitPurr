@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { FileChange } from "$lib/api/diff";
-import type { WorkingStatus } from "$lib/api/status";
+import type { FileChange } from "#lib/api/diff.ts";
+import type { WorkingStatus } from "#lib/api/status.ts";
 
-vi.mock("$lib/api/status", () => ({
+vi.mock("#lib/api/status.ts", () => ({
   getStatus: vi.fn(),
   getWorkingDiff: vi.fn(),
   stageFiles: vi.fn(),
@@ -13,22 +13,22 @@ vi.mock("$lib/api/status", () => ({
   applyPatchSelection: vi.fn(),
   removeIndexLock: vi.fn(),
 }));
-vi.mock("$lib/stores/dialogs.svelte", () => ({ askConfirm: vi.fn() }));
-vi.mock("$lib/api/repo", () => ({
+vi.mock("#lib/stores/dialogs.svelte.ts", () => ({ askConfirm: vi.fn() }));
+vi.mock("#lib/api/repo.ts", () => ({
   errorMessage: (e: unknown) => (e instanceof Error ? e.message : String(e)),
 }));
 const graph = { meta: { total: 1 } as object | null };
-vi.mock("$lib/stores/graph.svelte", () => ({
+vi.mock("#lib/stores/graph.svelte.ts", () => ({
   getGraph: vi.fn(() => graph),
   graphReloadsHeld: vi.fn(() => false),
   loadGraphFor: vi.fn(async () => {}),
 }));
-vi.mock("$lib/stores/repos.svelte", () => ({ repos: { error: null as string | null } }));
+vi.mock("#lib/stores/repos.svelte.ts", () => ({ repos: { error: null as string | null } }));
 
-import * as api from "$lib/api/status";
-import { askConfirm } from "$lib/stores/dialogs.svelte";
-import { loadGraphFor } from "$lib/stores/graph.svelte";
-import { repos } from "$lib/stores/repos.svelte";
+import * as api from "#lib/api/status.ts";
+import { askConfirm } from "#lib/stores/dialogs.svelte.ts";
+import { loadGraphFor } from "#lib/stores/graph.svelte.ts";
+import { repos } from "#lib/stores/repos.svelte.ts";
 import {
   GRAPH_DEBOUNCE_MS,
   REFRESH_DEBOUNCE_MS,

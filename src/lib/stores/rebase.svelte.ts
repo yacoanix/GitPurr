@@ -1,4 +1,4 @@
-import type { RebaseCommit, RebasePlan, TodoAction, TodoEntry } from "$lib/api/ops";
+import type { RebaseCommit, RebasePlan, TodoAction, TodoEntry } from "#lib/api/ops.ts";
 
 /** Actions in the order they are offered. */
 export const REBASE_ACTIONS: readonly TodoAction[] = [

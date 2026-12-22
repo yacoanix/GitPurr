@@ -1,10 +1,10 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { t } from "$lib/i18n";
-  import { accountEmails, type Account, type AccountEmail } from "$lib/api/integrations";
-  import { errorMessage } from "$lib/api/repo";
-  import { identityValid } from "$lib/stores/firstrun";
-  import { saveAccountIdentity } from "$lib/stores/accounts.svelte";
+  import { t } from "#lib/i18n/index.ts";
+  import { accountEmails, type Account, type AccountEmail } from "#lib/api/integrations.ts";
+  import { errorMessage } from "#lib/api/repo.ts";
+  import { identityValid } from "#lib/stores/firstrun.ts";
+  import { saveAccountIdentity } from "#lib/stores/accounts.svelte.ts";
 
   let { account, onclose }: { account: Account; onclose: () => void } = $props();
 

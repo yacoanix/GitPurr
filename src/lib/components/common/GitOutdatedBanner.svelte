@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { t } from "$lib/i18n";
-  import { dismissOutdated, firstRun } from "$lib/stores/firstrun.svelte";
+  import { t } from "#lib/i18n/index.ts";
+  import { dismissOutdated, firstRun } from "#lib/stores/firstrun.svelte.ts";
 </script>
 
 <div class="banner" role="status">

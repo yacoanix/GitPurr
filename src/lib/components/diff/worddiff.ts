@@ -1,4 +1,4 @@
-import type { DiffLine, Hunk } from "$lib/api/diff";
+import type { DiffLine, Hunk } from "#lib/api/diff.ts";
 import { pairLines } from "./rows";
 
 /** Half open range of UTF-16 offsets inside a line. */

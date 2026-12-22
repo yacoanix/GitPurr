@@ -1,9 +1,14 @@
 <script lang="ts">
-  import { t } from "$lib/i18n";
-  import { openRepo } from "$lib/stores/repos.svelte";
-  import { browser, cancelRowClone, cloneRepo, localPathOf } from "$lib/stores/repobrowser.svelte";
-  import { rowId, type BrowsedRepo } from "$lib/stores/repobrowser";
-  import { cloneToFolder, copyCloneUrl, openInBrowser } from "$lib/stores/repoactions";
+  import { t } from "#lib/i18n/index.ts";
+  import { openRepo } from "#lib/stores/repos.svelte.ts";
+  import {
+    browser,
+    cancelRowClone,
+    cloneRepo,
+    localPathOf,
+  } from "#lib/stores/repobrowser.svelte.ts";
+  import { rowId, type BrowsedRepo } from "#lib/stores/repobrowser.ts";
+  import { cloneToFolder, copyCloneUrl, openInBrowser } from "#lib/stores/repoactions.ts";
 
   interface Props {
     repo: BrowsedRepo;

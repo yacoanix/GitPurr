@@ -5,13 +5,13 @@ import {
   openRepository,
   type RefsInfo,
   type RepoInfo,
-} from "$lib/api/repo";
-import { unloadGraph } from "$lib/api/graph";
-import { listRemotes, type RemoteInfo } from "$lib/api/remote";
-import { unwatchRepo, watchRepo } from "$lib/api/status";
-import { t } from "$lib/i18n";
-import { othersOf, reorderIds, rightOf } from "$lib/components/layout/tabs";
-import { prefs } from "$lib/stores/prefs.svelte";
+} from "#lib/api/repo.ts";
+import { unloadGraph } from "#lib/api/graph.ts";
+import { listRemotes, type RemoteInfo } from "#lib/api/remote.ts";
+import { unwatchRepo, watchRepo } from "#lib/api/status.ts";
+import { t } from "#lib/i18n/index.ts";
+import { othersOf, reorderIds, rightOf } from "#lib/components/layout/tabs.ts";
+import { prefs } from "#lib/stores/prefs.svelte.ts";
 
 export interface RepoTab {
   /** Same as `info.path`: unique per open repository. */

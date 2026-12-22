@@ -1,5 +1,5 @@
-import type { FileChange, FileDiff } from "$lib/api/diff";
-import { getFileDiff } from "$lib/api/diff";
+import type { FileChange, FileDiff } from "#lib/api/diff.ts";
+import { getFileDiff } from "#lib/api/diff.ts";
 import {
   getBlame,
   getFileHistory,
@@ -7,14 +7,14 @@ import {
   type BlameResult,
   type HistoryCursor,
   type HistoryEntry,
-} from "$lib/api/history";
-import { errorMessage } from "$lib/api/repo";
-import type { DiffSource } from "$lib/components/diff/source";
-import { neighborIndex } from "$lib/components/diff/tree";
-import { encodingFor } from "$lib/stores/encoding.svelte";
-import { encodingKey } from "$lib/stores/encoding";
-import { diffContextLines, prefs } from "$lib/stores/prefs.svelte";
-import { getOrCreate } from "$lib/stores/registry.svelte";
+} from "#lib/api/history.ts";
+import { errorMessage } from "#lib/api/repo.ts";
+import type { DiffSource } from "#lib/components/diff/source.ts";
+import { neighborIndex } from "#lib/components/diff/tree.ts";
+import { encodingFor } from "#lib/stores/encoding.svelte.ts";
+import { encodingKey } from "#lib/stores/encoding.ts";
+import { diffContextLines, prefs } from "#lib/stores/prefs.svelte.ts";
+import { getOrCreate } from "#lib/stores/registry.svelte.ts";
 
 export const HISTORY_PAGE_SIZE = 50;
 

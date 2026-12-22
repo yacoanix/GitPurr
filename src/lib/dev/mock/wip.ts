@@ -1,5 +1,5 @@
-import type { FileChange, FileDiff } from "$lib/api/diff";
-import type { WorkingStatus } from "$lib/api/status";
+import type { FileChange, FileDiff } from "#lib/api/diff.ts";
+import type { WorkingStatus } from "#lib/api/status.ts";
 import { changeOf, makeDiff, mutate, sourceFor } from "./diffs";
 
 /** One file of the mocked working tree in its three versions (null: absent there). */

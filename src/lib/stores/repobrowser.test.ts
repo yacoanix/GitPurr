@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { Account, RepoSummary } from "$lib/api/integrations";
+import type { Account, RepoSummary } from "#lib/api/integrations.ts";
 import {
   ALL_ACCOUNTS,
   cloneParent,

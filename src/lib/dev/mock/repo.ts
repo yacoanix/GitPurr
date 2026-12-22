@@ -1,5 +1,5 @@
-import type { CommitRow, GraphMeta, RefLabel } from "$lib/api/graph";
-import type { RefsInfo } from "$lib/api/repo";
+import type { CommitRow, GraphMeta, RefLabel } from "#lib/api/graph.ts";
+import type { RefsInfo } from "#lib/api/repo.ts";
 import { computeLayout } from "./layout";
 import { fakeSha, mulberry32, pick } from "./prng";
 

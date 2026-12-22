@@ -1,7 +1,7 @@
 <script lang="ts">
-  import { t } from "$lib/i18n";
-  import { ROW_HEIGHT_OPTIONS } from "$lib/components/graph/constants";
-  import { effectiveRowHeight } from "$lib/components/graph/rowheight.svelte";
+  import { t } from "#lib/i18n/index.ts";
+  import { ROW_HEIGHT_OPTIONS } from "#lib/components/graph/constants.ts";
+  import { effectiveRowHeight } from "#lib/components/graph/rowheight.svelte.ts";
   import {
     DATE_FORMATS,
     DIFF_MODES,
@@ -10,7 +10,7 @@
     type DateFormat,
     type DiffMode,
     type ThemeChoice,
-  } from "$lib/stores/prefs.svelte";
+  } from "#lib/stores/prefs.svelte.ts";
   import {
     openSettings,
     setDateFormat,
@@ -23,7 +23,7 @@
     setShowSha,
     setThemeChoice,
     setUiFontSize,
-  } from "$lib/stores/settings.svelte";
+  } from "#lib/stores/settings.svelte.ts";
   import {
     type Density,
     DENSITIES,
@@ -31,7 +31,7 @@
     UI_FONT_MAX,
     UI_FONT_MIN,
     diffFontStack,
-  } from "$lib/themes/appearance";
+  } from "#lib/themes/appearance.ts";
   import SettingsRow from "./SettingsRow.svelte";
 
   const ROW_KEYS = Object.keys(ROW_HEIGHT_OPTIONS) as (keyof typeof ROW_HEIGHT_OPTIONS)[];

@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { t } from "$lib/i18n";
-  import { dismissInstall, installs, uninstallInstall } from "$lib/stores/installs.svelte";
+  import { t } from "#lib/i18n/index.ts";
+  import { dismissInstall, installs, uninstallInstall } from "#lib/stores/installs.svelte.ts";
 
   const other = $derived(installs.others[0] ?? null);
 </script>

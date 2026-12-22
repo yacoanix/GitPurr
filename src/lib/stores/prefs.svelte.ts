@@ -1,4 +1,4 @@
-import { normalizeRowHeight } from "$lib/components/graph/constants";
+import { normalizeRowHeight } from "#lib/components/graph/constants.ts";
 import {
   DENSITY_DEFAULT,
   UI_FONT_DEFAULT,
@@ -6,10 +6,10 @@ import {
   isDensity,
   isDiffFont,
   type Density,
-} from "$lib/themes/appearance";
-import { defaultCustom, sanitizeCustom, type CustomTheme } from "$lib/themes/custom";
-import { defaultAiPrefs, parseAiPrefs, type AiPrefs } from "$lib/stores/ai";
-import { isTextEncodingId, type TextEncodingId } from "$lib/api/encoding";
+} from "#lib/themes/appearance.ts";
+import { defaultCustom, sanitizeCustom, type CustomTheme } from "#lib/themes/custom.ts";
+import { defaultAiPrefs, parseAiPrefs, type AiPrefs } from "#lib/stores/ai.ts";
+import { isTextEncodingId, type TextEncodingId } from "#lib/api/encoding.ts";
 
 export type FileView = "list" | "tree";
 export type DiffMode = "unified" | "split" | "file";

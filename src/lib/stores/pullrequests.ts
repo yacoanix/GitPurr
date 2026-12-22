@@ -1,6 +1,6 @@
-import type { HostingInfo, PullRequest } from "$lib/api/pullrequests";
-import type { ProviderId } from "$lib/api/integrations";
-import type { MessageKey } from "$lib/i18n";
+import type { HostingInfo, PullRequest } from "#lib/api/pullrequests.ts";
+import type { ProviderId } from "#lib/api/integrations.ts";
+import type { MessageKey } from "#lib/i18n/index.ts";
 
 /** GitLab calls them merge requests; the other providers pull requests. */
 export function nounKey(provider: ProviderId): MessageKey {

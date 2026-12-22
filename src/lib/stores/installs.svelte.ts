@@ -1,5 +1,5 @@
-import { errorMessage } from "$lib/api/repo";
-import { findOtherInstalls, uninstallOtherInstall, type OtherInstall } from "$lib/api/updater";
+import { errorMessage } from "#lib/api/repo.ts";
+import { findOtherInstalls, uninstallOtherInstall, type OtherInstall } from "#lib/api/updater.ts";
 import { installKey, visibleInstalls } from "./installs";
 import { prefs, savePrefs } from "./prefs.svelte";
 

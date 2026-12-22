@@ -1,25 +1,25 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { RefsInfo, RepoInfo } from "$lib/api/repo";
+import type { RefsInfo, RepoInfo } from "#lib/api/repo.ts";
 
-vi.mock("$lib/api/repo", () => ({
+vi.mock("#lib/api/repo.ts", () => ({
   openRepository: vi.fn(),
   listRefs: vi.fn(),
   getLaunchPaths: vi.fn(),
   errorMessage: (e: unknown) => (e instanceof Error ? e.message : String(e)),
 }));
 
-vi.mock("$lib/api/status", () => ({
+vi.mock("#lib/api/status.ts", () => ({
   watchRepo: vi.fn(async () => {}),
   unwatchRepo: vi.fn(async () => {}),
 }));
 
-vi.mock("$lib/api/graph", () => ({
+vi.mock("#lib/api/graph.ts", () => ({
   unloadGraph: vi.fn(),
 }));
 
-import * as api from "$lib/api/repo";
+import * as api from "#lib/api/repo.ts";
 import { prefs } from "./prefs.svelte";
-import * as graphApi from "$lib/api/graph";
+import * as graphApi from "#lib/api/graph.ts";
 import {
   STORAGE_KEY,
   activate,
@@ -202,7 +202,7 @@ describe("graph cache", () => {
 
 describe("file watcher", () => {
   it("watches opened repositories and stops when the tab closes", async () => {
-    const status = await import("$lib/api/status");
+    const status = await import("#lib/api/status.ts");
     vi.mocked(status.watchRepo).mockClear();
     vi.mocked(status.unwatchRepo).mockClear();
     await openRepo("/w");

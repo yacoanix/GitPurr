@@ -1,7 +1,12 @@
 <script lang="ts">
-  import { t } from "$lib/i18n";
-  import { closeShortcuts } from "$lib/stores/settings.svelte";
-  import { SHORTCUT_GROUPS, keyCaps, shortcutsByGroup, type Shortcut } from "$lib/stores/shortcuts";
+  import { t } from "#lib/i18n/index.ts";
+  import { closeShortcuts } from "#lib/stores/settings.svelte.ts";
+  import {
+    SHORTCUT_GROUPS,
+    keyCaps,
+    shortcutsByGroup,
+    type Shortcut,
+  } from "#lib/stores/shortcuts.ts";
 
   function onKeydown(event: KeyboardEvent): void {
     if (event.key === "Escape") {

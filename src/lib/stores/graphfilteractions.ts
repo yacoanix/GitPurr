@@ -1,7 +1,7 @@
-import type { GraphFilter } from "$lib/api/graph";
-import type { RefsInfo } from "$lib/api/repo";
-import { getGraph } from "$lib/stores/graph.svelte";
-import { getFilter, setFilter } from "$lib/stores/graphfilter.svelte";
+import type { GraphFilter } from "#lib/api/graph.ts";
+import type { RefsInfo } from "#lib/api/repo.ts";
+import { getGraph } from "#lib/stores/graph.svelte.ts";
+import { getFilter, setFilter } from "#lib/stores/graphfilter.svelte.ts";
 import {
   DEFAULT_FILTER,
   FILTER_DEBOUNCE_MS,
@@ -10,8 +10,8 @@ import {
   setScope,
   soloRef,
   toggleRef,
-} from "$lib/stores/graphfilter";
-import type { RefScope } from "$lib/api/graph";
+} from "#lib/stores/graphfilter.ts";
+import type { RefScope } from "#lib/api/graph.ts";
 
 const timers = new Map<string, ReturnType<typeof setTimeout>>();
 

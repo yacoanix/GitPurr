@@ -1,8 +1,8 @@
 <script lang="ts">
   import { tick } from "svelte";
-  import { t } from "$lib/i18n";
-  import { getGraph } from "$lib/stores/graph.svelte";
-  import { getSearch } from "$lib/stores/search.svelte";
+  import { t } from "#lib/i18n/index.ts";
+  import { getGraph } from "#lib/stores/graph.svelte.ts";
+  import { getSearch } from "#lib/stores/search.svelte.ts";
 
   let { path }: { path: string } = $props();
 

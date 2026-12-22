@@ -1,12 +1,12 @@
-import * as api from "$lib/api/pullrequests";
-import type { NewPullRequest, PullRequest } from "$lib/api/pullrequests";
-import { errorMessage } from "$lib/api/repo";
-import { openExternal } from "$lib/api/system";
-import { t } from "$lib/i18n";
-import { pushBranch } from "$lib/stores/network.svelte";
-import { getRepoOps, notify, warn } from "$lib/stores/ops.svelte";
-import { getPullRequests } from "$lib/stores/pullrequests.svelte";
-import { nounKey, prErrorKey } from "$lib/stores/pullrequests";
+import * as api from "#lib/api/pullrequests.ts";
+import type { NewPullRequest, PullRequest } from "#lib/api/pullrequests.ts";
+import { errorMessage } from "#lib/api/repo.ts";
+import { openExternal } from "#lib/api/system.ts";
+import { t } from "#lib/i18n/index.ts";
+import { pushBranch } from "#lib/stores/network.svelte.ts";
+import { getRepoOps, notify, warn } from "#lib/stores/ops.svelte.ts";
+import { getPullRequests } from "#lib/stores/pullrequests.svelte.ts";
+import { nounKey, prErrorKey } from "#lib/stores/pullrequests.ts";
 
 interface PrUi {
   /** Pull request shown in the detail dialog. */

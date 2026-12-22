@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { avatarIndex, initials } from "$lib/components/graph/draw";
+  import { avatarIndex, initials } from "#lib/components/graph/draw.ts";
 
   let { name, email, size = 28 }: { name: string; email: string; size?: number } = $props();
 </script>

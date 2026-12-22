@@ -1,4 +1,4 @@
-import { clampSidebarWidth, prefs, savePrefs } from "$lib/stores/prefs.svelte";
+import { clampSidebarWidth, prefs, savePrefs } from "#lib/stores/prefs.svelte.ts";
 
 export function toggleSidebar(): void {
   prefs.sidebarCollapsed = !prefs.sidebarCollapsed;

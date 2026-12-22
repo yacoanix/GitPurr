@@ -1,4 +1,4 @@
-import type { DiffLine, Hunk } from "$lib/api/diff";
+import type { DiffLine, Hunk } from "#lib/api/diff.ts";
 
 /**
  * Changed lines of ONE hunk (indices into `hunk.lines`) being picked by a drag or click.

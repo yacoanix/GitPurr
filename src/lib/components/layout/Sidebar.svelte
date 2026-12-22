@@ -1,15 +1,15 @@
 <script lang="ts">
   import { SvelteSet } from "svelte/reactivity";
-  import { t } from "$lib/i18n";
-  import type { RemoteBranch } from "$lib/api/repo";
-  import { activeTab, openRepo } from "$lib/stores/repos.svelte";
-  import { getGraph } from "$lib/stores/graph.svelte";
-  import { dropKey } from "$lib/components/graph/dnd";
-  import type { MenuTarget } from "$lib/components/graph/menus";
-  import { beginDrag, consumeDragClick, drag } from "$lib/stores/dnd.svelte";
-  import type { SubmoduleInfo, SubmoduleState } from "$lib/api/submodule";
-  import { getDetail } from "$lib/stores/detail.svelte";
-  import { getExtras } from "$lib/stores/extras.svelte";
+  import { t } from "#lib/i18n/index.ts";
+  import type { RemoteBranch } from "#lib/api/repo.ts";
+  import { activeTab, openRepo } from "#lib/stores/repos.svelte.ts";
+  import { getGraph } from "#lib/stores/graph.svelte.ts";
+  import { dropKey } from "#lib/components/graph/dnd.ts";
+  import type { MenuTarget } from "#lib/components/graph/menus.ts";
+  import { beginDrag, consumeDragClick, drag } from "#lib/stores/dnd.svelte.ts";
+  import type { SubmoduleInfo, SubmoduleState } from "#lib/api/submodule.ts";
+  import { getDetail } from "#lib/stores/detail.svelte.ts";
+  import { getExtras } from "#lib/stores/extras.svelte.ts";
   import {
     promptAddRemote,
     promptAddWorktree,
@@ -17,21 +17,21 @@
     runMenuAction,
     showContextMenu,
     showDropMenu,
-  } from "$lib/stores/menuactions";
-  import { getRepoOps } from "$lib/stores/ops.svelte";
-  import { switchToRemoteAndPull } from "$lib/stores/branchactions";
-  import { openPublish } from "$lib/stores/repodialogs.svelte";
+  } from "#lib/stores/menuactions.ts";
+  import { getRepoOps } from "#lib/stores/ops.svelte.ts";
+  import { switchToRemoteAndPull } from "#lib/stores/branchactions.ts";
+  import { openPublish } from "#lib/stores/repodialogs.svelte.ts";
   import SidebarSection from "./SidebarSection.svelte";
   import PullRequestsSection from "./PullRequestsSection.svelte";
-  import { openMenuAt } from "$lib/stores/menu.svelte";
-  import { toggleSidebar, setSidebarWidth } from "$lib/stores/layout";
-  import { clampSidebarWidth, prefs } from "$lib/stores/prefs.svelte";
-  import { withHint } from "$lib/stores/shortcuts";
-  import { runRepoAction } from "$lib/stores/menuactions";
+  import { openMenuAt } from "#lib/stores/menu.svelte.ts";
+  import { toggleSidebar, setSidebarWidth } from "#lib/stores/layout.ts";
+  import { clampSidebarWidth, prefs } from "#lib/stores/prefs.svelte.ts";
+  import { withHint } from "#lib/stores/shortcuts.ts";
+  import { runRepoAction } from "#lib/stores/menuactions.ts";
   import { repoMenu } from "./tabs";
-  import { getFilter } from "$lib/stores/graphfilter.svelte";
-  import { isRefVisible, isRemoteKey, localKey, remoteKey } from "$lib/stores/graphfilter";
-  import { toggleBranch } from "$lib/stores/graphfilteractions";
+  import { getFilter } from "#lib/stores/graphfilter.svelte.ts";
+  import { isRefVisible, isRemoteKey, localKey, remoteKey } from "#lib/stores/graphfilter.ts";
+  import { toggleBranch } from "#lib/stores/graphfilteractions.ts";
 
   const collapsed = $derived(prefs.sidebarCollapsed);
   let dragWidth = $state<number | null>(null);

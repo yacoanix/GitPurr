@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import type { RefsInfo } from "$lib/api/repo";
-import { setLocale } from "$lib/i18n";
+import type { RefsInfo } from "#lib/api/repo.ts";
+import { setLocale } from "#lib/i18n/index.ts";
 import {
   badgeText,
   fetchMenu,

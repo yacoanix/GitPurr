@@ -3,9 +3,9 @@ import {
   repoHostingInfo,
   type HostingInfo,
   type PullRequest,
-} from "$lib/api/pullrequests";
+} from "#lib/api/pullrequests.ts";
 import { bySourceBranch, statusForError, type PrListStatus } from "./pullrequests";
-import { getOrCreate } from "$lib/stores/registry.svelte";
+import { getOrCreate } from "#lib/stores/registry.svelte.ts";
 
 /** Kind and message of a failed call, as thrown by the backend. */
 function errorParts(e: unknown): { kind: string | null; message: string } {

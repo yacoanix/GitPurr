@@ -1,9 +1,9 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { t } from "$lib/i18n";
-  import { getRepoCommit } from "$lib/stores/commit.svelte";
-  import { getRepoStatus } from "$lib/stores/status.svelte";
-  import { getRepoIdentity } from "$lib/stores/identity.svelte";
+  import { t } from "#lib/i18n/index.ts";
+  import { getRepoCommit } from "#lib/stores/commit.svelte.ts";
+  import { getRepoStatus } from "#lib/stores/status.svelte.ts";
+  import { getRepoIdentity } from "#lib/stores/identity.svelte.ts";
   import { SUMMARY_WARN_LENGTH, summaryLength, summaryState } from "./commit";
   import AiGenerate from "./AiGenerate.svelte";
 

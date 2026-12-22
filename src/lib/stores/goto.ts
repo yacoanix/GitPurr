@@ -1,9 +1,9 @@
-import { resolveCommit } from "$lib/api/graph";
-import { errorMessage } from "$lib/api/repo";
-import { t } from "$lib/i18n";
-import { askPrompt } from "$lib/stores/dialogs.svelte";
-import { getGraph } from "$lib/stores/graph.svelte";
-import { warn } from "$lib/stores/ops.svelte";
+import { resolveCommit } from "#lib/api/graph.ts";
+import { errorMessage } from "#lib/api/repo.ts";
+import { t } from "#lib/i18n/index.ts";
+import { askPrompt } from "#lib/stores/dialogs.svelte.ts";
+import { getGraph } from "#lib/stores/graph.svelte.ts";
+import { warn } from "#lib/stores/ops.svelte.ts";
 
 /** `hidden`: the commit exists but the active filters leave it out of the graph. */
 export type GoToResult = "found" | "not-found" | "hidden";

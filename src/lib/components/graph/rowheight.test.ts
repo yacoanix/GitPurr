@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { prefs } from "$lib/stores/prefs.svelte";
+import { prefs } from "#lib/stores/prefs.svelte.ts";
 import { ROW_HEIGHT, ROW_HEIGHT_OPTIONS, normalizeRowHeight } from "./constants";
 import { rowCenterY } from "./draw";
 import {

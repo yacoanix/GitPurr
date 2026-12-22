@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { setLocale } from "$lib/i18n";
+import { setLocale } from "#lib/i18n/index.ts";
 import { buildMenu, type MenuContext, type MenuTarget } from "./menus";
 
 const ctx: MenuContext = { current: "main", locked: false };

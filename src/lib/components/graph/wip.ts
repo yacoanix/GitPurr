@@ -1,4 +1,4 @@
-import type { MessageKey } from "$lib/i18n";
+import type { MessageKey } from "#lib/i18n/index.ts";
 
 /**
  * The WIP row is a virtual row 0 shown above the commit rows when the working tree has

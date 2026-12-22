@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { t, type MessageKey } from "$lib/i18n";
-  import type { AiLanguage, AiProviderId, AiProviderStatus } from "$lib/api/ai";
+  import { t, type MessageKey } from "#lib/i18n/index.ts";
+  import type { AiLanguage, AiProviderId, AiProviderStatus } from "#lib/api/ai.ts";
   import {
     AI_LANGUAGES,
     LMSTUDIO_DEFAULT_URL,
@@ -10,7 +10,7 @@
     isSelectable,
     providerNameKey,
     repoAi,
-  } from "$lib/stores/ai";
+  } from "#lib/stores/ai.ts";
   import {
     aiDetection,
     detectAiProviders,
@@ -21,9 +21,9 @@
     setAiModel,
     setAiProvider,
     updateRepoAi,
-  } from "$lib/stores/ai.svelte";
-  import { prefs } from "$lib/stores/prefs.svelte";
-  import { activeTab } from "$lib/stores/repos.svelte";
+  } from "#lib/stores/ai.svelte.ts";
+  import { prefs } from "#lib/stores/prefs.svelte.ts";
+  import { activeTab } from "#lib/stores/repos.svelte.ts";
   import SettingsRow from "./SettingsRow.svelte";
 
   const tab = $derived(activeTab());

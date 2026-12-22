@@ -1,4 +1,4 @@
-import type { ExplicitEncoding, TextEncodingArg, TextEncodingId } from "$lib/api/encoding";
+import type { ExplicitEncoding, TextEncodingArg, TextEncodingId } from "#lib/api/encoding.ts";
 
 /** The settings a file's encoding is resolved from. */
 export interface EncodingSources {

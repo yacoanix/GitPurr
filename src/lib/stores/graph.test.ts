@@ -1,20 +1,20 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { CommitRow, GraphMeta } from "$lib/api/graph";
+import type { CommitRow, GraphMeta } from "#lib/api/graph.ts";
 
-vi.mock("$lib/api/graph", () => ({
+vi.mock("#lib/api/graph.ts", () => ({
   loadGraph: vi.fn(),
   loadGraphPreview: vi.fn(),
   getGraphRows: vi.fn(),
   findCommitRow: vi.fn(),
   unloadGraph: vi.fn(),
 }));
-vi.mock("$lib/api/repo", () => ({
+vi.mock("#lib/api/repo.ts", () => ({
   errorMessage: (e: unknown) => (e instanceof Error ? e.message : String(e)),
 }));
-vi.mock("$lib/stores/repos.svelte", () => ({ refreshRefs: vi.fn(async () => {}) }));
+vi.mock("#lib/stores/repos.svelte.ts", () => ({ refreshRefs: vi.fn(async () => {}) }));
 
-import * as api from "$lib/api/graph";
-import { refreshRefs } from "$lib/stores/repos.svelte";
+import * as api from "#lib/api/graph.ts";
+import { refreshRefs } from "#lib/stores/repos.svelte.ts";
 import {
   MAX_PAGES,
   PAGE_SIZE,

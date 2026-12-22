@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { GraphFilter } from "$lib/api/graph";
+import type { GraphFilter } from "#lib/api/graph.ts";
 import {
   DEFAULT_FILTER,
   activeParts,

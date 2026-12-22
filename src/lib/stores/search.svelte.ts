@@ -1,7 +1,7 @@
-import { searchCommits } from "$lib/api/diff";
-import { errorMessage } from "$lib/api/repo";
-import { getGraph } from "$lib/stores/graph.svelte";
-import { getOrCreate } from "$lib/stores/registry.svelte";
+import { searchCommits } from "#lib/api/diff.ts";
+import { errorMessage } from "#lib/api/repo.ts";
+import { getGraph } from "#lib/stores/graph.svelte.ts";
+import { getOrCreate } from "#lib/stores/registry.svelte.ts";
 
 export const SEARCH_DEBOUNCE_MS = 200;
 export const SEARCH_LIMIT = 500;

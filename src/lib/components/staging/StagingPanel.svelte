@@ -1,14 +1,14 @@
 <script lang="ts">
-  import { t } from "$lib/i18n";
-  import type { FileChange } from "$lib/api/diff";
-  import Spinner from "$lib/components/common/Spinner.svelte";
-  import ConfirmDialog from "$lib/components/common/ConfirmDialog.svelte";
-  import FileList from "$lib/components/diff/FileList.svelte";
-  import { actionTargets, applyClick, orderedPaths } from "$lib/components/diff/multiselect";
-  import { prefs } from "$lib/stores/prefs.svelte";
-  import { showContextMenu } from "$lib/stores/menuactions";
-  import { getRepoOps } from "$lib/stores/ops.svelte";
-  import { getRepoStatus } from "$lib/stores/status.svelte";
+  import { t } from "#lib/i18n/index.ts";
+  import type { FileChange } from "#lib/api/diff.ts";
+  import Spinner from "#lib/components/common/Spinner.svelte";
+  import ConfirmDialog from "#lib/components/common/ConfirmDialog.svelte";
+  import FileList from "#lib/components/diff/FileList.svelte";
+  import { actionTargets, applyClick, orderedPaths } from "#lib/components/diff/multiselect.ts";
+  import { prefs } from "#lib/stores/prefs.svelte.ts";
+  import { showContextMenu } from "#lib/stores/menuactions.ts";
+  import { getRepoOps } from "#lib/stores/ops.svelte.ts";
+  import { getRepoStatus } from "#lib/stores/status.svelte.ts";
   import CommitBox from "./CommitBox.svelte";
   import DiscardAllDialog from "./DiscardAllDialog.svelte";
   import { summarizeChanges } from "./discardall";

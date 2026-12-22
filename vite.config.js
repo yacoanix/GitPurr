@@ -1,12 +1,19 @@
 import { defineConfig, configDefaults } from "vitest/config";
 import { sveltekit } from "@sveltejs/kit/vite";
+import adapter from "@sveltejs/adapter-static";
 // @ts-expect-error type error without @types/node package
 import process from "node:process";
 const host = process.env.TAURI_DEV_HOST;
 
 // https://vite.dev/config/
 export default defineConfig(() => ({
-  plugins: [sveltekit()],
+  plugins: [
+    // Tauri doesn't have a Node.js server to do proper SSR
+    // so we use adapter-static with a fallback to index.html to put the site in SPA mode
+    // See: https://svelte.dev/docs/kit/single-page-apps
+    // See: https://v2.tauri.app/start/frontend/sveltekit/ for more info
+    sveltekit({ adapter: adapter({ fallback: "index.html" }) }),
+  ],
 
   test: { exclude: [...configDefaults.exclude, ".claude/**"] },
 

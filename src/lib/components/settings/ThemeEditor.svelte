@@ -1,9 +1,9 @@
 <script lang="ts">
-  import { t } from "$lib/i18n";
-  import { prefs } from "$lib/stores/prefs.svelte";
-  import { setThemeChoice } from "$lib/stores/settings.svelte";
-  import { notify } from "$lib/stores/ops.svelte";
-  import { updateCustomTheme } from "$lib/themes/theme.svelte";
+  import { t } from "#lib/i18n/index.ts";
+  import { prefs } from "#lib/stores/prefs.svelte.ts";
+  import { setThemeChoice } from "#lib/stores/settings.svelte.ts";
+  import { notify } from "#lib/stores/ops.svelte.ts";
+  import { updateCustomTheme } from "#lib/themes/theme.svelte.ts";
   import {
     COLOR_FIELDS,
     defaultCustom,
@@ -13,7 +13,7 @@
     type ColorField,
     type CustomTheme,
     type ThemeBase,
-  } from "$lib/themes/custom";
+  } from "#lib/themes/custom.ts";
   import SettingsRow from "./SettingsRow.svelte";
 
   const custom = $derived(prefs.customTheme);

@@ -1,5 +1,5 @@
-import type { Account, ProviderId } from "$lib/api/integrations";
-import type { MessageKey } from "$lib/i18n";
+import type { Account, ProviderId } from "#lib/api/integrations.ts";
+import type { MessageKey } from "#lib/i18n/index.ts";
 
 export const PROVIDERS: readonly ProviderId[] = ["github", "gitlab", "bitbucket"];
 

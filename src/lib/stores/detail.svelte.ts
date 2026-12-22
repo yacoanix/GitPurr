@@ -7,14 +7,14 @@ import {
   type CompareDetail,
   type FileChange,
   type FileDiff,
-} from "$lib/api/diff";
-import { getTagDetails, type TagDetails } from "$lib/api/ops";
-import { errorMessage } from "$lib/api/repo";
-import { getStashUntracked, getStashUntrackedDiff } from "$lib/api/stash";
-import { encodingFor } from "$lib/stores/encoding.svelte";
-import { encodingKey } from "$lib/stores/encoding";
-import { diffContextLines, prefs } from "$lib/stores/prefs.svelte";
-import { getOrCreate } from "$lib/stores/registry.svelte";
+} from "#lib/api/diff.ts";
+import { getTagDetails, type TagDetails } from "#lib/api/ops.ts";
+import { errorMessage } from "#lib/api/repo.ts";
+import { getStashUntracked, getStashUntrackedDiff } from "#lib/api/stash.ts";
+import { encodingFor } from "#lib/stores/encoding.svelte.ts";
+import { encodingKey } from "#lib/stores/encoding.ts";
+import { diffContextLines, prefs } from "#lib/stores/prefs.svelte.ts";
+import { getOrCreate } from "#lib/stores/registry.svelte.ts";
 
 export const DEBOUNCE_MS = 80;
 export const DETAIL_CACHE_SIZE = 50;

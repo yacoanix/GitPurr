@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { defaultAiPrefs } from "./ai";
-import { defaultCustom } from "$lib/themes/custom";
+import { defaultCustom } from "#lib/themes/custom.ts";
 import { clampDetailWidth, clampSidebarWidth, parsePrefs, prefs, savePrefs } from "./prefs.svelte";
 
 function memoryStorage(): Storage {
@@ -124,6 +124,11 @@ describe("prefs", () => {
       "/b",
     ]);
     expect(parsePrefs('{"identityIgnored":"/a"}').identityIgnored).toEqual([]);
+  });
+
+  it("keeps the ignored identity notices across a save and reload", () => {
+    const saved = JSON.stringify({ ...parsePrefs(null), identityIgnored: ["/a", 4] });
+    expect(parsePrefs(saved).identityIgnored).toEqual(["/a"]);
   });
 
   it("validates the clone settings", () => {

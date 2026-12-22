@@ -1,4 +1,4 @@
-import type { TextEncodingArg } from "$lib/api/encoding";
+import type { TextEncodingArg } from "#lib/api/encoding.ts";
 import { invoke } from "@tauri-apps/api/core";
 
 export type FileStatus = "added" | "modified" | "deleted" | "renamed" | "copied" | "typechange";

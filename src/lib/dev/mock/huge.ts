@@ -1,4 +1,4 @@
-import type { CommitRow, GraphRow } from "$lib/api/graph";
+import type { CommitRow, GraphRow } from "#lib/api/graph.ts";
 import { computeLayout } from "./layout";
 import { fakeSha, mulberry32 } from "./prng";
 import { AUTHORS } from "./repo";

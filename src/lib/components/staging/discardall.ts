@@ -1,4 +1,4 @@
-import type { FileChange } from "$lib/api/diff";
+import type { FileChange } from "#lib/api/diff.ts";
 
 /** How long the final "discard everything" button stays disabled. */
 export const DISCARD_DELAY_MS = 2000;

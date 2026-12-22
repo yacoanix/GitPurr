@@ -1,19 +1,19 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { t } from "$lib/i18n";
-  import type { Account, ProviderId } from "$lib/api/integrations";
-  import { errorMessage } from "$lib/api/repo";
-  import { openExternal } from "$lib/api/system";
+  import { t } from "#lib/i18n/index.ts";
+  import type { Account, ProviderId } from "#lib/api/integrations.ts";
+  import { errorMessage } from "#lib/api/repo.ts";
+  import { openExternal } from "#lib/api/system.ts";
   import {
     accounts,
     disconnectAccount,
     loadAccounts,
     makeDefault,
     toggleUseForGit,
-  } from "$lib/stores/accounts.svelte";
-  import { PROVIDERS, REVOKE_URLS, accountsOf } from "$lib/stores/integrations";
+  } from "#lib/stores/accounts.svelte.ts";
+  import { PROVIDERS, REVOKE_URLS, accountsOf } from "#lib/stores/integrations.ts";
   import AccountAvatar from "./AccountAvatar.svelte";
-  import ConfirmDialog from "$lib/components/common/ConfirmDialog.svelte";
+  import ConfirmDialog from "#lib/components/common/ConfirmDialog.svelte";
   import AccountIdentityEditor from "./AccountIdentityEditor.svelte";
   import ConnectAccountDialog from "./ConnectAccountDialog.svelte";
   import ProviderIcon from "./ProviderIcon.svelte";

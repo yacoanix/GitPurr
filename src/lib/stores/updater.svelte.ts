@@ -1,6 +1,6 @@
-import { checkForUpdate, relaunchApp, type AvailableUpdate } from "$lib/api/updater";
-import { errorMessage } from "$lib/api/repo";
-import { prefs } from "$lib/stores/prefs.svelte";
+import { checkForUpdate, relaunchApp, type AvailableUpdate } from "#lib/api/updater.ts";
+import { errorMessage } from "#lib/api/repo.ts";
+import { prefs } from "#lib/stores/prefs.svelte.ts";
 
 /** Delay before the startup check, so it never competes with restoring the tabs. */
 export const STARTUP_CHECK_DELAY_MS = 5000;

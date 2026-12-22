@@ -1,24 +1,24 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("$lib/api/remote", () => ({
+vi.mock("#lib/api/remote.ts", () => ({
   pushTag: vi.fn(),
   pushAllTags: vi.fn(),
   deleteRemoteTag: vi.fn(),
 }));
-vi.mock("$lib/api/stash", () => ({}));
-vi.mock("$lib/api/submodule", () => ({
+vi.mock("#lib/api/stash.ts", () => ({}));
+vi.mock("#lib/api/submodule.ts", () => ({
   listSubmodules: vi.fn(),
   initUpdateSubmodule: vi.fn(),
   updateSubmodule: vi.fn(),
 }));
-vi.mock("$lib/api/worktree", () => ({
+vi.mock("#lib/api/worktree.ts", () => ({
   listWorktrees: vi.fn(),
   addWorktree: vi.fn(),
   removeWorktree: vi.fn(),
   pruneWorktrees: vi.fn(),
 }));
-vi.mock("$lib/api/ops", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("$lib/api/ops")>();
+vi.mock("#lib/api/ops.ts", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("#lib/api/ops.ts")>();
   return {
     ...actual,
     checkoutCommit: vi.fn(),
@@ -27,26 +27,26 @@ vi.mock("$lib/api/ops", async (importOriginal) => {
     getUndoInfo: vi.fn(),
   };
 });
-vi.mock("$lib/api/repo", () => ({
+vi.mock("#lib/api/repo.ts", () => ({
   errorMessage: (e: unknown) => (e instanceof Error ? e.message : String(e)),
 }));
-vi.mock("$lib/stores/graph.svelte", () => ({
+vi.mock("#lib/stores/graph.svelte.ts", () => ({
   loadGraphFor: vi.fn(async () => {}),
   holdGraphReloads: vi.fn(),
   releaseGraphReloads: vi.fn(),
 }));
-vi.mock("$lib/stores/status.svelte", () => ({
+vi.mock("#lib/stores/status.svelte.ts", () => ({
   getRepoStatus: vi.fn(() => ({ refresh: vi.fn(async () => {}) })),
 }));
-vi.mock("$lib/stores/dialogs.svelte", () => ({ askConfirm: vi.fn() }));
+vi.mock("#lib/stores/dialogs.svelte.ts", () => ({ askConfirm: vi.fn() }));
 
-import * as opsApi from "$lib/api/ops";
-import * as remoteApi from "$lib/api/remote";
-import * as submoduleApi from "$lib/api/submodule";
-import * as worktreeApi from "$lib/api/worktree";
-import type { SubmoduleInfo } from "$lib/api/submodule";
-import type { WorktreeInfo } from "$lib/api/worktree";
-import { setLocale } from "$lib/i18n";
+import * as opsApi from "#lib/api/ops.ts";
+import * as remoteApi from "#lib/api/remote.ts";
+import * as submoduleApi from "#lib/api/submodule.ts";
+import * as worktreeApi from "#lib/api/worktree.ts";
+import type { SubmoduleInfo } from "#lib/api/submodule.ts";
+import type { WorktreeInfo } from "#lib/api/worktree.ts";
+import { setLocale } from "#lib/i18n/index.ts";
 import { getExtras, pruneExtras, resetExtras } from "./extras.svelte";
 import { getRepoOps, opsUi, resetOps } from "./ops.svelte";
 

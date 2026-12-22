@@ -1,8 +1,8 @@
-import type { LocalBranch } from "$lib/api/repo";
-import { listRefs } from "$lib/api/repo";
-import type { RunOutcome } from "$lib/stores/ops.svelte";
-import { getRepoOps } from "$lib/stores/ops.svelte";
-import { pullCurrent } from "$lib/stores/network.svelte";
+import type { LocalBranch } from "#lib/api/repo.ts";
+import { listRefs } from "#lib/api/repo.ts";
+import type { RunOutcome } from "#lib/stores/ops.svelte.ts";
+import { getRepoOps } from "#lib/stores/ops.svelte.ts";
+import { pullCurrent } from "#lib/stores/network.svelte.ts";
 
 /** Side effects of {@link switchToRemoteAndPull}, injectable for tests. */
 export interface SwitchPullDeps {

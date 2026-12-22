@@ -5,14 +5,14 @@ import {
   loadGraphPreview,
   type CommitRow,
   type GraphMeta,
-} from "$lib/api/graph";
-import { errorMessage } from "$lib/api/repo";
-import { t } from "$lib/i18n";
-import { beginBusy } from "$lib/stores/busy.svelte";
-import { refreshRefs } from "$lib/stores/repos.svelte";
-import { getFilter } from "$lib/stores/graphfilter.svelte";
-import { toBackend } from "$lib/stores/graphfilter";
-import { getOrCreate } from "$lib/stores/registry.svelte";
+} from "#lib/api/graph.ts";
+import { errorMessage } from "#lib/api/repo.ts";
+import { t } from "#lib/i18n/index.ts";
+import { beginBusy } from "#lib/stores/busy.svelte.ts";
+import { refreshRefs } from "#lib/stores/repos.svelte.ts";
+import { getFilter } from "#lib/stores/graphfilter.svelte.ts";
+import { toBackend } from "#lib/stores/graphfilter.ts";
+import { getOrCreate } from "#lib/stores/registry.svelte.ts";
 
 export const PAGE_SIZE = 200;
 export const MAX_PAGES = 20;

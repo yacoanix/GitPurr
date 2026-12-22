@@ -1,6 +1,6 @@
-import type { ChoiceConfig } from "$lib/components/common/choice";
-import type { PromptConfig, PromptResult } from "$lib/components/common/prompt";
-import type { WorktreeConfig, WorktreeResult } from "$lib/components/common/worktree";
+import type { ChoiceConfig } from "#lib/components/common/choice.ts";
+import type { PromptConfig, PromptResult } from "#lib/components/common/prompt.ts";
+import type { WorktreeConfig, WorktreeResult } from "#lib/components/common/worktree.ts";
 
 export interface ConfirmConfig {
   title: string;

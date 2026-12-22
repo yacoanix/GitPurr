@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-import type { TextEncodingArg } from "$lib/api/encoding";
-import type { FileChange, FileDiff } from "$lib/api/diff";
+import type { TextEncodingArg } from "#lib/api/encoding.ts";
+import type { FileChange, FileDiff } from "#lib/api/diff.ts";
 
 export interface WorkingStatus {
   staged: FileChange[];

@@ -1,6 +1,6 @@
-import type { MenuItem } from "$lib/components/common/menu";
-import type { DropPlan } from "$lib/stores/ops.svelte";
-import { t } from "$lib/i18n";
+import type { MenuItem } from "#lib/components/common/menu.ts";
+import type { DropPlan } from "#lib/stores/ops.svelte.ts";
+import { t } from "#lib/i18n/index.ts";
 
 /** A branch being dragged. */
 export interface DragSource {

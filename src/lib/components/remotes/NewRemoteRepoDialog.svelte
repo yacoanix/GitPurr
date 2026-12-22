@@ -1,13 +1,13 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { t } from "$lib/i18n";
-  import { createAccountRepo, type NewRemoteRepo } from "$lib/api/integrations";
-  import { accounts, loadAccounts } from "$lib/stores/accounts.svelte";
-  import { CREATE_SCOPES, accountOptionLabel, repoCloneUrl } from "$lib/stores/integrations";
-  import { prefs } from "$lib/stores/prefs.svelte";
-  import { pushBranch } from "$lib/stores/network.svelte";
-  import { getRepoOps, notify } from "$lib/stores/ops.svelte";
-  import { closeRemoteRepo, type RemoteRepoRequest } from "$lib/stores/repodialogs.svelte";
+  import { t } from "#lib/i18n/index.ts";
+  import { createAccountRepo, type NewRemoteRepo } from "#lib/api/integrations.ts";
+  import { accounts, loadAccounts } from "#lib/stores/accounts.svelte.ts";
+  import { CREATE_SCOPES, accountOptionLabel, repoCloneUrl } from "#lib/stores/integrations.ts";
+  import { prefs } from "#lib/stores/prefs.svelte.ts";
+  import { pushBranch } from "#lib/stores/network.svelte.ts";
+  import { getRepoOps, notify } from "#lib/stores/ops.svelte.ts";
+  import { closeRemoteRepo, type RemoteRepoRequest } from "#lib/stores/repodialogs.svelte.ts";
   import {
     browser,
     cloneRepo,
@@ -15,7 +15,7 @@
     forgetAccount,
     load,
     loadNamespaces,
-  } from "$lib/stores/repobrowser.svelte";
+  } from "#lib/stores/repobrowser.svelte.ts";
   import {
     createErrorKey,
     namespaceLabel,
@@ -23,8 +23,8 @@
     suggestRepoName,
     toBrowsed,
     type BrowsedRepo,
-  } from "$lib/stores/repobrowser";
-  import { repos } from "$lib/stores/repos.svelte";
+  } from "#lib/stores/repobrowser.ts";
+  import { repos } from "#lib/stores/repos.svelte.ts";
 
   let { request }: { request: RemoteRepoRequest } = $props();
 

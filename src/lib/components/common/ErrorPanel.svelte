@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { t } from "$lib/i18n";
-  import { errorHintKey } from "$lib/stores/neterrors";
+  import { t } from "#lib/i18n/index.ts";
+  import { errorHintKey } from "#lib/stores/neterrors.ts";
 
   interface Props {
     title: string;

@@ -1,6 +1,6 @@
-import { isTextEncodingId, type TextEncodingId } from "$lib/api/encoding";
-import { setLocale, type Locale } from "$lib/i18n";
-import { applyDensityToRows, setRowHeight } from "$lib/components/graph/rowheight.svelte";
+import { isTextEncodingId, type TextEncodingId } from "#lib/api/encoding.ts";
+import { setLocale, type Locale } from "#lib/i18n/index.ts";
+import { applyDensityToRows, setRowHeight } from "#lib/components/graph/rowheight.svelte.ts";
 import {
   prefs,
   savePrefs,
@@ -10,9 +10,9 @@ import {
   type DiffMode,
   type PullPref,
   type ThemeChoice,
-} from "$lib/stores/prefs.svelte";
-import { clampUiFontSize, isDensity, isDiffFont, type Density } from "$lib/themes/appearance";
-import { applyAppearance, setTheme } from "$lib/themes/theme.svelte";
+} from "#lib/stores/prefs.svelte.ts";
+import { clampUiFontSize, isDensity, isDiffFont, type Density } from "#lib/themes/appearance.ts";
+import { applyAppearance, setTheme } from "#lib/themes/theme.svelte.ts";
 
 export type SettingsSection =
   "general" | "appearance" | "theme" | "git" | "integrations" | "ai" | "about";

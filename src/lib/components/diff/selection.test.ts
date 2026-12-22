@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { DiffLine, Hunk } from "$lib/api/diff";
+import type { DiffLine, Hunk } from "#lib/api/diff.ts";
 import {
   EMPTY_SELECTION,
   blockSelection,

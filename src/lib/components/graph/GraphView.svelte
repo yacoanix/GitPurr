@@ -1,13 +1,13 @@
 <script lang="ts">
   import { onMount, untrack } from "svelte";
-  import { i18n, t } from "$lib/i18n";
-  import { theme } from "$lib/themes/theme.svelte";
-  import { getDetail } from "$lib/stores/detail.svelte";
-  import { ensureGraph, getGraph, loadGraphFor } from "$lib/stores/graph.svelte";
-  import { getSearch } from "$lib/stores/search.svelte";
-  import { getRepoCommit } from "$lib/stores/commit.svelte";
-  import { ensureStatus, getRepoStatus } from "$lib/stores/status.svelte";
-  import { ensureOps } from "$lib/stores/ops.svelte";
+  import { i18n, t } from "#lib/i18n/index.ts";
+  import { theme } from "#lib/themes/theme.svelte.ts";
+  import { getDetail } from "#lib/stores/detail.svelte.ts";
+  import { ensureGraph, getGraph, loadGraphFor } from "#lib/stores/graph.svelte.ts";
+  import { getSearch } from "#lib/stores/search.svelte.ts";
+  import { getRepoCommit } from "#lib/stores/commit.svelte.ts";
+  import { ensureStatus, getRepoStatus } from "#lib/stores/status.svelte.ts";
+  import { ensureOps } from "#lib/stores/ops.svelte.ts";
   import {
     clampGraphWidth,
     clampWidth,
@@ -25,19 +25,19 @@
   import { OVERSCAN } from "./constants";
   import { changedSize } from "./measure";
   import { revealTop, scrollHeight, toScrollTop, toVirtualTop, visibleRange } from "./scroll";
-  import { compareWithSelected } from "$lib/stores/compare";
+  import { compareWithSelected } from "#lib/stores/compare.ts";
   import { rowMetrics } from "./rowheight.svelte";
-  import { prefs } from "$lib/stores/prefs.svelte";
+  import { prefs } from "#lib/stores/prefs.svelte.ts";
   import { drawGraph, readPalette, type Palette } from "./draw";
   import GraphRow from "./GraphRow.svelte";
   import WipRow from "./WipRow.svelte";
   import { displayTotal, navigate, toCommitIndex, toDisplayIndex } from "./wip";
   import SearchBar from "./SearchBar.svelte";
   import GraphFilterBar from "./GraphFilterBar.svelte";
-  import { getFilter } from "$lib/stores/graphfilter.svelte";
-  import { isFilterActive } from "$lib/stores/graphfilter";
-  import { resetFilter } from "$lib/stores/graphfilteractions";
-  import EmptyState from "$lib/components/common/EmptyState.svelte";
+  import { getFilter } from "#lib/stores/graphfilter.svelte.ts";
+  import { isFilterActive } from "#lib/stores/graphfilter.ts";
+  import { resetFilter } from "#lib/stores/graphfilteractions.ts";
+  import EmptyState from "#lib/components/common/EmptyState.svelte";
 
   let { path }: { path: string } = $props();
 
