@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { defaultAiPrefs } from "./ai";
-import { defaultCustom } from "$lib/themes/custom";
+import { defaultCustom } from "#lib/themes/custom.ts";
 import { clampDetailWidth, clampSidebarWidth, parsePrefs, prefs, savePrefs } from "./prefs.svelte";
 
 function memoryStorage(): Storage {

@@ -1,5 +1,5 @@
-import { getDetail } from "$lib/stores/detail.svelte";
-import { getGraph } from "$lib/stores/graph.svelte";
+import { getDetail } from "#lib/stores/detail.svelte.ts";
+import { getGraph } from "#lib/stores/graph.svelte.ts";
 
 /**
  * Shows the changes between `base` and `target` in the detail panel. The graph selection

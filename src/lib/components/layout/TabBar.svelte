@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { t } from "$lib/i18n";
+  import { t } from "#lib/i18n/index.ts";
   import {
     activate,
     closeOthers,
@@ -11,10 +11,10 @@
     moveTab,
     repos,
     showWelcome,
-  } from "$lib/stores/repos.svelte";
-  import { openMenuAt } from "$lib/stores/menu.svelte";
-  import { runRepoAction } from "$lib/stores/menuactions";
-  import { withHint } from "$lib/stores/shortcuts";
+  } from "#lib/stores/repos.svelte.ts";
+  import { openMenuAt } from "#lib/stores/menu.svelte.ts";
+  import { runRepoAction } from "#lib/stores/menuactions.ts";
+  import { withHint } from "#lib/stores/shortcuts.ts";
   import { dropIndex, tabMenu } from "./tabs";
 
   const DRAG_THRESHOLD = 5;

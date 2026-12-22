@@ -1,8 +1,8 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { getCurrentWebview } from "@tauri-apps/api/webview";
-  import { t } from "$lib/i18n";
-  import { openRepo } from "$lib/stores/repos.svelte";
+  import { t } from "#lib/i18n/index.ts";
+  import { openRepo } from "#lib/stores/repos.svelte.ts";
 
   let dragging = $state(false);
 

@@ -1,5 +1,5 @@
-import type { MenuItem } from "$lib/components/common/menu";
-import { t } from "$lib/i18n";
+import type { MenuItem } from "#lib/components/common/menu.ts";
+import { t } from "#lib/i18n/index.ts";
 
 /** Returns a copy of `items` with the element at `from` moved to index `to`. */
 export function moveItem<T>(items: readonly T[], from: number, to: number): T[] {

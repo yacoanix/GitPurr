@@ -1,10 +1,10 @@
 import { open } from "@tauri-apps/plugin-dialog";
-import { t } from "$lib/i18n";
-import { openExternal } from "$lib/api/system";
-import { notify } from "$lib/stores/ops.svelte";
-import { openRepo } from "$lib/stores/repos.svelte";
-import { cloneRepo, localPathOf, targetFolder } from "$lib/stores/repobrowser.svelte";
-import type { BrowsedRepo } from "$lib/stores/repobrowser";
+import { t } from "#lib/i18n/index.ts";
+import { openExternal } from "#lib/api/system.ts";
+import { notify } from "#lib/stores/ops.svelte.ts";
+import { openRepo } from "#lib/stores/repos.svelte.ts";
+import { cloneRepo, localPathOf, targetFolder } from "#lib/stores/repobrowser.svelte.ts";
+import type { BrowsedRepo } from "#lib/stores/repobrowser.ts";
 
 /** Opens the local clone when there is one, otherwise clones into the default folder. */
 export async function primaryAction(repo: BrowsedRepo): Promise<void> {

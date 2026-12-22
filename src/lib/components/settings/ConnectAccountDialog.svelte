@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onDestroy, onMount } from "svelte";
-  import { t } from "$lib/i18n";
+  import { t } from "#lib/i18n/index.ts";
   import {
     accountTokenUrl,
     oauthAvailable,
@@ -9,10 +9,10 @@
     type Account,
     type DeviceCodeInfo,
     type ProviderId,
-  } from "$lib/api/integrations";
-  import { errorMessage } from "$lib/api/repo";
-  import { openExternal } from "$lib/api/system";
-  import { connectAccount, finishOAuth } from "$lib/stores/accounts.svelte";
+  } from "#lib/api/integrations.ts";
+  import { errorMessage } from "#lib/api/repo.ts";
+  import { openExternal } from "#lib/api/system.ts";
+  import { connectAccount, finishOAuth } from "#lib/stores/accounts.svelte.ts";
   import {
     DEFAULT_HOSTS,
     PROVIDERS,
@@ -24,8 +24,8 @@
     signInHostOffered,
     needsUsername,
     secondsLeft,
-  } from "$lib/stores/integrations";
-  import { errorKind } from "$lib/components/common/clone";
+  } from "#lib/stores/integrations.ts";
+  import { errorKind } from "#lib/components/common/clone.ts";
   import AccountAvatar from "./AccountAvatar.svelte";
   import ProviderIcon from "./ProviderIcon.svelte";
 

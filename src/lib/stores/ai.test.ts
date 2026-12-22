@@ -1,13 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("$lib/api/ai", () => ({
+vi.mock("#lib/api/ai.ts", () => ({
   aiCancel: vi.fn(async () => true),
   aiDetectProviders: vi.fn(async () => []),
   aiGenerateCommitMessage: vi.fn(),
 }));
 const statusState = { staged: [{ path: "a.txt" }] as object[] };
-vi.mock("$lib/stores/status.svelte", () => ({ getRepoStatus: vi.fn(() => statusState) }));
-vi.mock("$lib/stores/commit.svelte", () => {
+vi.mock("#lib/stores/status.svelte.ts", () => ({ getRepoStatus: vi.fn(() => statusState) }));
+vi.mock("#lib/stores/commit.svelte.ts", () => {
   const draft = {
     summary: "",
     body: "",
@@ -21,8 +21,8 @@ vi.mock("$lib/stores/commit.svelte", () => {
   return { getRepoCommit: vi.fn(() => draft) };
 });
 
-import * as api from "$lib/api/ai";
-import { getRepoCommit } from "$lib/stores/commit.svelte";
+import * as api from "#lib/api/ai.ts";
+import { getRepoCommit } from "#lib/stores/commit.svelte.ts";
 import { defaultAiPrefs } from "./ai";
 import {
   aiErrorInfo,

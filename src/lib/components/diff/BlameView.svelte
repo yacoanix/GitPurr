@@ -1,11 +1,11 @@
 <script lang="ts">
-  import Loading from "$lib/components/common/Loading.svelte";
-  import { i18n, t } from "$lib/i18n";
-  import { formatAbsolute, formatDate } from "$lib/components/graph/format";
-  import { getGraph } from "$lib/stores/graph.svelte";
-  import { getHistory } from "$lib/stores/history.svelte";
-  import { notify } from "$lib/stores/ops.svelte";
-  import { prefs } from "$lib/stores/prefs.svelte";
+  import Loading from "#lib/components/common/Loading.svelte";
+  import { i18n, t } from "#lib/i18n/index.ts";
+  import { formatAbsolute, formatDate } from "#lib/components/graph/format.ts";
+  import { getGraph } from "#lib/stores/graph.svelte.ts";
+  import { getHistory } from "#lib/stores/history.svelte.ts";
+  import { notify } from "#lib/stores/ops.svelte.ts";
+  import { prefs } from "#lib/stores/prefs.svelte.ts";
   import { buildBlameRows } from "./blame";
   import { escapeHtml, highlightLine, languageFor, MAX_HIGHLIGHT_LINES } from "./highlight";
 

@@ -1,20 +1,20 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("$lib/api/identity", () => ({ repoIdentityStatus: vi.fn(), setRepoAccount: vi.fn() }));
-vi.mock("$lib/api/system", () => ({ setRepoIdentity: vi.fn() }));
-vi.mock("$lib/api/repo", () => ({
+vi.mock("#lib/api/identity.ts", () => ({ repoIdentityStatus: vi.fn(), setRepoAccount: vi.fn() }));
+vi.mock("#lib/api/system.ts", () => ({ setRepoIdentity: vi.fn() }));
+vi.mock("#lib/api/repo.ts", () => ({
   errorMessage: (e: unknown) => (e instanceof Error ? e.message : String(e)),
 }));
 const loadIdentity = vi.fn(async () => {});
-vi.mock("$lib/stores/commit.svelte", () => ({ getRepoCommit: vi.fn(() => ({ loadIdentity })) }));
-vi.mock("$lib/stores/prefs.svelte", () => ({
+vi.mock("#lib/stores/commit.svelte.ts", () => ({ getRepoCommit: vi.fn(() => ({ loadIdentity })) }));
+vi.mock("#lib/stores/prefs.svelte.ts", () => ({
   prefs: { identityIgnored: [] as string[] },
   savePrefs: vi.fn(),
 }));
 
-import * as api from "$lib/api/identity";
-import { setRepoIdentity } from "$lib/api/system";
-import { prefs, savePrefs } from "$lib/stores/prefs.svelte";
+import * as api from "#lib/api/identity.ts";
+import { setRepoIdentity } from "#lib/api/system.ts";
+import { prefs, savePrefs } from "#lib/stores/prefs.svelte.ts";
 import { getRepoIdentity, resetIdentity } from "./identity.svelte";
 
 const mismatch = {

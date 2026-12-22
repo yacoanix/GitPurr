@@ -1,4 +1,4 @@
-import type { GraphFilter, RefScope } from "$lib/api/graph";
+import type { GraphFilter, RefScope } from "#lib/api/graph.ts";
 
 export const DEFAULT_FILTER: GraphFilter = {
   scope: "all",

@@ -8,7 +8,7 @@ export const ssr = false;
 // (and the mock layer it imports) is removed from the bundle.
 export async function load(): Promise<void> {
   if (import.meta.env.VITE_GITPURR_MOCK === "1") {
-    const { installMock } = await import("$lib/dev/mock");
+    const { installMock } = await import("#lib/dev/mock/index.ts");
     installMock();
   }
 }

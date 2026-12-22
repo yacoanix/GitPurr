@@ -1,4 +1,4 @@
-import type { MessageKey } from "$lib/i18n";
+import type { MessageKey } from "#lib/i18n/index.ts";
 import {
   aiCancel,
   aiDetectProviders,
@@ -7,7 +7,7 @@ import {
   type AiLanguage,
   type AiProviderId,
   type AiProviderStatus,
-} from "$lib/api/ai";
+} from "#lib/api/ai.ts";
 import {
   aiErrorInfo,
   buildRequest,
@@ -18,11 +18,11 @@ import {
   repoAi,
   type AiRepoPrefs,
   type GenerateBlock,
-} from "$lib/stores/ai";
-import { getRepoCommit } from "$lib/stores/commit.svelte";
-import { prefs, savePrefs } from "$lib/stores/prefs.svelte";
-import { getOrCreate } from "$lib/stores/registry.svelte";
-import { getRepoStatus } from "$lib/stores/status.svelte";
+} from "#lib/stores/ai.ts";
+import { getRepoCommit } from "#lib/stores/commit.svelte.ts";
+import { prefs, savePrefs } from "#lib/stores/prefs.svelte.ts";
+import { getOrCreate } from "#lib/stores/registry.svelte.ts";
+import { getRepoStatus } from "#lib/stores/status.svelte.ts";
 
 // --- Settings -------------------------------------------------------------------------------
 

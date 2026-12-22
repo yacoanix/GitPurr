@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
-import type { AccountIdentity } from "$lib/api/integrations";
-import type { CommitIdentity } from "$lib/api/status";
-import type { Identity } from "$lib/api/system";
+import type { AccountIdentity } from "#lib/api/integrations.ts";
+import type { CommitIdentity } from "#lib/api/status.ts";
+import type { Identity } from "#lib/api/system.ts";
 
 /** An account a repository could belong to. */
 export interface AccountCandidate {

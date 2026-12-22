@@ -1,5 +1,5 @@
 import { open } from "@tauri-apps/plugin-dialog";
-import { cycleTab, tabForDigit } from "$lib/components/layout/tabs";
+import { cycleTab, tabForDigit } from "#lib/components/layout/tabs.ts";
 import {
   activate,
   activeTab,
@@ -12,25 +12,25 @@ import {
   repos,
   showBrowser,
   showWelcome,
-} from "$lib/stores/repos.svelte";
-import { dialogs } from "$lib/stores/dialogs.svelte";
-import { openClone, openNewRepo, repoDialogs } from "$lib/stores/repodialogs.svelte";
-import { firstRun } from "$lib/stores/firstrun.svelte";
-import { promptGoTo, runGoToHead } from "$lib/stores/goto";
-import { rebaseUi } from "$lib/stores/rebase.svelte";
-import { menuState } from "$lib/stores/menu.svelte";
-import { createBranchFromHead, runToolbarAction } from "$lib/stores/menuactions";
-import { getHistory } from "$lib/stores/history.svelte";
-import { getRepoOps, opsUi } from "$lib/stores/ops.svelte";
-import { toggleDetail, toggleSidebar } from "$lib/stores/layout";
-import { settingsUi, toggleSettings, toggleShortcuts } from "$lib/stores/settings.svelte";
+} from "#lib/stores/repos.svelte.ts";
+import { dialogs } from "#lib/stores/dialogs.svelte.ts";
+import { openClone, openNewRepo, repoDialogs } from "#lib/stores/repodialogs.svelte.ts";
+import { firstRun } from "#lib/stores/firstrun.svelte.ts";
+import { promptGoTo, runGoToHead } from "#lib/stores/goto.ts";
+import { rebaseUi } from "#lib/stores/rebase.svelte.ts";
+import { menuState } from "#lib/stores/menu.svelte.ts";
+import { createBranchFromHead, runToolbarAction } from "#lib/stores/menuactions.ts";
+import { getHistory } from "#lib/stores/history.svelte.ts";
+import { getRepoOps, opsUi } from "#lib/stores/ops.svelte.ts";
+import { toggleDetail, toggleSidebar } from "#lib/stores/layout.ts";
+import { settingsUi, toggleSettings, toggleShortcuts } from "#lib/stores/settings.svelte.ts";
 import {
   isTypingTarget,
   resolveShortcut,
   tabDigit,
   type Match,
   type ShortcutId,
-} from "$lib/stores/shortcuts";
+} from "#lib/stores/shortcuts.ts";
 
 /** Opens the folder picker and opens the chosen repository. */
 export async function pickAndOpenRepo(): Promise<void> {

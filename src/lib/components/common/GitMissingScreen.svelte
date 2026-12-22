@@ -1,9 +1,9 @@
 <script lang="ts">
-  import { t } from "$lib/i18n";
-  import logo from "$lib/assets/logo.svg";
-  import { openExternal } from "$lib/api/system";
-  import { firstRun, installGit, locateGit, recheckGit } from "$lib/stores/firstrun.svelte";
-  import { INSTALL_HINTS, detectOs } from "$lib/stores/firstrun";
+  import { t } from "#lib/i18n/index.ts";
+  import logo from "#lib/assets/logo.svg";
+  import { openExternal } from "#lib/api/system.ts";
+  import { firstRun, installGit, locateGit, recheckGit } from "#lib/stores/firstrun.svelte.ts";
+  import { INSTALL_HINTS, detectOs } from "#lib/stores/firstrun.ts";
 
   const os = detectOs(globalThis.navigator);
   const hint = INSTALL_HINTS[os];

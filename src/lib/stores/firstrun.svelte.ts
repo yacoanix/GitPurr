@@ -1,4 +1,4 @@
-import { errorMessage } from "$lib/api/repo";
+import { errorMessage } from "#lib/api/repo.ts";
 import { open } from "@tauri-apps/plugin-dialog";
 import {
   gitCheck,
@@ -10,7 +10,7 @@ import {
   setGitPath,
   type GitCheck,
   type InstallPlan,
-} from "$lib/api/system";
+} from "#lib/api/system.ts";
 import { IDENTITY_SKIPPED_KEY, needsIdentity, progressText } from "./firstrun";
 
 interface FirstRunState {

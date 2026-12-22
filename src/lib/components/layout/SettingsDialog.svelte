@@ -1,13 +1,13 @@
 <script lang="ts">
-  import { t } from "$lib/i18n";
-  import { closeSettings, SETTINGS_SECTIONS, settingsUi } from "$lib/stores/settings.svelte";
-  import AboutSection from "$lib/components/settings/AboutSection.svelte";
-  import AiSection from "$lib/components/settings/AiSection.svelte";
-  import AppearanceSection from "$lib/components/settings/AppearanceSection.svelte";
-  import GeneralSection from "$lib/components/settings/GeneralSection.svelte";
-  import GitSection from "$lib/components/settings/GitSection.svelte";
-  import IntegrationsSection from "$lib/components/settings/IntegrationsSection.svelte";
-  import ThemeEditor from "$lib/components/settings/ThemeEditor.svelte";
+  import { t } from "#lib/i18n/index.ts";
+  import { closeSettings, SETTINGS_SECTIONS, settingsUi } from "#lib/stores/settings.svelte.ts";
+  import AboutSection from "#lib/components/settings/AboutSection.svelte";
+  import AiSection from "#lib/components/settings/AiSection.svelte";
+  import AppearanceSection from "#lib/components/settings/AppearanceSection.svelte";
+  import GeneralSection from "#lib/components/settings/GeneralSection.svelte";
+  import GitSection from "#lib/components/settings/GitSection.svelte";
+  import IntegrationsSection from "#lib/components/settings/IntegrationsSection.svelte";
+  import ThemeEditor from "#lib/components/settings/ThemeEditor.svelte";
 
   function onKeydown(event: KeyboardEvent): void {
     // A nested dialog (connect account, confirm) handles its own Escape.

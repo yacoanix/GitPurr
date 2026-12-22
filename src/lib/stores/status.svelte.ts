@@ -1,7 +1,7 @@
 /* Sets here are immutable snapshots stored in $state.raw, never mutated in place. */
 /* eslint-disable svelte/prefer-svelte-reactivity */
-import type { FileChange, FileDiff } from "$lib/api/diff";
-import { errorMessage } from "$lib/api/repo";
+import type { FileChange, FileDiff } from "#lib/api/diff.ts";
+import { errorMessage } from "#lib/api/repo.ts";
 import {
   applyPatchSelection,
   discardFiles,
@@ -15,16 +15,16 @@ import {
   type PatchSelection,
   type RepoChangedEvent,
   type WorkingStatus,
-} from "$lib/api/status";
-import { errorKind } from "$lib/components/common/clone";
-import { t, type MessageKey } from "$lib/i18n";
-import { askConfirm } from "$lib/stores/dialogs.svelte";
-import { getGraph, graphReloadsHeld, loadGraphFor } from "$lib/stores/graph.svelte";
-import { beginBusy } from "$lib/stores/busy.svelte";
-import { encodingFor } from "$lib/stores/encoding.svelte";
-import { diffContextLines, prefs } from "$lib/stores/prefs.svelte";
-import { repos } from "$lib/stores/repos.svelte";
-import { getOrCreate } from "$lib/stores/registry.svelte";
+} from "#lib/api/status.ts";
+import { errorKind } from "#lib/components/common/clone.ts";
+import { t, type MessageKey } from "#lib/i18n/index.ts";
+import { askConfirm } from "#lib/stores/dialogs.svelte.ts";
+import { getGraph, graphReloadsHeld, loadGraphFor } from "#lib/stores/graph.svelte.ts";
+import { beginBusy } from "#lib/stores/busy.svelte.ts";
+import { encodingFor } from "#lib/stores/encoding.svelte.ts";
+import { diffContextLines, prefs } from "#lib/stores/prefs.svelte.ts";
+import { repos } from "#lib/stores/repos.svelte.ts";
+import { getOrCreate } from "#lib/stores/registry.svelte.ts";
 
 /** Wait after the last watcher event before re-reading the status. */
 export const REFRESH_DEBOUNCE_MS = 150;

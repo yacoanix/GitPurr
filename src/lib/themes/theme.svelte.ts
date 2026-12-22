@@ -1,4 +1,4 @@
-import { prefs, savePrefs, type ThemeChoice } from "$lib/stores/prefs.svelte";
+import { prefs, savePrefs, type ThemeChoice } from "#lib/stores/prefs.svelte.ts";
 import { diffFontStack, clampUiFontSize, densityFontBump, UI_FONT_DEFAULT } from "./appearance";
 import { customVars, type CustomTheme } from "./custom";
 

@@ -1,4 +1,4 @@
-import type { FileChange, FileDiff } from "$lib/api/diff";
+import type { FileChange, FileDiff } from "#lib/api/diff.ts";
 
 /**
  * A diff supplied by the caller (file history) instead of the commit / working tree

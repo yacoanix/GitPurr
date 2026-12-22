@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-import type { OpResult } from "$lib/api/ops";
+import type { OpResult } from "#lib/api/ops.ts";
 
 export type PullMode = "ff-only" | "merge" | "rebase";
 export type ForceMode = "none" | "withLease";

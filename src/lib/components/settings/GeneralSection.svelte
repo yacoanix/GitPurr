@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { t, i18n, type Locale } from "$lib/i18n";
+  import { t, i18n, type Locale } from "#lib/i18n/index.ts";
   import { open } from "@tauri-apps/plugin-dialog";
   import {
     AUTO_FETCH_OPTIONS,
@@ -9,7 +9,7 @@
     type AutoFetchMinutes,
     type CloneProtocolPref,
     type PullPref,
-  } from "$lib/stores/prefs.svelte";
+  } from "#lib/stores/prefs.svelte.ts";
   import {
     setAutoCheckUpdates,
     setAutoFetch,
@@ -21,7 +21,7 @@
     setLanguage,
     setOpenLastTabs,
     setPullPref,
-  } from "$lib/stores/settings.svelte";
+  } from "#lib/stores/settings.svelte.ts";
   import SettingsRow from "./SettingsRow.svelte";
 
   const LANGUAGES: Locale[] = ["en", "es"];

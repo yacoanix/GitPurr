@@ -1,4 +1,4 @@
-import type { DiffLine, FileChange, FileDiff, FileStatus, Hunk } from "$lib/api/diff";
+import type { DiffLine, FileChange, FileDiff, FileStatus, Hunk } from "#lib/api/diff.ts";
 import { mulberry32, pick } from "./prng";
 
 const NAMES = [
@@ -66,7 +66,7 @@ export function sourceFor(path: string, version = 0): string[] {
   } else {
     lines = [
       'import { invoke } from "@tauri-apps/api/core";',
-      'import { errorMessage } from "$lib/api/repo";',
+      'import { errorMessage } from "#lib/api/repo.ts";',
       "",
       "const MIN_WIDTH = 80;",
       "const MAX_WIDTH = 640;",

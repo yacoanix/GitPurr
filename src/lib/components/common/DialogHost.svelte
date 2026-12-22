@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { t } from "$lib/i18n";
+  import { t } from "#lib/i18n/index.ts";
   import ChoiceDialog from "./ChoiceDialog.svelte";
   import ConfirmDialog from "./ConfirmDialog.svelte";
   import ContextMenuHost from "./ContextMenuHost.svelte";
@@ -8,29 +8,29 @@
   import PromptDialog from "./PromptDialog.svelte";
   import Toast from "./Toast.svelte";
   import ShortcutsDialog from "./ShortcutsDialog.svelte";
-  import RebaseEditor from "$lib/components/rebase/RebaseEditor.svelte";
-  import { rebaseUi } from "$lib/stores/rebase.svelte";
-  import SettingsDialog from "$lib/components/layout/SettingsDialog.svelte";
-  import { settingsUi } from "$lib/stores/settings.svelte";
+  import RebaseEditor from "#lib/components/rebase/RebaseEditor.svelte";
+  import { rebaseUi } from "#lib/stores/rebase.svelte.ts";
+  import SettingsDialog from "#lib/components/layout/SettingsDialog.svelte";
+  import { settingsUi } from "#lib/stores/settings.svelte.ts";
   import WorktreeDialog from "./WorktreeDialog.svelte";
   import CloneDialog from "./CloneDialog.svelte";
   import NewRepoDialog from "./NewRepoDialog.svelte";
-  import NewRemoteRepoDialog from "$lib/components/remotes/NewRemoteRepoDialog.svelte";
+  import NewRemoteRepoDialog from "#lib/components/remotes/NewRemoteRepoDialog.svelte";
   import IdentityDialog from "./IdentityDialog.svelte";
   import GitMissingScreen from "./GitMissingScreen.svelte";
   import PullRequestDialog from "./PullRequestDialog.svelte";
   import CreatePullRequestDialog from "./CreatePullRequestDialog.svelte";
-  import { closeCreatePr, closePrDetail, prUi } from "$lib/stores/prdialogs.svelte";
-  import { repoDialogs } from "$lib/stores/repodialogs.svelte";
-  import { firstRun } from "$lib/stores/firstrun.svelte";
+  import { closeCreatePr, closePrDetail, prUi } from "#lib/stores/prdialogs.svelte.ts";
+  import { repoDialogs } from "#lib/stores/repodialogs.svelte.ts";
+  import { firstRun } from "#lib/stores/firstrun.svelte.ts";
   import {
     answerChoice,
     answerConfirm,
     answerPrompt,
     answerWorktree,
     dialogs,
-  } from "$lib/stores/dialogs.svelte";
-  import { dismissNotice, dismissOpError, dismissWarning, opsUi } from "$lib/stores/ops.svelte";
+  } from "#lib/stores/dialogs.svelte.ts";
+  import { dismissNotice, dismissOpError, dismissWarning, opsUi } from "#lib/stores/ops.svelte.ts";
 </script>
 
 {#if settingsUi.open}

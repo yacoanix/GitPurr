@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { t } from "$lib/i18n";
-  import type { NetProgress } from "$lib/stores/progress.svelte";
+  import { t } from "#lib/i18n/index.ts";
+  import type { NetProgress } from "#lib/stores/progress.svelte.ts";
 
   interface Props {
     progress: NetProgress | null;

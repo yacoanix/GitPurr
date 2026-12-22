@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { GitCheck } from "$lib/api/system";
+import type { GitCheck } from "#lib/api/system.ts";
 import {
   INSTALL_HINTS,
   detectOs,

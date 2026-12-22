@@ -1,4 +1,4 @@
-import { logFrontendError } from "$lib/api/diagnostics";
+import { logFrontendError } from "#lib/api/diagnostics.ts";
 
 /** Longest message forwarded to the backend log. */
 const MAX_LENGTH = 2000;

@@ -1,24 +1,24 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("$lib/api/status", () => ({
+vi.mock("#lib/api/status.ts", () => ({
   commit: vi.fn(),
   getLastCommitMessage: vi.fn(),
   getCommitTemplateInfo: vi.fn(),
 }));
-vi.mock("$lib/api/repo", () => ({
+vi.mock("#lib/api/repo.ts", () => ({
   errorMessage: (e: unknown) => (e instanceof Error ? e.message : String(e)),
 }));
 const selectSha = vi.fn(async () => true);
-vi.mock("$lib/stores/graph.svelte", () => ({
+vi.mock("#lib/stores/graph.svelte.ts", () => ({
   getGraph: vi.fn(() => ({ selectSha })),
   loadGraphFor: vi.fn(async () => {}),
 }));
 const refresh = vi.fn(async () => {});
 const statusState = { staged: [{ path: "a.txt" }] as object[], refresh };
-vi.mock("$lib/stores/status.svelte", () => ({ getRepoStatus: vi.fn(() => statusState) }));
+vi.mock("#lib/stores/status.svelte.ts", () => ({ getRepoStatus: vi.fn(() => statusState) }));
 
-import * as api from "$lib/api/status";
-import { loadGraphFor } from "$lib/stores/graph.svelte";
+import * as api from "#lib/api/status.ts";
+import { loadGraphFor } from "#lib/stores/graph.svelte.ts";
 import { getRepoCommit, resetCommits } from "./commit.svelte";
 
 const storage = new Map<string, string>();

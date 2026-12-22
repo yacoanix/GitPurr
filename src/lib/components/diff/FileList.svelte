@@ -1,8 +1,8 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
-  import { t } from "$lib/i18n";
-  import type { FileChange } from "$lib/api/diff";
-  import { prefs, savePrefs } from "$lib/stores/prefs.svelte";
+  import { t } from "#lib/i18n/index.ts";
+  import type { FileChange } from "#lib/api/diff.ts";
+  import { prefs, savePrefs } from "#lib/stores/prefs.svelte.ts";
   import StatusBadge from "./StatusBadge.svelte";
   import { rangeLabel } from "./submodule";
   import {

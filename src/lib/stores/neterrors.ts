@@ -1,5 +1,5 @@
-import type { Choice, ChoiceConfig } from "$lib/components/common/choice";
-import { t, type MessageKey } from "$lib/i18n";
+import type { Choice, ChoiceConfig } from "#lib/components/common/choice.ts";
+import { t, type MessageKey } from "#lib/i18n/index.ts";
 
 export interface NetErrorContext {
   /** Branch being pushed or pulled. */

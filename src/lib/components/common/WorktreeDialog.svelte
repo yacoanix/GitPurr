@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onDestroy, untrack } from "svelte";
   import { open } from "@tauri-apps/plugin-dialog";
-  import { t } from "$lib/i18n";
+  import { t } from "#lib/i18n/index.ts";
   import { createValidator, IDLE_VALIDATION, type ValidationState } from "./validation";
   import {
     defaultPath,

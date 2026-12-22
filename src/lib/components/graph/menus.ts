@@ -1,11 +1,11 @@
-import type { MenuItem } from "$lib/components/common/menu";
-import { t } from "$lib/i18n";
-import { shortcutHint } from "$lib/stores/shortcuts";
-import type { FileStatus } from "$lib/api/diff";
-import type { SubmoduleState } from "$lib/api/submodule";
+import type { MenuItem } from "#lib/components/common/menu.ts";
+import { t } from "#lib/i18n/index.ts";
+import { shortcutHint } from "#lib/stores/shortcuts.ts";
+import type { FileStatus } from "#lib/api/diff.ts";
+import type { SubmoduleState } from "#lib/api/submodule.ts";
 import { ignoreOptions } from "./ignore";
 import type { WebHost } from "./remoteurl";
-import { branchOnRemote } from "$lib/stores/pullrequests";
+import { branchOnRemote } from "#lib/stores/pullrequests.ts";
 
 const HOST_LABELS: Record<WebHost, string> = {
   github: "GitHub",

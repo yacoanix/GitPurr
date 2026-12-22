@@ -1,25 +1,25 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { CommitDetail, FileDiff } from "$lib/api/diff";
+import type { CommitDetail, FileDiff } from "#lib/api/diff.ts";
 
-vi.mock("$lib/api/diff", () => ({
+vi.mock("#lib/api/diff.ts", () => ({
   getCommitDetail: vi.fn(),
   getFileDiff: vi.fn(),
   getCompareDetail: vi.fn(),
   getCompareFileDiff: vi.fn(),
   searchCommits: vi.fn(),
 }));
-vi.mock("$lib/api/repo", () => ({
+vi.mock("#lib/api/repo.ts", () => ({
   errorMessage: (e: unknown) => (e instanceof Error ? e.message : String(e)),
 }));
-vi.mock("$lib/api/ops", () => ({ getTagDetails: vi.fn() }));
-vi.mock("$lib/api/stash", () => ({
+vi.mock("#lib/api/ops.ts", () => ({ getTagDetails: vi.fn() }));
+vi.mock("#lib/api/stash.ts", () => ({
   getStashUntracked: vi.fn(),
   getStashUntrackedDiff: vi.fn(),
 }));
 
-import * as api from "$lib/api/diff";
-import * as opsApi from "$lib/api/ops";
-import * as stashApi from "$lib/api/stash";
+import * as api from "#lib/api/diff.ts";
+import * as opsApi from "#lib/api/ops.ts";
+import * as stashApi from "#lib/api/stash.ts";
 import { DEBOUNCE_MS, DETAIL_CACHE_SIZE, RepoDetail } from "./detail.svelte";
 import { prefs } from "./prefs.svelte";
 

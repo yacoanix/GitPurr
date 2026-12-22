@@ -1,6 +1,6 @@
-import { cloneRepository, onCloneProgress, type CloneOptions } from "$lib/api/clone";
-import type { ProgressPhase } from "$lib/api/remote";
-import { overallPercent } from "$lib/stores/progress.svelte";
+import { cloneRepository, onCloneProgress, type CloneOptions } from "#lib/api/clone.ts";
+import type { ProgressPhase } from "#lib/api/remote.ts";
+import { overallPercent } from "#lib/stores/progress.svelte.ts";
 
 let counter = 0;
 

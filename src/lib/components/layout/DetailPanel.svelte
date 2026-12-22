@@ -1,18 +1,18 @@
 <script lang="ts">
-  import Loading from "$lib/components/common/Loading.svelte";
-  import { i18n, t } from "$lib/i18n";
-  import Avatar from "$lib/components/common/Avatar.svelte";
-  import FileList from "$lib/components/diff/FileList.svelte";
-  import StagingPanel from "$lib/components/staging/StagingPanel.svelte";
-  import { formatAbsolute, formatDate } from "$lib/components/graph/format";
-  import { getDetail } from "$lib/stores/detail.svelte";
-  import { getGraph } from "$lib/stores/graph.svelte";
-  import { showContextMenu } from "$lib/stores/menuactions";
-  import type { FileChange } from "$lib/api/diff";
-  import { clampDetailWidth, prefs, savePrefs } from "$lib/stores/prefs.svelte";
-  import { toggleDetail } from "$lib/stores/layout";
-  import { withHint } from "$lib/stores/shortcuts";
-  import { activeTab } from "$lib/stores/repos.svelte";
+  import Loading from "#lib/components/common/Loading.svelte";
+  import { i18n, t } from "#lib/i18n/index.ts";
+  import Avatar from "#lib/components/common/Avatar.svelte";
+  import FileList from "#lib/components/diff/FileList.svelte";
+  import StagingPanel from "#lib/components/staging/StagingPanel.svelte";
+  import { formatAbsolute, formatDate } from "#lib/components/graph/format.ts";
+  import { getDetail } from "#lib/stores/detail.svelte.ts";
+  import { getGraph } from "#lib/stores/graph.svelte.ts";
+  import { showContextMenu } from "#lib/stores/menuactions.ts";
+  import type { FileChange } from "#lib/api/diff.ts";
+  import { clampDetailWidth, prefs, savePrefs } from "#lib/stores/prefs.svelte.ts";
+  import { toggleDetail } from "#lib/stores/layout.ts";
+  import { withHint } from "#lib/stores/shortcuts.ts";
+  import { activeTab } from "#lib/stores/repos.svelte.ts";
 
   const BODY_COLLAPSE_CHARS = 280;
   const BODY_COLLAPSE_LINES = 6;

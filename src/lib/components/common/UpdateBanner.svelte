@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { t } from "$lib/i18n";
-  import { dismissUpdate, installUpdate, updater } from "$lib/stores/updater.svelte";
+  import { t } from "#lib/i18n/index.ts";
+  import { dismissUpdate, installUpdate, updater } from "#lib/stores/updater.svelte.ts";
 
   const busy = $derived(updater.phase === "downloading" || updater.phase === "installing");
   const visible = $derived(updater.version !== null || busy);

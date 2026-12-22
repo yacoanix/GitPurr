@@ -1,4 +1,4 @@
-import { canDrop, dropKey, targetOf, type DragSource } from "$lib/components/graph/dnd";
+import { canDrop, dropKey, targetOf, type DragSource } from "#lib/components/graph/dnd.ts";
 
 /** Pointer movement before a press turns into a drag. */
 export const DRAG_THRESHOLD_PX = 5;

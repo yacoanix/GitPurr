@@ -1,4 +1,4 @@
-import type { AiProviderStatus } from "$lib/api/ai";
+import type { AiProviderStatus } from "#lib/api/ai.ts";
 
 /** `?ai=none|some|error` picks what the AI commit message mock reports. */
 export type AiScenario = "none" | "some" | "error";

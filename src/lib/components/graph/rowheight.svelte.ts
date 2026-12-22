@@ -1,5 +1,5 @@
-import { prefs } from "$lib/stores/prefs.svelte";
-import { densityRowExtra, type Density } from "$lib/themes/appearance";
+import { prefs } from "#lib/stores/prefs.svelte.ts";
+import { densityRowExtra, type Density } from "#lib/themes/appearance.ts";
 import { normalizeRowHeight } from "./constants";
 
 /** Effective row height: the chosen height plus what the density adds. */

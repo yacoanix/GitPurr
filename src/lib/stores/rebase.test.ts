@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { RebaseCommit, RebasePlan } from "$lib/api/ops";
+import type { RebaseCommit, RebasePlan } from "#lib/api/ops.ts";
 import {
   RebaseEditor,
   closeRebaseEditor,

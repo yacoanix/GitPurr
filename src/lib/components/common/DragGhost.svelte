@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { drag } from "$lib/stores/dnd.svelte";
+  import { drag } from "#lib/stores/dnd.svelte.ts";
 </script>
 
 {#if drag.active && drag.source}

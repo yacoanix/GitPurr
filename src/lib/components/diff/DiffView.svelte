@@ -1,20 +1,20 @@
 <script lang="ts">
-  import Loading from "$lib/components/common/Loading.svelte";
-  import { i18n, t } from "$lib/i18n";
-  import type { DiffLine } from "$lib/api/diff";
-  import type { PatchAction } from "$lib/api/status";
-  import ConfirmDialog from "$lib/components/common/ConfirmDialog.svelte";
-  import { getDetail } from "$lib/stores/detail.svelte";
-  import { getHistory } from "$lib/stores/history.svelte";
-  import { prefs, savePrefs, type DiffMode } from "$lib/stores/prefs.svelte";
-  import { getRepoStatus } from "$lib/stores/status.svelte";
-  import { SHORT_ENCODING_NAMES, TEXT_ENCODING_IDS, isTextEncodingId } from "$lib/api/encoding";
+  import Loading from "#lib/components/common/Loading.svelte";
+  import { i18n, t } from "#lib/i18n/index.ts";
+  import type { DiffLine } from "#lib/api/diff.ts";
+  import type { PatchAction } from "#lib/api/status.ts";
+  import ConfirmDialog from "#lib/components/common/ConfirmDialog.svelte";
+  import { getDetail } from "#lib/stores/detail.svelte.ts";
+  import { getHistory } from "#lib/stores/history.svelte.ts";
+  import { prefs, savePrefs, type DiffMode } from "#lib/stores/prefs.svelte.ts";
+  import { getRepoStatus } from "#lib/stores/status.svelte.ts";
+  import { SHORT_ENCODING_NAMES, TEXT_ENCODING_IDS, isTextEncodingId } from "#lib/api/encoding.ts";
   import {
     encodingFor,
     fileEncodingOverride,
     setFileEncodingOverride,
-  } from "$lib/stores/encoding.svelte";
-  import { encodingKey } from "$lib/stores/encoding";
+  } from "#lib/stores/encoding.svelte.ts";
+  import { encodingKey } from "#lib/stores/encoding.ts";
   import { untrack } from "svelte";
   import { highlightLine, languageFor, MAX_HIGHLIGHT_LINES } from "./highlight";
   import { fileRows, splitRows, unifiedRows, type FileSide } from "./rows";

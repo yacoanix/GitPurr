@@ -1,15 +1,15 @@
 <script lang="ts">
-  import { t } from "$lib/i18n";
-  import type { RefLabel } from "$lib/api/graph";
-  import { drag, beginDrag } from "$lib/stores/dnd.svelte";
-  import { showContextMenu, showDropMenu } from "$lib/stores/menuactions";
-  import { getDetail } from "$lib/stores/detail.svelte";
-  import { getRepoOps } from "$lib/stores/ops.svelte";
-  import { switchToRemoteAndPull } from "$lib/stores/branchactions";
-  import { repos } from "$lib/stores/repos.svelte";
-  import { openPrDetail } from "$lib/stores/prdialogs.svelte";
-  import { getPullRequests } from "$lib/stores/pullrequests.svelte";
-  import { prForRef } from "$lib/stores/pullrequests";
+  import { t } from "#lib/i18n/index.ts";
+  import type { RefLabel } from "#lib/api/graph.ts";
+  import { drag, beginDrag } from "#lib/stores/dnd.svelte.ts";
+  import { showContextMenu, showDropMenu } from "#lib/stores/menuactions.ts";
+  import { getDetail } from "#lib/stores/detail.svelte.ts";
+  import { getRepoOps } from "#lib/stores/ops.svelte.ts";
+  import { switchToRemoteAndPull } from "#lib/stores/branchactions.ts";
+  import { repos } from "#lib/stores/repos.svelte.ts";
+  import { openPrDetail } from "#lib/stores/prdialogs.svelte.ts";
+  import { getPullRequests } from "#lib/stores/pullrequests.svelte.ts";
+  import { prForRef } from "#lib/stores/pullrequests.ts";
   import { rowMetrics } from "./rowheight.svelte";
   import { dropKey, type DragSource } from "./dnd";
   import type { MenuTarget } from "./menus";

@@ -1,16 +1,16 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { open } from "@tauri-apps/plugin-dialog";
-  import { t } from "$lib/i18n";
+  import { t } from "#lib/i18n/index.ts";
   import {
     defaultBranchName,
     initRepository,
     listInitTemplates,
     type InitTemplate,
-  } from "$lib/api/clone";
-  import { errorMessage } from "$lib/api/repo";
-  import { closeNewRepo } from "$lib/stores/repodialogs.svelte";
-  import { openRepo } from "$lib/stores/repos.svelte";
+  } from "#lib/api/clone.ts";
+  import { errorMessage } from "#lib/api/repo.ts";
+  import { closeNewRepo } from "#lib/stores/repodialogs.svelte.ts";
+  import { openRepo } from "#lib/stores/repos.svelte.ts";
   import { INIT_PARENT_KEY, loadParent, newRepoReady, parentOf, saveParent } from "./clone";
 
   let dir = $state(loadParent(INIT_PARENT_KEY, globalThis.localStorage));

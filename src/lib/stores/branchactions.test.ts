@@ -1,10 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
-import type { LocalBranch } from "$lib/api/repo";
-import type { RunOutcome } from "$lib/stores/ops.svelte";
+import type { LocalBranch } from "#lib/api/repo.ts";
+import type { RunOutcome } from "#lib/stores/ops.svelte.ts";
 
-vi.mock("$lib/api/repo", () => ({ listRefs: vi.fn() }));
-vi.mock("$lib/stores/ops.svelte", () => ({ getRepoOps: vi.fn() }));
-vi.mock("$lib/stores/network.svelte", () => ({ pullCurrent: vi.fn() }));
+vi.mock("#lib/api/repo.ts", () => ({ listRefs: vi.fn() }));
+vi.mock("#lib/stores/ops.svelte.ts", () => ({ getRepoOps: vi.fn() }));
+vi.mock("#lib/stores/network.svelte.ts", () => ({ pullCurrent: vi.fn() }));
 
 import { findLocalFor, switchToRemoteAndPull, type SwitchPullDeps } from "./branchactions";
 

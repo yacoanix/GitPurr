@@ -1,13 +1,13 @@
 <script lang="ts">
-  import { t } from "$lib/i18n";
-  import type { Account, RepoScope } from "$lib/api/integrations";
-  import { accounts } from "$lib/stores/accounts.svelte";
-  import { PROVIDERS, accountsOf } from "$lib/stores/integrations";
-  import { browser, loadNamespaces, select } from "$lib/stores/repobrowser.svelte";
-  import { ALL_ACCOUNTS, sameSelection, supportsStarred } from "$lib/stores/repobrowser";
-  import AccountAvatar from "$lib/components/settings/AccountAvatar.svelte";
-  import ProviderIcon from "$lib/components/settings/ProviderIcon.svelte";
-  import Avatar from "$lib/components/common/Avatar.svelte";
+  import { t } from "#lib/i18n/index.ts";
+  import type { Account, RepoScope } from "#lib/api/integrations.ts";
+  import { accounts } from "#lib/stores/accounts.svelte.ts";
+  import { PROVIDERS, accountsOf } from "#lib/stores/integrations.ts";
+  import { browser, loadNamespaces, select } from "#lib/stores/repobrowser.svelte.ts";
+  import { ALL_ACCOUNTS, sameSelection, supportsStarred } from "#lib/stores/repobrowser.ts";
+  import AccountAvatar from "#lib/components/settings/AccountAvatar.svelte";
+  import ProviderIcon from "#lib/components/settings/ProviderIcon.svelte";
+  import Avatar from "#lib/components/common/Avatar.svelte";
 
   interface Props {
     onconnect: () => void;

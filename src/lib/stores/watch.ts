@@ -1,13 +1,13 @@
-import { onProgress } from "$lib/api/remote";
-import { onRepoChanged } from "$lib/api/status";
-import { t } from "$lib/i18n";
-import { AutoFetchScheduler } from "$lib/stores/autofetch";
-import { autoFetch } from "$lib/stores/network.svelte";
-import { prefs } from "$lib/stores/prefs.svelte";
-import { applyProgress } from "$lib/stores/progress.svelte";
-import { activeTab } from "$lib/stores/repos.svelte";
-import { handleOpsChanged, warn } from "$lib/stores/ops.svelte";
-import { handleRepoChanged, refreshStatus } from "$lib/stores/status.svelte";
+import { onProgress } from "#lib/api/remote.ts";
+import { onRepoChanged } from "#lib/api/status.ts";
+import { t } from "#lib/i18n/index.ts";
+import { AutoFetchScheduler } from "#lib/stores/autofetch.ts";
+import { autoFetch } from "#lib/stores/network.svelte.ts";
+import { prefs } from "#lib/stores/prefs.svelte.ts";
+import { applyProgress } from "#lib/stores/progress.svelte.ts";
+import { activeTab } from "#lib/stores/repos.svelte.ts";
+import { handleOpsChanged, warn } from "#lib/stores/ops.svelte.ts";
+import { handleRepoChanged, refreshStatus } from "#lib/stores/status.svelte.ts";
 
 /**
  * Wires the backend file watcher and window focus to the status stores.

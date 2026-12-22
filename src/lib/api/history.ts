@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
-import type { TextEncodingArg } from "$lib/api/encoding";
-import type { FileStatus } from "$lib/api/diff";
+import type { TextEncodingArg } from "#lib/api/encoding.ts";
+import type { FileStatus } from "#lib/api/diff.ts";
 
 export interface HistoryEntry {
   sha: string;

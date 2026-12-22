@@ -1,4 +1,4 @@
-import type { DiffLine, Hunk } from "$lib/api/diff";
+import type { DiffLine, Hunk } from "#lib/api/diff.ts";
 
 export type UnifiedRow = { kind: "hunk"; header: string } | { kind: "line"; line: DiffLine };
 

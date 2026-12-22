@@ -1,8 +1,8 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { t } from "$lib/i18n";
-  import { formatIdentity } from "$lib/stores/identity";
-  import { getRepoIdentity } from "$lib/stores/identity.svelte";
+  import { t } from "#lib/i18n/index.ts";
+  import { formatIdentity } from "#lib/stores/identity.ts";
+  import { getRepoIdentity } from "#lib/stores/identity.svelte.ts";
 
   let { path }: { path: string } = $props();
 

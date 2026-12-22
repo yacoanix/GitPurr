@@ -1,4 +1,4 @@
-import type { WorktreeBranch } from "$lib/api/worktree";
+import type { WorktreeBranch } from "#lib/api/worktree.ts";
 import type { ValueValidator } from "./validation";
 
 /** Describes the "add worktree" dialog (see `WorktreeDialog.svelte`). */

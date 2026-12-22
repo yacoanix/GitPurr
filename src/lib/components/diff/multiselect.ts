@@ -1,4 +1,4 @@
-import type { FileChange } from "$lib/api/diff";
+import type { FileChange } from "#lib/api/diff.ts";
 import { buildTree, flattenTree } from "./tree";
 
 export interface PickState {

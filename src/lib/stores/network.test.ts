@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("$lib/api/remote", () => ({
+vi.mock("#lib/api/remote.ts", () => ({
   newJobId: vi.fn(() => "job-1"),
   cancelOperation: vi.fn(async () => true),
   fetchRemote: vi.fn(),
@@ -11,40 +11,40 @@ vi.mock("$lib/api/remote", () => ({
   renameRemote: vi.fn(),
   setRemoteUrl: vi.fn(),
 }));
-vi.mock("$lib/api/stash", () => ({
+vi.mock("#lib/api/stash.ts", () => ({
   stashSave: vi.fn(),
   stashApply: vi.fn(),
   stashPop: vi.fn(),
   stashDrop: vi.fn(),
   stashBranch: vi.fn(),
 }));
-vi.mock("$lib/api/ops", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("$lib/api/ops")>();
+vi.mock("#lib/api/ops.ts", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("#lib/api/ops.ts")>();
   return { ...actual, merge: vi.fn(), getOperationState: vi.fn() };
 });
-vi.mock("$lib/api/repo", () => ({
+vi.mock("#lib/api/repo.ts", () => ({
   errorMessage: (e: unknown) => (e instanceof Error ? e.message : String(e)),
 }));
-vi.mock("$lib/stores/graph.svelte", () => ({
+vi.mock("#lib/stores/graph.svelte.ts", () => ({
   loadGraphFor: vi.fn(async () => {}),
   holdGraphReloads: vi.fn(),
   releaseGraphReloads: vi.fn(),
 }));
-vi.mock("$lib/stores/status.svelte", () => ({
+vi.mock("#lib/stores/status.svelte.ts", () => ({
   getRepoStatus: vi.fn(() => ({ refresh: vi.fn(async () => {}) })),
 }));
-vi.mock("$lib/stores/dialogs.svelte", () => ({ askConfirm: vi.fn(), askChoice: vi.fn() }));
-vi.mock("$lib/stores/repos.svelte", () => ({
+vi.mock("#lib/stores/dialogs.svelte.ts", () => ({ askConfirm: vi.fn(), askChoice: vi.fn() }));
+vi.mock("#lib/stores/repos.svelte.ts", () => ({
   repos: {
     tabs: [{ id: "/r", info: { head: "feature" }, remotes: [{ name: "up" }, { name: "origin" }] }],
   },
 }));
 
-import * as ops from "$lib/api/ops";
-import * as api from "$lib/api/remote";
-import * as stashApi from "$lib/api/stash";
-import { setLocale } from "$lib/i18n";
-import { askChoice, askConfirm } from "$lib/stores/dialogs.svelte";
+import * as ops from "#lib/api/ops.ts";
+import * as api from "#lib/api/remote.ts";
+import * as stashApi from "#lib/api/stash.ts";
+import { setLocale } from "#lib/i18n/index.ts";
+import { askChoice, askConfirm } from "#lib/stores/dialogs.svelte.ts";
 import {
   autoFetch,
   defaultRemoteName,

@@ -1,13 +1,13 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { t } from "$lib/i18n";
-  import { appInfo, type AppInfo } from "$lib/api/app";
+  import { t } from "#lib/i18n/index.ts";
+  import { appInfo, type AppInfo } from "#lib/api/app.ts";
 
-  import { activeTab } from "$lib/stores/repos.svelte";
-  import { getRepoOps } from "$lib/stores/ops.svelte";
+  import { activeTab } from "#lib/stores/repos.svelte.ts";
+  import { getRepoOps } from "#lib/stores/ops.svelte.ts";
   import { headBadges } from "./toolbar";
-  import Spinner from "$lib/components/common/Spinner.svelte";
-  import { busyState, summarizeBusy } from "$lib/stores/busy.svelte";
+  import Spinner from "#lib/components/common/Spinner.svelte";
+  import { busyState, summarizeBusy } from "#lib/stores/busy.svelte.ts";
 
   let info = $state<AppInfo | null>(null);
   const tab = $derived(activeTab());

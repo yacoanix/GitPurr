@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const checkForUpdate = vi.fn();
 const relaunchApp = vi.fn();
-vi.mock("$lib/api/updater", () => ({
+vi.mock("#lib/api/updater.ts", () => ({
   checkForUpdate: () => checkForUpdate(),
   relaunchApp: () => relaunchApp(),
 }));

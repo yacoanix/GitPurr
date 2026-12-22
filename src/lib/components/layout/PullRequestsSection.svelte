@@ -1,13 +1,13 @@
 <script lang="ts">
   import { untrack } from "svelte";
-  import { t } from "$lib/i18n";
-  import UserAvatar from "$lib/components/common/UserAvatar.svelte";
+  import { t } from "#lib/i18n/index.ts";
+  import UserAvatar from "#lib/components/common/UserAvatar.svelte";
   import SidebarSection from "./SidebarSection.svelte";
-  import { accounts } from "$lib/stores/accounts.svelte";
-  import { openCreatePr, openPrDetail } from "$lib/stores/prdialogs.svelte";
-  import { getPullRequests } from "$lib/stores/pullrequests.svelte";
-  import { nounKey, prErrorKey, sectionKey } from "$lib/stores/pullrequests";
-  import { openSettings } from "$lib/stores/settings.svelte";
+  import { accounts } from "#lib/stores/accounts.svelte.ts";
+  import { openCreatePr, openPrDetail } from "#lib/stores/prdialogs.svelte.ts";
+  import { getPullRequests } from "#lib/stores/pullrequests.svelte.ts";
+  import { nounKey, prErrorKey, sectionKey } from "#lib/stores/pullrequests.ts";
+  import { openSettings } from "#lib/stores/settings.svelte.ts";
 
   let { path }: { path: string } = $props();
 

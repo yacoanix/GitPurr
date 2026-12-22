@@ -1,5 +1,5 @@
-import type { MessageKey } from "$lib/i18n";
-import type { AiGenerateRequest, AiLanguage, AiProviderId, AiProviderStatus } from "$lib/api/ai";
+import type { MessageKey } from "#lib/i18n/index.ts";
+import type { AiGenerateRequest, AiLanguage, AiProviderId, AiProviderStatus } from "#lib/api/ai.ts";
 
 export const AI_PROVIDERS: readonly AiProviderId[] = [
   "claude",

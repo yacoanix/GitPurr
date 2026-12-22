@@ -1,10 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 
-vi.mock("$lib/api/ops", () => ({ getRebasePlan: vi.fn(), getRewriteScope: vi.fn() }));
-vi.mock("$lib/api/repo", () => ({ errorMessage: (e: unknown) => String(e) }));
-vi.mock("$lib/stores/dialogs.svelte", () => ({ askConfirm: vi.fn(), askPrompt: vi.fn() }));
-vi.mock("$lib/stores/ops.svelte", () => ({ getRepoOps: vi.fn(), warn: vi.fn() }));
-vi.mock("$lib/stores/prefs.svelte", () => ({ prefs: { confirmDestructive: true } }));
+vi.mock("#lib/api/ops.ts", () => ({ getRebasePlan: vi.fn(), getRewriteScope: vi.fn() }));
+vi.mock("#lib/api/repo.ts", () => ({ errorMessage: (e: unknown) => String(e) }));
+vi.mock("#lib/stores/dialogs.svelte.ts", () => ({ askConfirm: vi.fn(), askPrompt: vi.fn() }));
+vi.mock("#lib/stores/ops.svelte.ts", () => ({ getRepoOps: vi.fn(), warn: vi.fn() }));
+vi.mock("#lib/stores/prefs.svelte.ts", () => ({ prefs: { confirmDestructive: true } }));
 
 import { joinMessage, splitMessage } from "./rewrite";
 import { resolveShortcut } from "./shortcuts";

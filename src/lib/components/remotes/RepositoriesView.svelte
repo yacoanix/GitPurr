@@ -1,12 +1,12 @@
 <script lang="ts">
-  import Loading from "$lib/components/common/Loading.svelte";
+  import Loading from "#lib/components/common/Loading.svelte";
   import { onMount } from "svelte";
-  import { t, i18n } from "$lib/i18n";
-  import { accounts } from "$lib/stores/accounts.svelte";
-  import { openSettings } from "$lib/stores/settings.svelte";
-  import { hideBrowser } from "$lib/stores/repos.svelte";
-  import { openCreateRemoteRepo } from "$lib/stores/repodialogs.svelte";
-  import { primaryAction } from "$lib/stores/repoactions";
+  import { t, i18n } from "#lib/i18n/index.ts";
+  import { accounts } from "#lib/stores/accounts.svelte.ts";
+  import { openSettings } from "#lib/stores/settings.svelte.ts";
+  import { hideBrowser } from "#lib/stores/repos.svelte.ts";
+  import { openCreateRemoteRepo } from "#lib/stores/repodialogs.svelte.ts";
+  import { primaryAction } from "#lib/stores/repoactions.ts";
   import {
     browser,
     currentErrors,
@@ -19,11 +19,11 @@
     setSearch,
     setSort,
     visibleRows,
-  } from "$lib/stores/repobrowser.svelte";
-  import { rowId, updatedLabel, type BrowsedRepo } from "$lib/stores/repobrowser";
-  import type { RepoSort } from "$lib/api/integrations";
-  import ConnectAccountDialog from "$lib/components/settings/ConnectAccountDialog.svelte";
-  import ProviderIcon from "$lib/components/settings/ProviderIcon.svelte";
+  } from "#lib/stores/repobrowser.svelte.ts";
+  import { rowId, updatedLabel, type BrowsedRepo } from "#lib/stores/repobrowser.ts";
+  import type { RepoSort } from "#lib/api/integrations.ts";
+  import ConnectAccountDialog from "#lib/components/settings/ConnectAccountDialog.svelte";
+  import ProviderIcon from "#lib/components/settings/ProviderIcon.svelte";
   import RemoteSidebar from "./RemoteSidebar.svelte";
   import RepoActions from "./RepoActions.svelte";
   import RepoDetail from "./RepoDetail.svelte";

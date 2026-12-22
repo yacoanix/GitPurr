@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { setLocale } from "$lib/i18n";
+import { setLocale } from "#lib/i18n/index.ts";
 import { dialogForError, errorHintKey } from "./neterrors";
 
 const ctx = { branch: "feature", upstream: "origin/feature" };

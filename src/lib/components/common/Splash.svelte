@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { t } from "$lib/i18n";
-  import logo from "$lib/assets/logo.svg";
+  import { t } from "#lib/i18n/index.ts";
+  import logo from "#lib/assets/logo.svg";
 
   interface Props {
     /** True once the app is ready: the splash fades out. */

@@ -1,10 +1,10 @@
-import { repoIdentityStatus, setRepoAccount, type RepoIdentityStatus } from "$lib/api/identity";
-import { errorMessage } from "$lib/api/repo";
-import { setRepoIdentity } from "$lib/api/system";
-import { getRepoCommit } from "$lib/stores/commit.svelte";
-import { identityAmbiguous, identityMismatch } from "$lib/stores/identity";
-import { prefs, savePrefs } from "$lib/stores/prefs.svelte";
-import { getOrCreate } from "$lib/stores/registry.svelte";
+import { repoIdentityStatus, setRepoAccount, type RepoIdentityStatus } from "#lib/api/identity.ts";
+import { errorMessage } from "#lib/api/repo.ts";
+import { setRepoIdentity } from "#lib/api/system.ts";
+import { getRepoCommit } from "#lib/stores/commit.svelte.ts";
+import { identityAmbiguous, identityMismatch } from "#lib/stores/identity.ts";
+import { prefs, savePrefs } from "#lib/stores/prefs.svelte.ts";
+import { getOrCreate } from "#lib/stores/registry.svelte.ts";
 
 /** Account identity check of one repository. */
 export class RepoIdentity {

@@ -1,4 +1,4 @@
-import type { CommitRow } from "$lib/api/graph";
+import type { CommitRow } from "#lib/api/graph.ts";
 import {
   LANE_WIDTH,
   MAX_GRAPH_COLUMNS,

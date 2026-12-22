@@ -1,4 +1,4 @@
-import type { BlameHunk, BlameResult } from "$lib/api/history";
+import type { BlameHunk, BlameResult } from "#lib/api/history.ts";
 
 /** One displayed line of the blame view. */
 export interface BlameRow {
