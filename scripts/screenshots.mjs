@@ -823,6 +823,26 @@ const scenes = [
       await settle(page, 200);
     },
   },
+  ...[
+    // [name, query typed in the palette]
+    ["empty", ""],
+    ["search", "ma"],
+    ["none", "zzzz"],
+  ].map(([name, text]) => ({
+    name: `palette-${name}`,
+    en: true,
+    tabs: ["/mock/blog", REPO],
+    prefs: { paletteRecent: ["shortcut:fetch", "settings:appearance"] },
+    run: async (page) => {
+      await waitGraph(page);
+      await page.keyboard.press("Control+k");
+      const input = page.locator('[data-testid="command-palette"] input');
+      await input.waitFor();
+      await input.fill(text);
+      await page.keyboard.press("ArrowDown");
+      await settle(page, 300);
+    },
+  })),
   {
     name: "shortcuts-dialog",
     tabs: [REPO],

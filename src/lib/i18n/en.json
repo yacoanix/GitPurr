@@ -1262,5 +1262,21 @@
   "settings.git.repoAccount.hint": "Credentials, pull requests and the commit identity check use this account.",
   "settings.git.repoAccount.auto": "Automatic",
   "settings.git.identityHidden": "Identity warnings are hidden for this repository.",
-  "settings.git.identityHidden.show": "Show again"
+  "settings.git.identityHidden.show": "Show again",
+  "palette.title": "Command palette",
+  "palette.placeholder": "Search commands, branches, tags, repositories…",
+  "palette.empty": "No matches",
+  "palette.more": "{n} more: keep typing to narrow the list",
+  "palette.group.recent": "Recently used",
+  "palette.group.actions": "Actions",
+  "palette.group.branches": "Check out branch",
+  "palette.group.tags": "Tags",
+  "palette.group.repos": "Repositories",
+  "palette.group.settings": "Settings",
+  "palette.localBranch": "local",
+  "palette.remoteBranch": "remote",
+  "palette.revealTag": "show in graph",
+  "palette.openTab": "open tab · {path}",
+  "palette.fetchRemote": "Fetch from {name}",
+  "shortcut.commandPalette": "Command palette"
 }

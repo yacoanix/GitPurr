@@ -45,6 +45,7 @@ En Windows el instalador pregunta si instalar **solo para ti** (sin permisos de 
 - Usa el `git` de tu sistema: tus claves SSH, gestor de credenciales, hooks y firmas funcionan tal cual
 - Tema oscuro y claro, editor de temas, densidad cómoda o compacta
 - Interfaz en inglés y en español
+- Paleta de comandos (Ctrl+K) para lanzar acciones, cambiar de rama, buscar etiquetas, saltar entre repositorios y abrir ajustes
 - Atajos de teclado y pestañas para varios repositorios
 
 ## Tecnología

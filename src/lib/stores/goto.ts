@@ -1,6 +1,8 @@
 import { resolveCommit } from "#lib/api/graph.ts";
 import { errorMessage } from "#lib/api/repo.ts";
 import { t } from "#lib/i18n/index.ts";
+import { getDetail } from "#lib/stores/detail.svelte.ts";
+import { getHistory } from "#lib/stores/history.svelte.ts";
 import { askPrompt } from "#lib/stores/dialogs.svelte.ts";
 import { getGraph } from "#lib/stores/graph.svelte.ts";
 import { warn } from "#lib/stores/ops.svelte.ts";
@@ -30,6 +32,18 @@ function report(result: GoToResult): void {
 export async function runGoToHead(path: string): Promise<void> {
   try {
     report(await goToHead(path));
+  } catch (e) {
+    warn(errorMessage(e));
+  }
+}
+
+/** Shows a tag's details and scrolls the graph to its commit. */
+export async function revealTag(path: string, name: string, sha: string): Promise<void> {
+  // The file history covers the graph.
+  getHistory(path).close();
+  void getDetail(path).showTag(name, sha);
+  try {
+    report((await getGraph(path).selectSha(sha, "center")) ? "found" : "hidden");
   } catch (e) {
     warn(errorMessage(e));
   }

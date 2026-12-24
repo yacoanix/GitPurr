@@ -40,6 +40,13 @@ export const SIDEBAR_MIN_WIDTH = 180;
 export const SIDEBAR_MAX_WIDTH = 420;
 export const SIDEBAR_DEFAULT_WIDTH = 240;
 const KEY = "gitpurr.prefs";
+/** Commands the palette remembers as recently used. */
+export const PALETTE_RECENT_MAX = 6;
+
+/** `recent` with `id` moved to the front, capped. */
+export function rememberPaletteCommand(recent: readonly string[], id: string): string[] {
+  return [id, ...recent.filter((r) => r !== id)].slice(0, PALETTE_RECENT_MAX);
+}
 
 export interface Prefs {
   detailWidth: number;
@@ -89,6 +96,8 @@ export interface Prefs {
   dismissedInstalls: string[];
   /** Repositories whose "commits use the wrong account identity" notice was dismissed. */
   identityIgnored: string[];
+  /** Ids of the command palette entries used last, newest first. */
+  paletteRecent: string[];
 }
 
 /** Keeps the sidebar between 180 and 420 px. */
@@ -148,6 +157,7 @@ export function parsePrefs(raw: string | null | undefined, legacyTheme?: string 
     ai: defaultAiPrefs(),
     dismissedInstalls: [],
     identityIgnored: [],
+    paletteRecent: [],
   };
   try {
     const saved: unknown = JSON.parse(raw ?? "null");
@@ -198,6 +208,11 @@ export function parsePrefs(raw: string | null | undefined, legacyTheme?: string 
       prefs.ai = parseAiPrefs(s.ai);
       if (Array.isArray(s.identityIgnored)) {
         prefs.identityIgnored = s.identityIgnored.filter((p): p is string => typeof p === "string");
+      }
+      if (Array.isArray(s.paletteRecent)) {
+        prefs.paletteRecent = s.paletteRecent
+          .filter((p): p is string => typeof p === "string")
+          .slice(0, PALETTE_RECENT_MAX);
       }
       if (Array.isArray(s.dismissedInstalls)) {
         prefs.dismissedInstalls = s.dismissedInstalls.filter(

@@ -1262,5 +1262,21 @@
   "settings.git.repoAccount.hint": "Las credenciales, los pull requests y la comprobación de identidad usan esta cuenta.",
   "settings.git.repoAccount.auto": "Automática",
   "settings.git.identityHidden": "Los avisos de identidad están ocultos en este repositorio.",
-  "settings.git.identityHidden.show": "Mostrar de nuevo"
+  "settings.git.identityHidden.show": "Mostrar de nuevo",
+  "palette.title": "Paleta de comandos",
+  "palette.placeholder": "Buscar comandos, ramas, etiquetas, repositorios…",
+  "palette.empty": "Sin coincidencias",
+  "palette.more": "{n} más: sigue escribiendo para acotar la lista",
+  "palette.group.recent": "Usados recientemente",
+  "palette.group.actions": "Acciones",
+  "palette.group.branches": "Cambiar de rama",
+  "palette.group.tags": "Etiquetas",
+  "palette.group.repos": "Repositorios",
+  "palette.group.settings": "Ajustes",
+  "palette.localBranch": "local",
+  "palette.remoteBranch": "remota",
+  "palette.revealTag": "ver en el grafo",
+  "palette.openTab": "pestaña abierta · {path}",
+  "palette.fetchRemote": "Fetch desde {name}",
+  "shortcut.commandPalette": "Paleta de comandos"
 }

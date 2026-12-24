@@ -8,6 +8,8 @@
   import PromptDialog from "./PromptDialog.svelte";
   import Toast from "./Toast.svelte";
   import ShortcutsDialog from "./ShortcutsDialog.svelte";
+  import CommandPalette from "#lib/components/palette/CommandPalette.svelte";
+  import { paletteUi } from "#lib/stores/palette.svelte.ts";
   import RebaseEditor from "#lib/components/rebase/RebaseEditor.svelte";
   import { rebaseUi } from "#lib/stores/rebase.svelte.ts";
   import SettingsDialog from "#lib/components/layout/SettingsDialog.svelte";
@@ -39,6 +41,10 @@
 
 {#if settingsUi.shortcuts}
   <ShortcutsDialog />
+{/if}
+
+{#if paletteUi.open}
+  <CommandPalette />
 {/if}
 
 {#if rebaseUi.editor && rebaseUi.path}
