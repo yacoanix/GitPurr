@@ -98,6 +98,7 @@ export function errorKind(error: unknown): string | null {
 export function cloneErrorMessage(kind: string | null, message: string): string {
   const lower = message.toLowerCase();
   if (kind === "auth") return t("clone.error.auth");
+  if (kind === "secretStorage") return t("ops.error.keychain");
   if (kind === "timeout") return t("clone.error.timeout");
   if (
     lower.includes("repository not found") ||

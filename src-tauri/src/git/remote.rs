@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use crate::error::{AppError, AppResult};
 use crate::git::cli::{run_git, run_git_cancellable};
 use crate::git::ops::{NO_EDITOR, OpResult, OperationKind, friendly, operation_kind};
-use crate::integrations::git_auth::{self, GitAuth};
+use crate::integrations::git_auth::{self, Credentials, GitAuth};
 
 /// Network commands are killed after this long.
 pub const NETWORK_TIMEOUT: Duration = Duration::from_secs(5 * 60);
@@ -153,13 +153,13 @@ fn stream_with(
     path: &str,
     args: &[&str],
     env: &[(&str, &str)],
-    auth: Option<GitAuth>,
+    credentials: Credentials,
     progress: ProgressSink,
 ) -> AppResult<String> {
     let mut full_args: Vec<&str> = Vec::new();
     let mut full_env: Vec<(&str, &str)> = env.to_vec();
     full_env.extend(ssh_env(Some(path)));
-    if let Some(a) = &auth {
+    if let Some(a) = &credentials.auth {
         full_args.extend(GitAuth::config_args());
         full_env.extend(a.env());
     }
@@ -179,25 +179,25 @@ fn stream_with(
             None => false,
         },
     );
-    match &auth {
-        Some(a) => result.map_err(|e| a.redact(e)),
-        None => result,
-    }
+    credentials.conclude(result)
 }
 
 // ------------------------------------------------------------ error kinds
 
-const AUTH_MARKERS: [&str; 10] = [
+const HTTP_AUTH_MARKERS: [&str; 8] = [
     "authentication failed",
-    "permission denied (publickey",
     "could not read username",
     "could not read password",
     "terminal prompts disabled",
-    "host key verification failed",
     "invalid username or password",
     "the requested url returned error: 401",
     "the requested url returned error: 403",
     "support for password authentication was removed",
+];
+
+const SSH_AUTH_MARKERS: [&str; 2] = [
+    "permission denied (publickey",
+    "host key verification failed",
 ];
 
 const UNREACHABLE_MARKERS: [&str; 7] = [
@@ -218,7 +218,11 @@ pub(crate) fn classify(err: AppError) -> AppError {
     let lower = msg.to_lowercase();
     if UNREACHABLE_MARKERS.iter().any(|m| lower.contains(m)) {
         AppError::HostUnreachable(msg)
-    } else if AUTH_MARKERS.iter().any(|m| lower.contains(m)) {
+    } else if HTTP_AUTH_MARKERS
+        .iter()
+        .chain(&SSH_AUTH_MARKERS)
+        .any(|m| lower.contains(m))
+    {
         AppError::Auth(msg)
     } else if lower.contains("[rejected]")
         && (lower.contains("non-fast-forward")
@@ -230,6 +234,13 @@ pub(crate) fn classify(err: AppError) -> AppError {
     } else {
         friendly(AppError::Git(msg))
     }
+}
+
+/// Whether stderr says an HTTP(S) remote refused or never got credentials.
+pub(crate) fn is_http_auth_failure(stderr: &str) -> bool {
+    let lower = stderr.to_lowercase();
+    !UNREACHABLE_MARKERS.iter().any(|m| lower.contains(m))
+        && HTTP_AUTH_MARKERS.iter().any(|m| lower.contains(m))
 }
 
 // ------------------------------------------------------------------- fetch
@@ -275,12 +286,12 @@ pub fn fetch_ref(
         source,
         spec.as_str(),
     ];
-    let auth = if source.contains("://") {
+    let credentials = if source.contains("://") {
         git_auth::for_url(source).map_err(classify)?
     } else {
         git_auth::for_repo(path, &args).map_err(classify)?
     };
-    stream_with(path, &args, &[], auth, progress)
+    stream_with(path, &args, &[], credentials, progress)
         .map(|_| ())
         .map_err(classify)
 }
@@ -769,6 +780,17 @@ mod tests {
             "pushRejected"
         );
         assert_eq!(git("fatal: something else").kind(), "git");
+        for m in [
+            "fatal: could not read Password for 'https://u@bitbucket.org': terminal prompts disabled",
+            "fatal: could not read Username for 'https://github.com': terminal prompts disabled",
+        ] {
+            assert_eq!(git(m).kind(), "auth", "{m}");
+            assert!(is_http_auth_failure(m), "{m}");
+        }
+        // SSH refusals never involve a stored HTTPS secret.
+        assert!(!is_http_auth_failure(
+            "git@h: Permission denied (publickey)."
+        ));
         for m in [
             "fatal: unable to access 'https://x/': Could not resolve host: x",
             "fatal: unable to access 'https://x/': Failed to connect to x port 443",

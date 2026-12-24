@@ -613,6 +613,20 @@ const scenes = [
     },
   ]),
   {
+    // A fetch that needed a stored sign-in while the system keychain was locked.
+    name: "net-keychain-error",
+    en: true,
+    enLight: true,
+    tabs: [REPO],
+    query: "&net=keychain",
+    run: async (page) => {
+      await waitGraph(page);
+      await page.locator("header.toolbar .split .main").first().click();
+      await page.locator('[role="alertdialog"]').waitFor();
+      await settle(page, 250);
+    },
+  },
+  {
     name: "index-locked-confirm",
     tabs: [REPO],
     query: "&lock=1",

@@ -267,6 +267,44 @@ describe("push", () => {
   });
 });
 
+describe("locked keychain", () => {
+  it.each([
+    ["fetch", () => fetchAll("/r", { remote: "origin" }), () => api.fetchRemote],
+    ["pull", () => pullCurrent("/r", "rebase"), () => api.pull],
+    ["push", () => pushBranch("/r", { setUpstream: true }), () => api.push],
+    [
+      "pull of a remote branch",
+      () => pullRemoteBranch("/r", "origin", "origin/dev"),
+      () => api.fetchRemote,
+    ],
+  ])("offers to retry the same %s", async (_name, start, command) => {
+    const mock = vi.mocked(command() as typeof api.fetchRemote);
+    mock.mockRejectedValueOnce(err("secretStorage"));
+    await start();
+    expect(opsUi.error?.action?.label).toBe("Retry");
+
+    opsUi.error?.action?.run();
+    await vi.waitFor(() => expect(mock).toHaveBeenCalledTimes(2));
+    await vi.waitFor(() => expect(getRepoOps("/r").busy).toBe(false));
+    // Same arguments, apart from the job id.
+    expect(mock.mock.calls[1].slice(0, 3)).toEqual(mock.mock.calls[0].slice(0, 3));
+    expect(opsUi.error).toBeNull();
+  });
+
+  it("offers no retry for other errors", async () => {
+    vi.mocked(api.fetchRemote).mockRejectedValue(err("auth"));
+    await fetchAll("/r");
+    expect(opsUi.error?.action).toBeUndefined();
+  });
+
+  it("stays silent in the background fetch", async () => {
+    vi.mocked(api.fetchRemote).mockRejectedValue(err("secretStorage"));
+    expect(await autoFetch("/r")).toBe(false);
+    expect(opsUi.error).toBeNull();
+    expect(opsUi.warning).toBeNull();
+  });
+});
+
 describe("prune on fetch setting", () => {
   it("prunes when the setting is on, unless the call says otherwise", async () => {
     prefs.fetchPrune = true;

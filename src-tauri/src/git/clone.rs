@@ -172,11 +172,11 @@ pub fn clone_repository(
     args.extend(["--", opts.url.trim(), name]);
 
     // A connected account for the host supplies the credentials of this command only.
-    let auth = git_auth::for_url(opts.url.trim())?;
+    let credentials = git_auth::for_url(opts.url.trim())?;
     let mut full_args: Vec<&str> = Vec::new();
     let mut env: Vec<(&str, &str)> = Vec::new();
     env.extend(crate::git::remote::ssh_env(None));
-    if let Some(a) = &auth {
+    if let Some(a) = &credentials.auth {
         full_args.extend(GitAuth::config_args());
         env.extend(a.env());
     }
@@ -199,11 +199,7 @@ pub fn clone_repository(
             }
         },
     );
-    let result = match &auth {
-        Some(a) => result.map_err(|e| a.redact(e)),
-        None => result,
-    };
-    match result {
+    match credentials.conclude(result) {
         Ok(_) => Ok(dest.path.to_string_lossy().replace('\\', "/")),
         Err(e) => {
             clean_up(&dest);

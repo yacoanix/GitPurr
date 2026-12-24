@@ -37,6 +37,7 @@ describe("errorHintKey", () => {
     expect(errorHintKey("timeout")).toBe("ops.error.timeout");
     expect(errorHintKey("dirtyWorktree")).toBe("ops.error.dirty");
     expect(errorHintKey("oauthReauth")).toBe("ops.error.reauth");
+    expect(errorHintKey("secretStorage")).toBe("ops.error.keychain");
     expect(errorHintKey("git")).toBeNull();
   });
 });

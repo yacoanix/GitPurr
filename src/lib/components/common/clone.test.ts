@@ -119,6 +119,9 @@ describe("cloneErrorMessage", () => {
       /branch/i,
     );
   });
+  it("explains a locked keychain", () => {
+    expect(cloneErrorMessage("secretStorage", "x")).toMatch(/keychain is locked/i);
+  });
   it("falls back to the raw message", () => {
     expect(cloneErrorMessage("git", "weird")).toContain("weird");
   });
