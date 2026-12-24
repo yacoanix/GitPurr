@@ -29,20 +29,23 @@ pub struct KeyringBackend;
 /// UTF-16, so a value must stay under 1280 chars. Chunks use a conservative size below that.
 const CHUNK_CHARS: usize = 1000;
 
+/// Plain words for a keychain that cannot be reached; the technical detail goes to the log.
+const KEYCHAIN_UNREACHABLE: &str = if cfg!(target_os = "linux") {
+    "the system keychain is locked or not responding; unlock it and try again (if there is none, \
+     install a Secret Service provider such as GNOME Keyring or KWallet)"
+} else {
+    "the system keychain is not available"
+};
+
 fn keyring_error(err: keyring::Error) -> AppError {
     AppError::SecretStorage(match err {
-        keyring::Error::NoStorageAccess(_) => {
-            let hint = if cfg!(target_os = "linux") {
-                "; install and unlock a Secret Service provider such as GNOME Keyring or KWallet"
-            } else {
-                ""
-            };
-            format!("the system keychain is not available{hint}")
+        keyring::Error::NoStorageAccess(e) | keyring::Error::PlatformFailure(e) => {
+            crate::diag::warn(&format!("system keychain failed: {e}"));
+            KEYCHAIN_UNREACHABLE.into()
         }
         keyring::Error::TooLong(attr, limit) => {
             format!("the keychain cannot store this value: {attr} exceeds {limit}")
         }
-        keyring::Error::PlatformFailure(e) => format!("the system keychain failed: {e}"),
         other => format!("the system keychain refused the operation: {other}"),
     })
 }
@@ -90,8 +93,17 @@ fn chunk_name(id: &str, n: usize) -> String {
     format!("{id}#{n}")
 }
 
+/// The keychain answered, but what it holds cannot be decoded.
+pub const UNREADABLE_SECRET: &str = "the stored secret is unreadable";
+
 fn unreadable() -> AppError {
-    AppError::SecretStorage("the stored secret is unreadable".into())
+    AppError::SecretStorage(UNREADABLE_SECRET.into())
+}
+
+/// Whether `err` comes from a keychain that failed, as opposed to bad stored data or an error
+/// unrelated to it.
+pub fn is_keychain_failure(err: &AppError) -> bool {
+    matches!(err, AppError::SecretStorage(m) if m != UNREADABLE_SECRET)
 }
 
 /// Reads a secret stored plainly (legacy / short) or as chunks.

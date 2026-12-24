@@ -41,6 +41,8 @@
   let hasMore = $state(false);
   let listing = $state(false);
   let listError = $state<string | null>(null);
+  /** The listing failed on the keychain: nothing else in the dialog reruns it. */
+  let listRetry = $state(false);
   let picked = $state<RepoSummary | null>(null);
   let protocol = $state<CloneProtocol>(prefs.cloneProtocol);
   let searchTimer: ReturnType<typeof setTimeout> | undefined;
@@ -98,6 +100,7 @@
     const request = ++listRequest;
     listing = true;
     listError = null;
+    listRetry = false;
     if (reset) {
       repos = [];
       repoPage = 1;
@@ -117,6 +120,7 @@
       if (request !== listRequest) return;
       const key = integrationErrorKey(errorKind(e));
       listError = key ? t(key) : errorMessage(e);
+      listRetry = errorKind(e) === "secretStorage";
     } finally {
       if (request === listRequest) listing = false;
     }
@@ -328,6 +332,11 @@
         {/if}
       </ul>
       {#if listError}<p class="failure" role="alert">{listError}</p>{/if}
+      {#if listRetry}
+        <button class="btn retry" type="button" onclick={() => void fetchRepos(true)}>
+          {t("error.retry")}
+        </button>
+      {/if}
       {#if picked}
         <div class="protocol" role="radiogroup" aria-label={t("clone.account.protocol")}>
           <label>
@@ -644,6 +653,9 @@
     margin: 8px 0 0;
     font-size: calc(12px * var(--ui-scale, 1));
     overflow-wrap: anywhere;
+  }
+  .retry {
+    margin-top: 6px;
   }
   .note {
     margin: 10px 0 0;

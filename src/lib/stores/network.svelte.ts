@@ -61,6 +61,7 @@ export async function fetchAll(path: string, options: FetchOptions = {}): Promis
       success: t("ops.done.fetch", { name: remote ?? t("toolbar.fetch.all") }),
       activity: "fetch",
       jobId,
+      retry: () => void fetchAll(path, options),
     },
   );
   if (outcome.ok) markFetched(path);
@@ -80,6 +81,7 @@ export async function pullCurrent(path: string, mode?: PullMode | null): Promise
     silentKinds: ["pullNeedsStrategy"],
     activity: "pull",
     jobId,
+    retry: () => void pullCurrent(path, mode),
   });
   if (outcome.ok) markFetched(path);
   syncAccountsOnReauth(outcome);
@@ -115,6 +117,7 @@ export async function pushBranch(path: string, options: PushOptions = {}): Promi
     silentKinds: ["noUpstream", "pushRejected"],
     activity: "push",
     jobId,
+    retry: () => void pushBranch(path, options),
   });
   syncAccountsOnReauth(outcome);
   const kind = outcome.error?.kind;

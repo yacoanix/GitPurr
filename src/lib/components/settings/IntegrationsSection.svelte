@@ -11,7 +11,13 @@
     makeDefault,
     toggleUseForGit,
   } from "#lib/stores/accounts.svelte.ts";
-  import { PROVIDERS, REVOKE_URLS, accountsOf } from "#lib/stores/integrations.ts";
+  import { errorKind } from "#lib/components/common/clone.ts";
+  import {
+    PROVIDERS,
+    REVOKE_URLS,
+    accountsOf,
+    integrationErrorKey,
+  } from "#lib/stores/integrations.ts";
   import AccountAvatar from "./AccountAvatar.svelte";
   import ConfirmDialog from "#lib/components/common/ConfirmDialog.svelte";
   import AccountIdentityEditor from "./AccountIdentityEditor.svelte";
@@ -32,7 +38,9 @@
     try {
       await action();
     } catch (e) {
-      error = errorMessage(e);
+      // Plain words for known kinds (a locked keychain); the same button reruns the action.
+      const key = integrationErrorKey(errorKind(e));
+      error = key ? t(key) : errorMessage(e);
     }
   }
 
