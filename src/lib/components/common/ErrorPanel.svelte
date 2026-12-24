@@ -46,7 +46,8 @@
   >
     <h3 id="op-error-title">{title}</h3>
     {#if hint}<p class="hint">{hint}</p>{/if}
-    <pre>{message}</pre>
+    <!-- A keychain message only repeats the hint, untranslated. -->
+    {#if kind !== "secretStorage"}<pre>{message}</pre>{/if}
     <div class="actions">
       <button class="btn" onclick={ondismiss}>{t("error.dismiss")}</button>
       {#if action}
@@ -98,6 +99,10 @@
     white-space: pre-wrap;
     overflow-wrap: anywhere;
     user-select: text;
+  }
+  /* Without the message the buttons still need the room it leaves below itself. */
+  .hint + .actions {
+    margin-top: 14px;
   }
   .actions {
     display: flex;
