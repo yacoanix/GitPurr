@@ -2,6 +2,7 @@
 
 use super::blocking;
 use crate::error::AppResult;
+use crate::git::cleanup::{self, BranchToDelete, CleanupList, DeleteResult};
 use crate::git::gitignore::{self, IgnoreKind};
 use crate::git::journal::{self, JournalKindResult, UndoInfo};
 use crate::git::ops::{
@@ -90,6 +91,20 @@ pub async fn rename_branch(path: String, old: String, new: String) -> AppResult<
 #[tauri::command]
 pub async fn delete_branch(path: String, name: String, force: bool) -> AppResult<()> {
     blocking(move || ops::delete_branch(&path, &name, force)).await
+}
+
+#[tauri::command]
+pub async fn list_cleanup_candidates(path: String, base: Option<String>) -> AppResult<CleanupList> {
+    blocking(move || cleanup::list_cleanup_candidates(&path, base.as_deref())).await
+}
+
+#[tauri::command]
+pub async fn delete_branches(
+    path: String,
+    base: Option<String>,
+    branches: Vec<BranchToDelete>,
+) -> AppResult<Vec<DeleteResult>> {
+    blocking(move || cleanup::delete_branches(&path, base.as_deref(), &branches)).await
 }
 
 #[tauri::command]

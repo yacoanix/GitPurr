@@ -60,6 +60,51 @@ export const createBranch = (path: string, name: string, startPoint: string, che
 export const renameBranch = (path: string, old: string, newName: string) =>
   invoke<void>("rename_branch", { path, old, new: newName });
 
+export type CleanupStatus = "merged" | "gone";
+
+export interface CleanupCandidate {
+  name: string;
+  sha: string;
+  /** Unix seconds. */
+  lastCommitTime: number;
+  summary: string;
+  status: CleanupStatus;
+  /** Commits of the branch that the base does not contain. */
+  unmerged: number;
+}
+
+export interface CleanupList {
+  base: string;
+  /** Branches that can be chosen as base. */
+  bases: string[];
+  candidates: CleanupCandidate[];
+}
+
+export interface BranchToDelete {
+  name: string;
+  /** Tip the user saw; a branch that moved since is left alone. */
+  sha: string;
+  /** Delete even when the base does not contain the tip. */
+  force: boolean;
+}
+
+export type DeleteFailure =
+  | { kind: "missing" | "moved" | "checkedOut" | "protected" | "notMerged" }
+  | { kind: "git"; message: string };
+
+export interface DeleteResult {
+  name: string;
+  sha: string;
+  /** `null` when the branch was deleted. */
+  failure: DeleteFailure | null;
+}
+
+export const listCleanupCandidates = (path: string, base: string | null) =>
+  invoke<CleanupList>("list_cleanup_candidates", { path, base });
+
+export const deleteBranches = (path: string, base: string | null, branches: BranchToDelete[]) =>
+  invoke<DeleteResult[]>("delete_branches", { path, base, branches });
+
 export const deleteBranch = (path: string, name: string, force: boolean) =>
   invoke<void>("delete_branch", { path, name, force });
 

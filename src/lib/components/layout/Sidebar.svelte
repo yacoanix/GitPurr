@@ -248,7 +248,11 @@
           ‹
         </button>
       </div>
-      <SidebarSection title={t("sidebar.local")} count={refs?.local.length ?? 0}>
+      <SidebarSection
+        title={t("sidebar.local")}
+        count={refs?.local.length ?? 0}
+        oncontext={(e) => menu(e, { type: "locals" })}
+      >
         {#each refs?.local ?? [] as branch (branch.name)}
           {@const key = `local:${branch.name}`}
           <button

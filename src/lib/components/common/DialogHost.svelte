@@ -14,6 +14,8 @@
   import { settingsUi } from "#lib/stores/settings.svelte.ts";
   import WorktreeDialog from "./WorktreeDialog.svelte";
   import CloneDialog from "./CloneDialog.svelte";
+  import CleanupDialog from "./CleanupDialog.svelte";
+  import { cleanupUi } from "#lib/stores/cleanup.svelte.ts";
   import NewRepoDialog from "./NewRepoDialog.svelte";
   import NewRemoteRepoDialog from "#lib/components/remotes/NewRemoteRepoDialog.svelte";
   import IdentityDialog from "./IdentityDialog.svelte";
@@ -43,6 +45,12 @@
 
 {#if rebaseUi.editor && rebaseUi.path}
   <RebaseEditor path={rebaseUi.path} editor={rebaseUi.editor} />
+{/if}
+
+{#if cleanupUi.path}
+  {#key cleanupUi.path}
+    <CleanupDialog path={cleanupUi.path} />
+  {/key}
 {/if}
 
 {#if repoDialogs.clone}

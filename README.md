@@ -40,6 +40,7 @@ On Windows the installer asks whether to install for **just you** (no administra
 - Fetch / pull / push, auto-fetch and stash with one click
 - Diffs (unified, split, whole file, word-level), file history search, blame and commit comparison
 - Tags, submodules and worktrees
+- Branch cleanup: delete local branches that are merged or whose upstream is gone
 - GitHub, GitLab and Bitbucket accounts: sign in, browse, clone and create repositories, list, create and check out pull requests
 - Optional AI commit messages with a tool you already use (Claude Code, Codex, Gemini CLI, Copilot CLI, Cursor CLI) or a local model (Ollama, LM Studio). No API keys; off by default
 - Uses your system `git`: your SSH keys, credential manager, hooks and signing just work

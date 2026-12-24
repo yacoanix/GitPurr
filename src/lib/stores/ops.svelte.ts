@@ -2,6 +2,8 @@ import * as api from "#lib/api/ops.ts";
 import {
   IDLE_STATE,
   IDLE_UNDO,
+  type BranchToDelete,
+  type DeleteResult,
   type ConflictSide,
   type ConflictVersions,
   type FastForward,
@@ -364,6 +366,17 @@ export class RepoOps {
       label,
       success: t("ops.done.deleteBranch", { name }),
     });
+  }
+
+  /** Batch deletion of the cleanup dialog; `null` when the call itself could not run. */
+  async deleteBranches(base: string, branches: BranchToDelete[]): Promise<DeleteResult[] | null> {
+    let results: DeleteResult[] | null = null;
+    await this.run(async () => (results = await api.deleteBranches(this.path, base, branches)), {
+      label: this.label("ops.label.delete"),
+      success: () =>
+        t("cleanup.done", { count: (results ?? []).filter((r) => r.failure === null).length }),
+    });
+    return results;
   }
 
   deleteRemoteBranch(remote: string, name: string): Promise<RunOutcome> {
