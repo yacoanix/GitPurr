@@ -40,6 +40,7 @@ En Windows el instalador pregunta si instalar **solo para ti** (sin permisos de 
 - Fetch / pull / push, fetch automático y stash con un clic
 - Diffs (unificado, dividido, archivo completo, por palabras), búsqueda en el historial de archivos, blame y comparación de commits
 - Etiquetas, submódulos y worktrees
+- Limpieza de ramas: elimina ramas locales ya fusionadas o cuyo upstream se ha borrado
 - Cuentas de GitHub, GitLab y Bitbucket: inicia sesión, explora, clona y crea repositorios; lista, crea y haz checkout de pull requests
 - Mensajes de commit con IA opcionales, con una herramienta que ya uses (Claude Code, Codex, Gemini CLI, Copilot CLI, Cursor CLI) o un modelo local (Ollama, LM Studio). Sin claves de API; desactivado por defecto
 - Usa el `git` de tu sistema: tus claves SSH, gestor de credenciales, hooks y firmas funcionan tal cual

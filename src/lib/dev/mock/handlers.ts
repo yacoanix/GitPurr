@@ -1,9 +1,11 @@
 import type { CommitDetail, CommitBrief, FileChange, FileDiff, FileStatus } from "#lib/api/diff.ts";
 import type { CommitRow, GraphMeta } from "#lib/api/graph.ts";
+import type { BranchToDelete } from "#lib/api/ops.ts";
 import type { HistoryEntry, HistoryPage } from "#lib/api/history.ts";
 import type { RefsInfo } from "#lib/api/repo.ts";
 import type { GitCheck, GitVersion } from "#lib/api/system.ts";
 import { mockCancel, mockGenerate, mockProviders, type AiScenario } from "./ai";
+import { mockCleanupList, mockDeleteBranches } from "./cleanup";
 import { changeOf, makeDiff, sourceFor } from "./diffs";
 import { HUGE_TOTAL, hugeIndex, hugeRow, hugeSha } from "./huge";
 import { mockCancelOperation, mockNetworkOp, type NetScenario } from "./net";
@@ -584,6 +586,9 @@ export function createHandlers(state: MockState): Record<string, Handler> {
     watch_repo: () => null,
     unwatch_repo: () => null,
     list_refs: (a) => src(a).refs,
+    list_cleanup_candidates: (a) =>
+      mockCleanupList(src(a).refs, typeof a.base === "string" ? a.base : null),
+    delete_branches: (a) => mockDeleteBranches(a.branches as BranchToDelete[]),
     list_remotes: (a) =>
       src(a).path === "/mock/gitpurr"
         ? [

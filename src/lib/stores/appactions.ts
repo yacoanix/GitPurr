@@ -14,6 +14,7 @@ import {
   showWelcome,
 } from "#lib/stores/repos.svelte.ts";
 import { dialogs } from "#lib/stores/dialogs.svelte.ts";
+import { cleanupUi } from "#lib/stores/cleanup.svelte.ts";
 import { openClone, openNewRepo, repoDialogs } from "#lib/stores/repodialogs.svelte.ts";
 import { firstRun } from "#lib/stores/firstrun.svelte.ts";
 import { promptGoTo, runGoToHead } from "#lib/stores/goto.ts";
@@ -197,6 +198,7 @@ export function handleKeydown(event: KeyboardEvent): void {
     repoDialogs.clone ||
     repoDialogs.newRepo ||
     repoDialogs.remoteRepo ||
+    cleanupUi.path ||
     firstRun.blocking ||
     firstRun.identityOpen ||
     rebaseUi.editor ||

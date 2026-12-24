@@ -8,6 +8,7 @@ import { dropMenu, type DragSource } from "#lib/components/graph/dnd.ts";
 import { buildMenu, type MenuContext, type MenuTarget } from "#lib/components/graph/menus.ts";
 import { t } from "#lib/i18n/index.ts";
 import { freeBranches } from "#lib/components/common/worktree.ts";
+import { openCleanup } from "#lib/stores/cleanup.svelte.ts";
 import { askChoice, askConfirm, askPrompt, askWorktree } from "#lib/stores/dialogs.svelte.ts";
 import { getExtras } from "#lib/stores/extras.svelte.ts";
 import { openMenu, openMenuAt } from "#lib/stores/menu.svelte.ts";
@@ -180,6 +181,9 @@ export async function runMenuAction(path: string, target: MenuTarget, id: string
       return fileAction(path, target, id);
     case "tag":
       return tagAction(path, target.name, id);
+    case "locals":
+      if (id === "cleanup") openCleanup(path);
+      return;
     case "tags":
       if (id === "push-all-tags") await ops.pushAllTags();
       return;

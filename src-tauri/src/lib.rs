@@ -137,6 +137,8 @@ pub fn run() {
             commands::ops::create_branch,
             commands::ops::rename_branch,
             commands::ops::delete_branch,
+            commands::ops::list_cleanup_candidates,
+            commands::ops::delete_branches,
             commands::ops::delete_remote_branch,
             commands::ops::set_upstream,
             commands::ops::create_tag,

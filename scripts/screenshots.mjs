@@ -956,6 +956,48 @@ const scenes = [
       await settle(page, 300);
     },
   },
+  // "Clean up branches": header menu, list, force confirmation, result and empty state.
+  ...[
+    ["menu", 0],
+    ["list", 1],
+    ["confirm", 2],
+    ["result", 3],
+    ["empty", 4],
+  ].map(([name, step]) => ({
+    name: `branch-cleanup-${name}`,
+    en: true,
+    enLight: true,
+    tabs: [REPO],
+    run: async (page, { lang }) => {
+      await waitGraph(page);
+      await page
+        .locator(".sidebar .head", { hasText: tr(lang, "sidebar.local") })
+        .first()
+        .click({ button: "right" });
+      const entry = page.getByRole("menuitem", { name: tr(lang, "menu.cleanupBranches") });
+      await entry.waitFor();
+      if (step > 0) {
+        await entry.click();
+        const dialog = page.locator('[role="dialog"][aria-labelledby="cleanup-title"]');
+        await dialog.locator('[data-testid="cleanup-row"]').first().waitFor();
+        if (step === 2 || step === 3) {
+          await dialog
+            .locator('[data-testid="cleanup-row"]', { hasText: "experiment/webgl-renderer" })
+            .locator("input")
+            .check();
+          await dialog.locator(".actions .btn.danger").click();
+          const confirm = page.locator('[role="alertdialog"]');
+          await confirm.waitFor();
+          if (step === 3) {
+            await confirm.locator(".btn.danger").click();
+            await dialog.locator('[data-testid="cleanup-results"]').waitFor();
+          }
+        }
+        if (step === 4) await dialog.locator("select").selectOption("upstream/main");
+      }
+      await settle(page, 300);
+    },
+  })),
   ...["comfortable", "compact"].map((density) => ({
     // The native popup of a <select> is not captured in headless mode: the select is turned
     // into a list box so every option (with its effective row height) is visible.

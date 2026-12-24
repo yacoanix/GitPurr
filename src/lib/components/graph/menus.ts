@@ -43,6 +43,8 @@ export type MenuTarget =
     }
   | { type: "remote"; fullName: string; remote: string; name: string }
   | { type: "tag"; name: string }
+  /** The header of the local branches section. */
+  | { type: "locals" }
   /** The header of the Tags section. */
   | { type: "tags" }
   | { type: "stash"; index: number; message: string }
@@ -367,6 +369,10 @@ function worktreesMenu(ctx: MenuContext): MenuItem[] {
   ];
 }
 
+function localsMenu(ctx: MenuContext): MenuItem[] {
+  return [{ id: "cleanup", label: t("menu.cleanupBranches"), disabled: ctx.locked }];
+}
+
 function stashMenu(ctx: MenuContext): MenuItem[] {
   const off = ctx.locked;
   return [
@@ -402,6 +408,8 @@ export function buildMenu(target: MenuTarget, ctx: MenuContext): MenuItem[] {
       return remoteMenu(target, ctx);
     case "tag":
       return tagMenu(ctx);
+    case "locals":
+      return localsMenu(ctx);
     case "tags":
       return tagsMenu(ctx);
     case "stash":
