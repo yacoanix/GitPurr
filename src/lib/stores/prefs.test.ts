@@ -115,6 +115,7 @@ describe("prefs", () => {
       ai: defaultAiPrefs(),
       dismissedInstalls: [],
       identityIgnored: [],
+      paletteRecent: [],
     });
   });
 

@@ -45,6 +45,7 @@ On Windows the installer asks whether to install for **just you** (no administra
 - Uses your system `git`: your SSH keys, credential manager, hooks and signing just work
 - Dark and light themes, a theme editor, comfortable or compact density
 - English and Spanish interface
+- Command palette (Ctrl+K) to run actions, check out branches, find tags, switch repositories and open settings
 - Keyboard shortcuts and multi-repo tabs
 
 ## Tech

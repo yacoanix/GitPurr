@@ -30,7 +30,8 @@ export type ShortcutId =
   | "toggleDetail"
   | "settings"
   | "shortcuts"
-  | "escape";
+  | "escape"
+  | "commandPalette";
 
 export interface Shortcut {
   id: ShortcutId;
@@ -54,6 +55,13 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
 ];
 
 export const SHORTCUTS: readonly Shortcut[] = [
+  {
+    id: "commandPalette",
+    group: "general",
+    combos: ["Mod+K", "Mod+P"],
+    label: "shortcut.commandPalette",
+    allowInInput: true,
+  },
   { id: "openRepo", group: "general", combos: ["Mod+O"], label: "shortcut.openRepo" },
   { id: "cloneRepo", group: "general", combos: ["Mod+Shift+C"], label: "shortcut.cloneRepo" },
   { id: "newRepo", group: "general", combos: ["Mod+Shift+N"], label: "shortcut.newRepo" },

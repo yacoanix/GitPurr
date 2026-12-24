@@ -23,6 +23,9 @@ import { createBranchFromHead, runToolbarAction } from "#lib/stores/menuactions.
 import { getHistory } from "#lib/stores/history.svelte.ts";
 import { getRepoOps, opsUi } from "#lib/stores/ops.svelte.ts";
 import { toggleDetail, toggleSidebar } from "#lib/stores/layout.ts";
+import { shortcutAvailable, type ActionEnv } from "#lib/stores/availability.ts";
+import { paletteUi, togglePalette } from "#lib/stores/palette.svelte.ts";
+import { prUi } from "#lib/stores/prdialogs.svelte.ts";
 import { settingsUi, toggleSettings, toggleShortcuts } from "#lib/stores/settings.svelte.ts";
 import {
   isTypingTarget,
@@ -54,14 +57,35 @@ export async function refreshActive(): Promise<void> {
   await Promise.all([refreshRefs(tab.id), getRepoOps(tab.id).refreshAll()]);
 }
 
-/** Runs the action of a shortcut. Returns false when it is not available right now. */
+/** State of the app that decides which actions can run. */
+export function actionEnv(): ActionEnv {
+  const tab = activeTab();
+  const ops = tab ? getRepoOps(tab.id) : null;
+  return {
+    hasTab: !!tab,
+    away: isAwayFromTabs(),
+    welcomeOpen: repos.welcomeOpen,
+    browserOpen: repos.browserOpen,
+    tabCount: repos.tabs.length,
+    busy: ops?.busy ?? false,
+    locked: ops?.locked ?? false,
+    stashCount: tab?.refs?.stashes.length ?? 0,
+    hasUpstream: !!tab?.refs?.local.some((b) => b.isHead && b.upstream !== null),
+    canUndo: !!ops?.undoInfo.undo,
+    canRedo: !!ops?.undoInfo.redo,
+  };
+}
+
+/** Runs the action of a shortcut. Returns false when this dispatcher does not handle it. */
 export function runShortcut(match: Match): boolean {
   const id: ShortcutId = match.shortcut.id;
   const tab = activeTab();
-  const ops = tab ? getRepoOps(tab.id) : null;
-  const idle = !!tab && !!ops && !ops.busy && !isAwayFromTabs();
-  const free = idle && !ops?.locked;
+  // An unavailable action still swallows its keys, so the webview does not act on them.
+  if (!shortcutAvailable(id, actionEnv())) return true;
   switch (id) {
+    case "commandPalette":
+      togglePalette();
+      return true;
     case "openRepo":
       void pickAndOpenRepo();
       return true;
@@ -75,13 +99,13 @@ export function runShortcut(match: Match): boolean {
       openNewRepo();
       return true;
     case "goHead":
-      if (tab && !isAwayFromTabs()) void runGoToHead(tab.id);
+      if (tab) void runGoToHead(tab.id);
       return true;
     case "goTo":
-      if (tab && !isAwayFromTabs()) void promptGoTo(tab.id);
+      if (tab) void promptGoTo(tab.id);
       return true;
     case "fileHistory":
-      if (tab && !isAwayFromTabs()) void getHistory(tab.id).openPicker();
+      if (tab) void getHistory(tab.id).openPicker();
       return true;
     case "newTab":
       showWelcome();
@@ -109,28 +133,28 @@ export function runShortcut(match: Match): boolean {
       void refreshActive();
       return true;
     case "fetch":
-      if (idle && tab) void runToolbarAction(tab.id, "fetch-all");
+      if (tab) void runToolbarAction(tab.id, "fetch-all");
       return true;
     case "pull":
-      if (free && tab) void runToolbarAction(tab.id, "pull");
+      if (tab) void runToolbarAction(tab.id, "pull");
       return true;
     case "push":
-      if (idle && tab) void runToolbarAction(tab.id, "push");
+      if (tab) void runToolbarAction(tab.id, "push");
       return true;
     case "newBranch":
-      if (free && tab) void createBranchFromHead(tab.id);
+      if (tab) void createBranchFromHead(tab.id);
       return true;
     case "stash":
-      if (free && tab) void runToolbarAction(tab.id, "stash");
+      if (tab) void runToolbarAction(tab.id, "stash");
       return true;
     case "popStash":
-      if (free && tab && (tab.refs?.stashes.length ?? 0) > 0) void runToolbarAction(tab.id, "pop");
+      if (tab) void runToolbarAction(tab.id, "pop");
       return true;
     case "undo":
-      if (free && tab && ops?.undoInfo.undo) void runToolbarAction(tab.id, "undo");
+      if (tab) void runToolbarAction(tab.id, "undo");
       return true;
     case "redo":
-      if (free && tab && ops?.undoInfo.redo) void runToolbarAction(tab.id, "redo");
+      if (tab) void runToolbarAction(tab.id, "redo");
       return true;
     case "toggleSidebar":
       toggleSidebar();
@@ -155,8 +179,19 @@ export function handleKeydown(event: KeyboardEvent): void {
   const match = resolveShortcut(event, isTypingTarget(event.target as HTMLElement | null));
   if (!match) return;
   const id = match.shortcut.id;
+  if (id === "commandPalette") {
+    // Ctrl+P prints in the webview, even when the palette is blocked.
+    event.preventDefault();
+    // Any modal blocks it, including ones not listed below.
+    if (!paletteUi.open && globalThis.document?.querySelector('[aria-modal="true"]')) return;
+  } else if (paletteUi.open) {
+    return;
+  }
   if (
     dialogs.prompt ||
+    dialogs.worktree ||
+    prUi.detail ||
+    prUi.create ||
     dialogs.confirm ||
     dialogs.choice ||
     repoDialogs.clone ||
