@@ -3,6 +3,12 @@
 All notable changes to this project are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/) and the project uses [SemVer](https://semver.org/).
 
+## [0.23.2-beta.1] - 2026-12-24
+
+### Bug Fixes
+
+- **remotes**: Explain an unresponsive system keychain and offer retry (#108)
+
 ## [0.23.1-beta.1] - 2026-12-22
 
 ### Bug Fixes
