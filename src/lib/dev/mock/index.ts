@@ -17,6 +17,7 @@ function scenarioFromUrl(search: string): Scenario {
   const q = new URLSearchParams(search);
   const git = q.get("git");
   const ai = q.get("ai");
+  const net = q.get("net");
   return {
     name: q.get("mock") || "repo",
     git: git === "missing" || git === "old" ? git : "ok",
@@ -25,7 +26,7 @@ function scenarioFromUrl(search: string): Scenario {
     lock: q.get("lock") === "1",
     ai: ai === "none" || ai === "error" ? ai : "some",
     aiDelay: Number(q.get("aidelay")) || 900,
-    net: q.get("net") === "hang" ? "hang" : "ok",
+    net: net === "hang" || net === "keychain" ? net : "ok",
     delay: Number(q.get("delay")) || 0,
     op: q.get("op") === "merge" ? "merge" : "none",
     enc: q.get("enc") === "1",

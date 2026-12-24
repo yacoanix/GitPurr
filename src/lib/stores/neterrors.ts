@@ -56,6 +56,8 @@ export function errorHintKey(kind: string): MessageKey | null {
       return "ops.error.reauth";
     case "timeout":
       return "ops.error.timeout";
+    case "secretStorage":
+      return "ops.error.keychain";
     case "nothingToStash":
       return "ops.error.nothingToStash";
     default:

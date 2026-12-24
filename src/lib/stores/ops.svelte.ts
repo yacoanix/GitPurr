@@ -41,9 +41,11 @@ export interface OpError {
 /** Failure of the last operation, shown in the error panel until dismissed. */
 export interface OpErrorInfo extends OpError {
   title: string;
+  /** Extra button of the error panel (e.g. "Retry"). */
+  action?: NoticeAction;
 }
 
-/** Button of a toast (e.g. "Redo" after an undo). */
+/** Button of a toast (e.g. "Redo" after an undo) or of the error panel. */
 export interface NoticeAction {
   label: string;
   run: () => void;
@@ -107,6 +109,11 @@ export interface RunOptions {
   successAction?: NoticeAction;
   /** Replaces the generic conflicts toast. */
   conflictsMessage?: string;
+  /**
+   * Reruns the operation after a locked keychain. Network operations rerun `op` by default;
+   * callers that do more around it pass their own.
+   */
+  retry?: () => void;
   /** Error kinds the caller handles itself (no error panel). */
   silentKinds?: string[];
   /** Toolbar button that shows a spinner; network ones also drive the progress bar. */
@@ -269,6 +276,10 @@ export class RepoOps {
         notify(t("ops.cancelled", { op: options.label }));
       } else if (!options.silentKinds?.includes(error.kind)) {
         opsUi.error = { ...error, title: t("ops.failed", { op: options.label }) };
+        const retry = options.retry ?? (network ? () => void this.run(op, options) : undefined);
+        if (error.kind === "secretStorage" && retry) {
+          opsUi.error.action = { label: t("error.retry"), run: retry };
+        }
       }
       return { ok: false, conflicts: false, error };
     } finally {

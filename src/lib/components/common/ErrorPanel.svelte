@@ -1,16 +1,25 @@
 <script lang="ts">
   import { t } from "#lib/i18n/index.ts";
   import { errorHintKey } from "#lib/stores/neterrors.ts";
+  import type { NoticeAction } from "#lib/stores/ops.svelte.ts";
 
   interface Props {
     title: string;
     message: string;
     /** Error kind from the backend; selects an explanatory hint. */
     kind: string;
+    /** Extra button; the panel closes before it runs. */
+    action?: NoticeAction;
     ondismiss: () => void;
   }
 
-  let { title, message, kind, ondismiss }: Props = $props();
+  let { title, message, kind, action, ondismiss }: Props = $props();
+
+  function runAction(): void {
+    const run = action?.run;
+    ondismiss();
+    run?.();
+  }
 
   const hintKey = $derived(errorHintKey(kind));
   const hint = $derived(hintKey ? t(hintKey) : null);
@@ -37,9 +46,13 @@
   >
     <h3 id="op-error-title">{title}</h3>
     {#if hint}<p class="hint">{hint}</p>{/if}
-    <pre>{message}</pre>
+    <!-- A keychain message only repeats the hint, untranslated. -->
+    {#if kind !== "secretStorage"}<pre>{message}</pre>{/if}
     <div class="actions">
       <button class="btn" onclick={ondismiss}>{t("error.dismiss")}</button>
+      {#if action}
+        <button class="btn primary" onclick={runAction}>{action.label}</button>
+      {/if}
     </div>
   </div>
 </div>
@@ -87,9 +100,14 @@
     overflow-wrap: anywhere;
     user-select: text;
   }
+  /* Without the message the buttons still need the room it leaves below itself. */
+  .hint + .actions {
+    margin-top: 14px;
+  }
   .actions {
     display: flex;
     justify-content: flex-end;
+    gap: 8px;
   }
   .btn {
     padding: 6px 14px;
@@ -103,5 +121,14 @@
   }
   .btn:hover {
     background: var(--hover);
+  }
+  .btn.primary {
+    border-color: var(--accent);
+    background: var(--accent);
+    color: var(--accent-contrast);
+    font-weight: 600;
+  }
+  .btn.primary:hover {
+    background: var(--accent-hover);
   }
 </style>

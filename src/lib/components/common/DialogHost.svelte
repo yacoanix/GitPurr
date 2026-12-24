@@ -127,6 +127,7 @@
     title={opsUi.error.title}
     message={opsUi.error.message}
     kind={opsUi.error.kind}
+    action={opsUi.error.action}
     ondismiss={dismissOpError}
   />
 {/if}

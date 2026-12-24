@@ -56,6 +56,7 @@ export async function checkoutPr(path: string, pr: PullRequest): Promise<boolean
     label: t("ops.label.checkout"),
     success: t("pr.checkedOut", { number: pr.number }),
     activity: "fetch",
+    retry: () => void checkoutPr(path, pr),
   });
   if (outcome.ok) closePrDetail();
   return outcome.ok;
