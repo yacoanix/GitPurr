@@ -214,7 +214,7 @@ pub fn get_rewrite_scope(path: &str, sha: &str) -> AppResult<RewriteScope> {
     let pushed_of = |oid: git2::Oid| {
         upstream_oid.is_some_and(|u| u == oid || repo.graph_descendant_of(u, oid).unwrap_or(false))
     };
-    let parent_pushed = target.parent_ids().next().is_some_and(&pushed_of);
+    let parent_pushed = target.parent_ids().next().is_some_and(pushed_of);
     let mut opts = git2::StatusOptions::new();
     opts.include_untracked(false).include_ignored(false);
     let dirty = repo
